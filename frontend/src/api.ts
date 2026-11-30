@@ -54,25 +54,43 @@ export interface SavedSystemResponse {
   updated_at: string;
 }
 
-// AI command types
+// AI assistant commands on the lens (backend/ai/lens_commands.py).
+// Surfaces are numbered from 0; lengths in metres, angles in radians.
 export type AICommand =
+  | { action: "set_parameter"; surface: number; parameter: string; value: number }
+  | { action: "set_material"; surface: number; material: string | null }
   | {
-      action: "modify_component";
-      component_id: string;
-      field: string;
-      value: number;
+      action: "insert_surface";
+      index: number;
+      radius?: number;
+      thickness?: number;
+      material?: string | null;
     }
-  | { action: "add_component"; component: unknown }
-  | { action: "remove_component"; component_id: string }
-  | { action: "set_object"; position?: number; height?: number }
-  | { action: "set_image_plane"; position: number }
+  | { action: "delete_surface"; surface: number }
+  | { action: "vary"; surface: number; parameter: string; on?: boolean }
+  | {
+      action: "set_system";
+      object_distance?: number | null;
+      object_at_infinity?: boolean;
+      object_height?: number | null;
+      field_angle?: number | null;
+      entrance_pupil_diameter?: number | null;
+      wavelengths?: number[] | null;
+    }
   | { action: "analyze" }
   | {
       action: "optimize";
-      objective: "rms_spot" | "magnification" | "efl";
-      target?: number;
-      params: Record<string, unknown>[];
-      bounds: number[][];
+      variables?: { surface: number; parameter: string }[];
+      constraints?: { kind: string; target: number }[];
+      max_iterations?: number;
+    }
+  | { action: "explain" }
+  | { action: "diagnose" }
+  | {
+      action: "design";
+      magnification?: number | null;
+      wavelength?: number | null;
+      aperture_diameter?: number | null;
     };
 
 export interface AIInterpretResponse {
@@ -80,8 +98,11 @@ export interface AIInterpretResponse {
   message: string;
 }
 
+/** The lens after a command, resolved, with its component system. */
 export interface AICommandResponse {
+  lens: LensData;
   system: OpticalSystem;
+  changed: boolean;
   warnings: string[];
   result: Record<string, unknown> | null;
   message: string;
@@ -339,20 +360,20 @@ export async function getAIProvider(): Promise<AIProviderInfo> {
 }
 
 /**
- * Interpret a natural-language prompt into structured AI commands.
+ * Interpret a natural-language prompt into commands on the lens.
  *
- * @param system - The current optical system (for context)
+ * @param lens - The lens in the editor (for surface numbers and labels)
  * @param prompt - The user's natural-language request
  * @returns The interpreted commands and a message
  */
 export async function interpretPrompt(
-  system: OpticalSystem,
+  lens: LensData,
   prompt: string,
 ): Promise<AIInterpretResponse> {
   const response = await fetch(`${API_BASE}/ai/interpret`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ system, prompt }),
+    body: JSON.stringify({ lens, prompt }),
   });
   if (!response.ok) {
     throw new Error(
@@ -363,20 +384,20 @@ export async function interpretPrompt(
 }
 
 /**
- * Execute a structured AI command against an optical system.
+ * Execute an AI assistant command on the lens.
  *
- * @param system - The optical system to apply the command to
- * @param command - The structured AI command
- * @returns The updated system, warnings, and any result
+ * @param lens - The lens to apply the command to
+ * @param command - The structured command
+ * @returns The resolved lens, its system, warnings and any result
  */
 export async function executeAICommand(
-  system: OpticalSystem,
+  lens: LensData,
   command: AICommand,
 ): Promise<AICommandResponse> {
   const response = await fetch(`${API_BASE}/ai/command`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ system, command }),
+    body: JSON.stringify({ lens, command }),
   });
   if (!response.ok) {
     throw new Error(

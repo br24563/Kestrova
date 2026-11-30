@@ -122,11 +122,13 @@ to start from.
 
 ### AI copilot
 
-- Explains results, suggests design families and verifies claims.
-- Every number comes from the engine, and each answer says whether it
-  was computed or is a rule of thumb.
-- Works offline with a rule-based parser. A local LLM is optional,
-  through Ollama or an OpenAI-compatible endpoint.
+- Edits, optimizes, analyses and explains the lens in the Lens Data
+  Editor from plain requests ("set thickness of surface 2 to 5 mm",
+  "optimize holding focal length 50 mm").
+- Every number comes from the engine; the language model only emits
+  commands that the engine validates.
+- Works offline with a rule-based parser. A local LLM (Ollama) is
+  optional.
 
 ## Materials catalog
 

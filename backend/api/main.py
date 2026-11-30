@@ -72,9 +72,10 @@ from persistence import (
     get_system as db_get_system,
     delete_system as db_delete_system,
 )
-from ai.commands import AICommand
-from ai.engine import execute_command
-from ai.local_provider import LocalLLMProvider
+from ai.lens_commands import LensCommand
+from ai.lens_engine import execute_lens_command, lens_context
+from ai.lens_parser import LensLLMProvider
+from optics.lens_data import LensData
 
 # ---------------------------------------------------------------------------
 # Request/Response Models
@@ -207,16 +208,21 @@ class SavedSystemResponse(BaseModel):
 
 
 class AICommandRequest(BaseModel):
-    """Request body for executing an AI command."""
+    """Request body for executing an AI assistant command on a lens."""
 
-    system: OpticalSystem
-    command: AICommand
+    lens: LensData
+    command: LensCommand
 
 
 class AICommandResponse(BaseModel):
-    """Response from executing an AI command."""
+    """
+    The lens after the command (resolved, as the editor's Resolve gives it)
+    and its component system; ``changed`` is false for read-only commands.
+    """
 
+    lens: LensData
     system: OpticalSystem
+    changed: bool
     warnings: list[str] = Field(default_factory=list)
     result: Optional[dict] = None
     message: str
@@ -225,14 +231,14 @@ class AICommandResponse(BaseModel):
 class AIInterpretRequest(BaseModel):
     """Request body for interpreting a natural-language prompt."""
 
-    system: OpticalSystem
+    lens: LensData
     prompt: str
 
 
 class AIInterpretResponse(BaseModel):
     """Response from interpreting a natural-language prompt."""
 
-    commands: list[AICommand]
+    commands: list[LensCommand]
     message: str
 
 
@@ -1856,28 +1862,19 @@ async def ai_provider():
 @app.post("/api/ai/interpret", response_model=AIInterpretResponse)
 async def ai_interpret(request: AIInterpretRequest):
     """
-    Interpret a natural-language prompt into structured AI commands.
+    Interpret a prompt into commands on the lens (see ai/lens_commands.py).
 
-    Uses the local rule-based parser (or Ollama if enabled) to convert
-    the user's request into structured commands. The commands are NOT
-    executed here; use POST /api/ai/command to apply them.
-
-    Args:
-        request: Contains the optical system and the natural-language prompt.
-
-    Returns:
-        The interpreted commands and a human-readable message.
+    Uses the rule-based parser, then Ollama if enabled. The commands are
+    not executed here; POST each to /api/ai/command.
     """
     try:
-        provider = LocalLLMProvider(
+        provider = LensLLMProvider(
             use_ollama=os.environ.get("OLLAMA_ENABLED", "").lower()
             in ("1", "true", "yes"),
             model=os.environ.get("OLLAMA_MODEL", "llama3.2"),
             ollama_url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
         )
-        commands = provider.interpret(
-            request.prompt, {"component_ids": [c.id for c in request.system.components]}
-        )
+        commands = provider.interpret(request.prompt, lens_context(request.lens))
         return AIInterpretResponse(
             commands=commands,
             message=f"Interpreted {len(commands)} command(s).",
@@ -1889,23 +1886,19 @@ async def ai_interpret(request: AIInterpretRequest):
 @app.post("/api/ai/command", response_model=AICommandResponse)
 async def ai_command(request: AICommandRequest):
     """
-    Execute a structured AI command against an optical system.
+    Execute an AI assistant command on the lens.
 
-    The AI never performs optical calculations directly. It emits a
-    structured command (modify_component, add_component, analyze, etc.)
-    which is validated and applied by the optics engine.
-
-    Args:
-        request: Contains the optical system and the AI command.
-
-    Returns:
-        The updated system, validation warnings, and any result
-        (e.g. analysis or optimization result).
+    The AI never computes optics: it emits a command (set_parameter,
+    vary, optimize, analyze, ...) that the engine validates and applies.
+    Returns the resolved lens, its component system, whether the lens
+    changed, warnings, any result and a message.
     """
     try:
-        result = execute_command(request.system, request.command)
+        result = execute_lens_command(request.lens, request.command)
         return AICommandResponse(
+            lens=result["lens"],
             system=result["system"],
+            changed=result["changed"],
             warnings=result["warnings"],
             result=(
                 _json_safe(result["result"]) if result["result"] is not None else None

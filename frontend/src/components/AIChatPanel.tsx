@@ -1,13 +1,14 @@
 /**
  * AI Chat Panel.
  *
- * Allows the user to interact with the optical system using natural
- * language. The prompt is interpreted into structured commands by the
- * backend, then executed against the optics engine.
+ * Edits and analyses the lens in the Lens Data Editor from natural
+ * language. The backend interprets the prompt into structured commands
+ * on the lens and the optics engine executes them; an edited lens comes
+ * back resolved and goes into the editor (with undo).
  */
 
 import { useEffect, useState } from "react";
-import type { OpticalSystem } from "../types";
+import type { LensData, OpticalSystem } from "../types";
 import {
   interpretPrompt,
   executeAICommand,
@@ -17,8 +18,10 @@ import {
 } from "../api";
 
 interface AIChatPanelProps {
-  system: OpticalSystem;
-  onSystemUpdate: (system: OpticalSystem) => void;
+  /** The lens in the editor (null when there is none). */
+  lens: LensData | null;
+  /** Called with the resolved lens and its system after an edit. */
+  onLensUpdate: (lens: LensData, system: OpticalSystem) => void;
 }
 
 interface ChatMessage {
@@ -26,7 +29,7 @@ interface ChatMessage {
   text: string;
 }
 
-export function AIChatPanel({ system, onSystemUpdate }: AIChatPanelProps) {
+export function AIChatPanel({ lens, onLensUpdate }: AIChatPanelProps) {
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
@@ -40,27 +43,35 @@ export function AIChatPanel({ system, onSystemUpdate }: AIChatPanelProps) {
 
   const handleSend = async () => {
     const text = prompt.trim();
-    if (!text || busy) return;
+    if (!text || busy || !lens) return;
 
     setPrompt("");
     setMessages((prev) => [...prev, { role: "user", text }]);
     setBusy(true);
 
     try {
-      const interpreted = await interpretPrompt(system, text);
+      const interpreted = await interpretPrompt(lens, text);
 
-      let currentSystem = system;
+      let current = lens;
+      let changed: AICommandResponse | null = null;
       const responses: AICommandResponse[] = [];
 
       for (const command of interpreted.commands) {
-        const result = await executeAICommand(currentSystem, command);
+        const result = await executeAICommand(current, command);
         responses.push(result);
-        currentSystem = result.system;
+        if (result.changed) {
+          current = result.lens;
+          changed = result;
+        }
       }
 
-      onSystemUpdate(currentSystem);
+      if (changed) onLensUpdate(changed.lens, changed.system);
 
-      const summary = responses.map((r) => r.message).join(" ");
+      const summary = responses
+        .map((r) =>
+          [r.message, ...r.warnings.map((w) => `Warning: ${w}`)].join(" "),
+        )
+        .join(" ");
       setMessages((prev) => [
         ...prev,
         {
@@ -96,8 +107,9 @@ export function AIChatPanel({ system, onSystemUpdate }: AIChatPanelProps) {
       <div className="space-y-2 mb-3 max-h-48 overflow-y-auto">
         {messages.length === 0 && (
           <p className="text-xs text-gray-500">
-            Try: &ldquo;move lens_1 to 150mm&rdquo;, &ldquo;set object height to
-            5mm&rdquo;, or &ldquo;analyze the system&rdquo;
+            {lens
+              ? "Try: “set thickness of surface 2 to 5 mm”, “vary radius of surface 1”, “optimize holding EFL 50 mm” or “analyze”. Surfaces are numbered as in the editor; lengths without a unit are in mm."
+              : "Open a lens in the Lens Data Editor (Samples, a file or a preset) to use the assistant."}
           </p>
         )}
         {messages.map((msg, i) => (
@@ -125,13 +137,13 @@ export function AIChatPanel({ system, onSystemUpdate }: AIChatPanelProps) {
           onKeyDown={(e) => {
             if (e.key === "Enter") handleSend();
           }}
-          placeholder="Ask the AI to modify the system..."
+          placeholder="Ask the AI to change the lens..."
           className="flex-1 px-2 py-1 border border-gray-300 rounded text-sm"
-          disabled={busy}
+          disabled={busy || !lens}
         />
         <button
           onClick={handleSend}
-          disabled={busy || !prompt.trim()}
+          disabled={busy || !lens || !prompt.trim()}
           className="px-3 py-1 bg-optical-600 text-white text-xs rounded hover:bg-optical-700 disabled:opacity-50"
         >
           {busy ? "..." : "Send"}

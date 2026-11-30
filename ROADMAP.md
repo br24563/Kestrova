@@ -63,9 +63,13 @@ deals with them.
   2. Retire the component editor. Decided: it goes, in two stages.
      It is hidden by default (the `kestrova.componentEditor` flag shows
      it); its code is deleted after step 3.
-  3. Port the AI copilot (`ai/copilot.py`, `ai/design.py`,
-     `ai/engine.py`) to `LensData`. Until then its edits change the
-     component system, not the Lens Data Editor.
+  3. Port the AI assistant to `LensData`. **Done** for the assistant
+     panel (`ai/lens_commands.py`, `ai/lens_parser.py`,
+     `ai/lens_engine.py`): its edits land in the Lens Data Editor. The
+     old commands and engine remain only for `/api/ai/chat`
+     (`ai/conversation.py`). That endpoint, `ai/copilot.py` and
+     `ai/verification.py` back eight `/api/ai/*` endpoints the app never
+     calls; decide whether to remove or port them.
   4. Delete the component editor and its panels, and remove
      `tolerance.py`, `optimization.py`, `advanced_optimization.py` and
      `ghost.py`. Two visible panels still use the old model and need

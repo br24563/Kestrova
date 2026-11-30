@@ -1,0 +1,307 @@
+"""
+The AI assistant on the lens: commands, engine, parser and endpoints.
+
+Edits are checked on the lens rows themselves, and optical results
+against the thick-lens (lensmaker) equation, not against the engine.
+"""
+
+import math
+
+import pytest
+from fastapi.testclient import TestClient
+
+from ai import lens_commands as C
+from ai.lens_engine import canonical_material, execute_lens_command, lens_context
+from ai.lens_parser import LensCommandParser, LensLLMProvider
+from api.main import app
+from optics.lens_data import LensData, LensSurface, Pickup
+from optics.materials import refractive_index
+from optics.reference_lenses import get_reference
+
+WL = 587.56e-9
+
+
+def singlet(r1=0.1, r2=-0.1, t=0.005, glass="N-BK7") -> LensData:
+    return LensData(
+        surfaces=[
+            LensSurface(
+                radius=r1, thickness=t, material=glass, semi_diameter=0.01, is_stop=True
+            ),
+            LensSurface(radius=r2, thickness=0.09, semi_diameter=0.01),
+        ],
+        object_distance=None,
+        field_angle=math.radians(1.0),
+        wavelengths=[WL],
+        analysis_settings={"wavelength": WL},
+    )
+
+
+def lensmaker(r1, r2, t, glass="N-BK7") -> float:
+    n = refractive_index(glass, WL)
+    power = (n - 1) * (1 / r1 - 1 / r2 + (n - 1) * t / (n * r1 * r2))
+    return 1 / power
+
+
+def run(lens, command):
+    return execute_lens_command(lens, command)
+
+
+# -- edits -------------------------------------------------------------------
+
+
+def test_set_parameter_changes_the_row_and_the_focal_length():
+    out = run(singlet(), C.SetParameterCommand(surface=1, parameter="radius", value=-0.2))
+    assert out["changed"]
+    assert out["lens"].surfaces[1].radius == -0.2
+    fo = run(out["lens"], C.AnalyzeCommand())["result"]
+    assert fo["efl"] == pytest.approx(lensmaker(0.1, -0.2, 0.005), rel=1e-9)
+    assert "radius to -200 mm" in out["message"]
+
+
+def test_analyze_does_not_change_the_lens_and_matches_the_lensmaker_equation():
+    lens = singlet()
+    out = run(lens, C.AnalyzeCommand())
+    assert not out["changed"]
+    assert out["lens"] is lens
+    assert out["result"]["efl"] == pytest.approx(lensmaker(0.1, -0.1, 0.005), rel=1e-9)
+    assert out["result"]["spot_rms"] > 0
+    assert out["message"].startswith("Analysis: EFL")
+
+
+def test_set_material_uses_the_catalog_spelling():
+    out = run(singlet(), C.SetMaterialCommand(surface=0, material="n-sf5"))
+    assert out["lens"].surfaces[0].material == "N-SF5"
+    assert canonical_material("Air") is None
+    assert canonical_material("mirror") == "MIRROR"
+    with pytest.raises(ValueError, match="Unknown material"):
+        canonical_material("unobtainium")
+
+
+def test_insert_and_delete_keep_pickups_constraints_and_zoom_rows_aligned():
+    lens = get_reference("geiser-triplet").build()
+    # surface 4 picks up surface 0's radius; a constraint and a zoom row
+    # point at surface 3
+    lens.surfaces[4].pickups = {"radius": Pickup(source=0, scale=-1.0)}
+    lens = LensData.model_validate(
+        {
+            **lens.model_dump(),
+            "constraints": [{"kind": "center_thickness", "surface": 3, "target": 0.006}],
+            "configuration_names": ["a", "b"],
+            "zoom": [{"surface": 3, "parameter": "thickness", "values": [0.006, 0.007]}],
+        }
+    )
+    ins = run(lens, C.InsertSurfaceCommand(index=1, thickness=0.001))["lens"]
+    assert len(ins.surfaces) == len(lens.surfaces) + 1
+    assert ins.surfaces[5].pickups["radius"].source == 0
+    assert ins.constraints[0].surface == 4
+    assert ins.zoom[0].surface == 4
+
+    back = run(ins, C.DeleteSurfaceCommand(surface=1))["lens"]
+    assert back.surfaces[4].pickups["radius"].source == 0
+    assert back.constraints[0].surface == 3
+    assert back.zoom[0].surface == 3
+
+    # deleting a pickup's source drops the pickup, keeping the value
+    gone = run(lens, C.DeleteSurfaceCommand(surface=0))["lens"]
+    assert gone.surfaces[3].pickups == {}
+
+
+def test_the_stop_cannot_be_deleted():
+    with pytest.raises(ValueError, match="aperture stop"):
+        run(singlet(), C.DeleteSurfaceCommand(surface=0))
+
+
+def test_vary_and_freeze():
+    lens = run(singlet(), C.VaryCommand(surface=1, parameter="radius"))["lens"]
+    assert lens.surfaces[1].variables == ["radius"]
+    lens = run(lens, C.VaryCommand(surface=1, parameter="radius", on=False))["lens"]
+    assert lens.surfaces[1].variables == []
+
+
+def test_set_system():
+    out = run(
+        singlet(),
+        C.SetSystemCommand(
+            entrance_pupil_diameter=0.008, field_angle=math.radians(3), wavelengths=[5.5e-7]
+        ),
+    )
+    lens = out["lens"]
+    assert lens.entrance_pupil_diameter == 0.008
+    assert lens.field_angle == pytest.approx(math.radians(3))
+    assert lens.wavelengths == [5.5e-7]
+    finite = run(singlet(), C.SetSystemCommand(object_distance=0.5))["lens"]
+    assert finite.object_distance == 0.5
+    inf = run(finite, C.SetSystemCommand(object_at_infinity=True))["lens"]
+    assert inf.object_distance is None
+    with pytest.raises(ValueError, match="at least one"):
+        run(singlet(), C.SetSystemCommand())
+
+
+@pytest.mark.parametrize(
+    "command,match",
+    [
+        (C.SetParameterCommand(surface=9, parameter="radius", value=1), "no surface 9"),
+        (C.SetParameterCommand(surface=0, parameter="focal_length", value=1), "no parameter"),
+        (C.OptimizeCommand(), "No variables"),
+    ],
+)
+def test_bad_commands_say_why(command, match):
+    with pytest.raises(ValueError, match=match):
+        run(singlet(), command)
+
+
+def test_optimize_holds_the_focal_length_constraint():
+    # vary the rear radius, hold f = 80 mm: the lensmaker equation gives R2
+    target = 0.08
+    out = run(
+        singlet(),
+        C.OptimizeCommand(
+            variables=[C.VariableRef(surface=1, parameter="radius")],
+            constraints=[C.ConstraintSpec(kind="efl", target=target)],
+        ),
+    )
+    lens = out["lens"]
+    assert out["changed"]
+    r2 = lens.surfaces[1].radius
+    assert lensmaker(0.1, r2, 0.005) == pytest.approx(target, rel=1e-7)
+    assert "Optimized 1 variable(s)" in out["message"]
+
+
+def test_explain_and_diagnose_are_read_only():
+    lens = singlet()
+    for command in (C.ExplainCommand(), C.DiagnoseCommand()):
+        out = run(lens, command)
+        assert not out["changed"] and out["lens"] is lens
+        assert out["message"]
+
+
+# -- parser ------------------------------------------------------------------
+
+
+@pytest.fixture
+def ctx():
+    lens = get_reference("geiser-triplet").build()
+    c = lens_context(lens)
+    c["labels"][2] = "L2 front"
+    return c
+
+
+@pytest.mark.parametrize(
+    "prompt,expected",
+    [
+        ("analyze the system", {"action": "analyze"}),
+        (
+            "Set thickness of surface 2 to 5 mm",
+            {"action": "set_parameter", "surface": 2, "parameter": "thickness", "value": 0.005},
+        ),
+        (
+            "set the radius of surface 1 to -50",  # millimetres by default
+            {"action": "set_parameter", "surface": 1, "parameter": "radius", "value": -0.05},
+        ),
+        (
+            "change s4 thickness to 0.3 cm",
+            {"action": "set_parameter", "surface": 4, "parameter": "thickness", "value": 0.003},
+        ),
+        (
+            "set surface 3 conic to -1",
+            {"action": "set_parameter", "surface": 3, "parameter": "conic", "value": -1.0},
+        ),
+        (
+            "set the a4 of surface 2 to 1e-5",
+            {"action": "set_parameter", "surface": 2, "parameter": "asphere_4", "value": 1e-5},
+        ),
+        (
+            "set L2 front radius to 30 mm",
+            {"action": "set_parameter", "surface": 2, "parameter": "radius", "value": 0.03},
+        ),
+        ("set the glass of surface 0 to N-SF5", {"action": "set_material", "surface": 0, "material": "N-SF5"}),
+        ("make surface 3 a mirror", {"action": "set_material", "surface": 3, "material": "mirror"}),
+        ("vary radius of surface 1", {"action": "vary", "surface": 1, "parameter": "radius", "on": True}),
+        (
+            "make the thickness of the stop variable",
+            {"action": "vary", "surface": 2, "parameter": "thickness", "on": True},
+        ),
+        ("freeze radius of surface 1", {"action": "vary", "surface": 1, "parameter": "radius", "on": False}),
+        ("insert a surface after surface 2 with thickness 1 mm", {"action": "insert_surface", "index": 3, "thickness": 0.001}),
+        ("remove the last surface", {"action": "delete_surface", "surface": 5}),
+        ("set object at infinity", {"action": "set_system", "object_at_infinity": True}),
+        ("set object distance to 200 mm", {"action": "set_system", "object_distance": 0.2}),
+        ("set entrance pupil diameter to 12.5 mm", {"action": "set_system", "entrance_pupil_diameter": 0.0125}),
+        ("set wavelengths to 486, 588 and 656 nm", {"action": "set_system", "wavelengths": [4.86e-7, 5.88e-7, 6.56e-7]}),
+        ("explain", {"action": "explain"}),
+        ("what's wrong with it", {"action": "diagnose"}),
+    ],
+)
+def test_parser(prompt, expected, ctx):
+    (command,) = LensCommandParser().parse(prompt, ctx)
+    got = command.model_dump()
+    for key, value in expected.items():
+        if isinstance(value, float):
+            assert got[key] == pytest.approx(value)
+        elif isinstance(value, list):
+            assert got[key] == pytest.approx(value)
+        else:
+            assert got[key] == value
+
+
+def test_parser_reads_angles_in_degrees(ctx):
+    (c,) = LensCommandParser().parse("set field angle to 10 deg", ctx)
+    assert c.field_angle == pytest.approx(math.radians(10))
+    (c,) = LensCommandParser().parse("set tilt x of surface 2 to 0.5", ctx)
+    assert c.value == pytest.approx(math.radians(0.5))
+
+
+def test_parser_reads_optimize_variables_and_constraints(ctx):
+    (c,) = LensCommandParser().parse(
+        "optimize radius of surface 0 and radius of surface 5 holding "
+        "focal length 50 mm at f/4",
+        ctx,
+    )
+    assert [(v.surface, v.parameter) for v in c.variables] == [(0, "radius"), (5, "radius")]
+    assert [(k.kind, k.target) for k in c.constraints] == [
+        ("efl", pytest.approx(0.05)),
+        ("working_f_number", 4.0),
+    ]
+
+
+def test_parser_explains_what_it_understands(ctx):
+    with pytest.raises(ValueError, match="Try for example"):
+        LensCommandParser().parse("move lens_1 to 150mm", ctx)
+    with pytest.raises(ValueError):
+        LensLLMProvider(use_ollama=False).interpret("make it better", ctx)
+
+
+# -- endpoints ---------------------------------------------------------------
+
+
+def test_interpret_and_command_endpoints_round_trip():
+    client = TestClient(app)
+    lens = singlet().model_dump(mode="json")
+    r = client.post(
+        "/api/ai/interpret", json={"lens": lens, "prompt": "set radius of surface 1 to -200 mm"}
+    )
+    assert r.status_code == 200, r.text
+    (command,) = r.json()["commands"]
+    r = client.post("/api/ai/command", json={"lens": lens, "command": command})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["changed"] is True
+    assert body["lens"]["surfaces"][1]["radius"] == pytest.approx(-0.2)
+    assert body["system"]["components"]
+
+    r = client.post("/api/ai/command", json={"lens": lens, "command": {"action": "analyze"}})
+    assert r.status_code == 200
+    assert r.json()["changed"] is False
+    assert r.json()["result"]["efl"] == pytest.approx(lensmaker(0.1, -0.1, 0.005), rel=1e-9)
+
+
+def test_endpoints_report_bad_requests():
+    client = TestClient(app)
+    lens = singlet().model_dump(mode="json")
+    r = client.post("/api/ai/interpret", json={"lens": lens, "prompt": "do a barrel roll"})
+    assert r.status_code == 400 and "Try for example" in r.json()["detail"]
+    r = client.post(
+        "/api/ai/command",
+        json={"lens": lens, "command": {"action": "delete_surface", "surface": 0}},
+    )
+    assert r.status_code == 400 and "stop" in r.json()["detail"]

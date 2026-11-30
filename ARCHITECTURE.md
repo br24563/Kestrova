@@ -74,9 +74,8 @@
 - **`OpticalSystem`** (`models.py`): components at positions along the
   axis. It covers thin lenses, thick lenses, spherical and aspheric
   surfaces, mirrors, stops and the advanced surface types. The
-  `/api/analyze/*` endpoints, the presets, the AI assistant and the
-  hidden component editor work on it. It is mirrored in
-  `frontend/src/types.ts`.
+  `/api/analyze/*` endpoints, the presets and the hidden component
+  editor work on it. It is mirrored in `frontend/src/types.ts`.
 - **`LensData`** (`lens_data.py`): one row per surface, as in Code V or
   Zemax. Each row has its type, radius, thickness, material, semi-diameter
   and terms, plus its solves, pickups and variables. On top of the rows
@@ -122,11 +121,24 @@ Origin (so other web sites cannot post scripts).
 ## AI layer
 
 The language model never computes optics. It emits structured commands
-(`ai/commands.py`). `ai/engine.py` validates them and applies them to the
-engine, and the results are explained from the engine's own numbers.
+and the engine validates and applies them; replies are written from the
+engine's own numbers.
 
-The providers (`ai/providers.py`) are a rule-based offline parser,
-Ollama, or any OpenAI-compatible endpoint.
+The assistant panel works on the lens:
+
+- `ai/lens_commands.py`: the commands (set a surface parameter or
+  material, insert or delete a surface, vary, set system data, analyze,
+  optimize, explain, diagnose, design).
+- `ai/lens_parser.py`: the rule-based parser, then Ollama if enabled
+  (`/api/ai/interpret`).
+- `ai/lens_engine.py`: applies a command to a `LensData` and returns it
+  resolved, with its component system (`/api/ai/command`). Insert and
+  delete keep pickups, constraints and zoom rows on the same surfaces.
+
+The older component-system commands (`ai/commands.py`, `ai/engine.py`)
+remain only for the `/api/ai/chat` conversation endpoint
+(`ai/conversation.py`), which the app does not call. The text providers
+(`ai/providers.py`) are Ollama or any OpenAI-compatible endpoint.
 
 ## Desktop app
 

@@ -343,6 +343,15 @@ function App() {
     setSelectedComponentId(result.system.components[0]?.id ?? null);
   };
 
+  // The AI assistant returns its edits resolved, like Resolve does.
+  const handleAssistantLens = (next: LensData, sys: OpticalSystem) => {
+    lensHistory.set(next);
+    setLensDirty(false);
+    setSystem(sys);
+    lastEdited.current = "lens";
+    setSelectedComponentId(sys.components[0]?.id ?? null);
+  };
+
   const handleLensImported = (imported: LensData) => {
     lensHistory.set(imported);
     lastEdited.current = "lens";
@@ -805,7 +814,7 @@ function App() {
           )}
 
           {/* AI Chat Panel */}
-          <AIChatPanel system={system} onSystemUpdate={setSystem} />
+          <AIChatPanel lens={lens} onLensUpdate={handleAssistantLens} />
 
           {/* Projects Panel */}
           <div className="p-4 border-t border-gray-200">
