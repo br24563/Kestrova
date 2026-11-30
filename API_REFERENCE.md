@@ -674,6 +674,42 @@ Export to various formats.
 
 ### AI Copilot
 
+#### POST /api/ai/interpret
+
+Turn a prompt into commands on the lens (rule-based parser, then Ollama
+if `OLLAMA_ENABLED`). Nothing is executed.
+
+```json
+{ "lens": { ... }, "prompt": "set thickness of surface 2 to 5 mm" }
+```
+→ `{ "commands": [{ "action": "set_parameter", "surface": 2,
+"parameter": "thickness", "value": 0.005 }], "message": "..." }`.
+A prompt it cannot read is a 400 whose `detail` lists examples.
+
+Commands (`backend/ai/lens_commands.py`; surfaces from 0, metres,
+radians): `set_parameter {surface, parameter, value}`, `set_material
+{surface, material}` (null = air, `"MIRROR"`), `insert_surface {index,
+radius, thickness, material}`, `delete_surface {surface}`, `vary
+{surface, parameter, on}`, `set_system {object_distance,
+object_at_infinity, object_height, field_angle, entrance_pupil_diameter,
+wavelengths}`, `analyze`, `optimize {variables, constraints,
+max_iterations}`, `explain`, `diagnose`, `design {magnification,
+wavelength, aperture_diameter}`.
+
+#### POST /api/ai/command
+
+Execute one command on the lens.
+
+```json
+{ "lens": { ... }, "command": { "action": "analyze" } }
+```
+→ `{ "lens", "system", "changed", "warnings", "result", "message" }`.
+An edit returns the lens resolved (as `/api/lens/resolve` does) and its
+component `system`; `changed` is false for analyze, explain and
+diagnose, which return the lens as sent. An invalid command (an unknown
+surface, parameter or glass, deleting the stop, optimizing with no
+variables) is a 400 that says why.
+
 #### POST /api/ai/explain
 
 Get explanation of system behavior.
@@ -793,9 +829,8 @@ model, when one is configured, only phrases and routes.
 - `POST /api/ai/chat` `{ "system", "message", "history", "provider",
   "model" }`: one turn of a design conversation. The client sends the
   prior turns, since the API is stateless.
-- `POST /api/ai/interpret` `{ "system", "prompt" }` → structured commands
-  (not applied); `POST /api/ai/command` `{ "system", "command" }` applies
-  one.
+- `POST /api/ai/interpret` and `POST /api/ai/command` work on a `lens`;
+  see above.
 - `POST /api/ai/brief` `{ "statements" }` → a design brief from fragments
   ("5x magnification", "at f/2.8").
 - `POST /api/ai/design-rules` `{ "system" }` → manufacturability checks

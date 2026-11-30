@@ -341,22 +341,13 @@ class LocalLLMProvider(LLMInterpreter):
         self, prompt: str, context: Optional[dict] = None
     ) -> list[AICommand]:
         """
-        Use Ollama to interpret a prompt into AI commands.
-
-        The LLM is asked to output JSON matching the AICommand schema.
-        The JSON is validated by Pydantic before being returned.
-
-        Args:
-            prompt: The user's natural-language request.
-            context: Optional context about the current system state.
-
-        Returns:
-            A list of AICommand objects.
+        Use Ollama to interpret a prompt into component-system commands,
+        validated by Pydantic.
 
         Raises:
             RuntimeError: If Ollama is not available or returns invalid JSON.
         """
-        import urllib.request
+        from pydantic import TypeAdapter
 
         system_prompt = (
             "You are an optical design assistant. Convert the user's request "
@@ -366,6 +357,19 @@ class LocalLLMProvider(LLMInterpreter):
             "explain, diagnose, design. "
             "All lengths must be in meters. Return ONLY valid JSON, no other text."
         )
+        adapter = TypeAdapter(AICommand)
+        return [
+            adapter.validate_python(raw)
+            for raw in self._ollama_json(prompt, system_prompt)
+        ]
+
+    def _ollama_json(self, prompt: str, system_prompt: str) -> list:
+        """Ask Ollama for a JSON array and return it parsed (not validated).
+
+        Raises:
+            RuntimeError: If Ollama is not available or returns no JSON array.
+        """
+        import urllib.request
 
         payload = json.dumps(
             {
@@ -374,33 +378,24 @@ class LocalLLMProvider(LLMInterpreter):
                 "stream": False,
             }
         ).encode("utf-8")
-
         req = urllib.request.Request(
             f"{self.ollama_url}/api/generate",
             data=payload,
             headers={"Content-Type": "application/json"},
         )
-
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception as e:
             raise RuntimeError(f"Ollama request failed: {e}")
 
-        response_text = data.get("response", "")
-        # Extract the JSON array from the response
-        match = re.search(r"\[.*\]", response_text, re.DOTALL)
+        match = re.search(r"\[.*\]", data.get("response", ""), re.DOTALL)
         if not match:
             raise RuntimeError("Ollama returned no valid JSON array.")
-
         try:
-            raw_commands = json.loads(match.group(0))
+            raw = json.loads(match.group(0))
         except json.JSONDecodeError as e:
             raise RuntimeError(f"Ollama returned invalid JSON: {e}")
-
-        # Validate each command with Pydantic
-        commands: list[AICommand] = []
-        for raw in raw_commands:
-            commands.append(AICommand.model_validate(raw))
-
-        return commands
+        if not isinstance(raw, list):
+            raise RuntimeError("Ollama did not return a JSON array.")
+        return raw

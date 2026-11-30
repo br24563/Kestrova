@@ -1,0 +1,430 @@
+"""
+Apply the AI assistant's commands to a lens prescription.
+
+This is the only place where :mod:`ai.lens_commands` turn into engine
+operations. Every edit returns the resolved lens (solves, pickups and
+automatic apertures applied) and its component system, which is what the
+editor's Resolve gives, so the assistant's edits land in the Lens Data
+Editor and drive the analyses the same way.
+
+All numbers in messages come from the engine.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Callable, Optional
+
+from optics import lens_data as ld
+from optics import materials as mat
+from optics import raytrace as rt
+from optics.lens_data import Constraint, LensData, LensSurface
+
+from .lens_commands import (
+    AnalyzeCommand,
+    DeleteSurfaceCommand,
+    DesignCommand,
+    DiagnoseCommand,
+    EDITING_ACTIONS,
+    ExplainCommand,
+    InsertSurfaceCommand,
+    LensCommand,
+    OptimizeCommand,
+    SetMaterialCommand,
+    SetParameterCommand,
+    SetSystemCommand,
+    VaryCommand,
+)
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def canonical_material(name: Optional[str]) -> Optional[str]:
+    """The catalog's spelling of a material ("n-bk7" -> "N-BK7"); None for
+    air and "MIRROR" for a mirror. Raises ValueError for an unknown one."""
+    if name is None:
+        return None
+    text = name.strip()
+    if text.lower() in ("", "air", "none"):
+        return None
+    if text.lower() == "mirror":
+        return "MIRROR"
+    try:
+        mat.get_material(text)  # exact names, model and perturbed glasses
+        return text
+    except ValueError:
+        pass
+    folded = text.replace(" ", "").lower()
+    for known in mat.material_names():
+        if known.replace(" ", "").lower() == folded:
+            return known
+    mat.get_material(text)  # raises with the catalog's own message
+    return text  # pragma: no cover
+
+
+def _check_surface(lens: LensData, i: int) -> None:
+    if not 0 <= i < len(lens.surfaces):
+        raise ValueError(
+            f"There is no surface {i}: the lens has surfaces 0 to "
+            f"{len(lens.surfaces) - 1}"
+        )
+
+
+def _check_parameter(lens: LensData, i: int, name: str) -> None:
+    allowed = ld.PARAMETERS[lens.surfaces[i].surface_type]
+    if name not in allowed:
+        shown = ", ".join(p for p in allowed if not p.startswith(("x", "z_", "q_")))
+        raise ValueError(
+            f"Surface {i} ({lens.surfaces[i].surface_type}) has no parameter "
+            f"'{name}'. It has: {shown}"
+        )
+
+
+def _renumber(lens: LensData, remap: Callable[[int], Optional[int]]) -> LensData:
+    """Keep pickups, constraints and zoom rows pointing at the same surfaces
+    after rows are inserted or deleted; references to a deleted surface are
+    dropped (a picked-up value stays as a fixed value)."""
+    for s in lens.surfaces:
+        kept = {}
+        for name, p in s.pickups.items():
+            src = remap(p.source)
+            if src is not None:
+                kept[name] = p.model_copy(update={"source": src})
+        s.pickups = kept
+    constraints = []
+    for c in lens.constraints:
+        if c.surface is None:
+            constraints.append(c)
+        elif (k := remap(c.surface)) is not None:
+            constraints.append(c.model_copy(update={"surface": k}))
+    lens.constraints = constraints
+    zoom = []
+    for row in lens.zoom:
+        if row.surface is None:
+            zoom.append(row)
+        elif (k := remap(row.surface)) is not None:
+            zoom.append(row.model_copy(update={"surface": k}))
+    lens.zoom = zoom
+    return lens
+
+
+def _validated(lens: LensData) -> LensData:
+    return LensData.model_validate(lens.model_dump())
+
+
+def _mm(v: float) -> str:
+    return f"{v * 1e3:.4g} mm"
+
+
+def _length_like(name: str) -> bool:
+    return name in (
+        "radius",
+        "radius_x",
+        "thickness",
+        "semi_diameter",
+        "focal_length",
+        "decenter_x",
+        "decenter_y",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Edits
+# ---------------------------------------------------------------------------
+
+
+def apply_edit(lens: LensData, command: LensCommand) -> tuple[LensData, str]:
+    """Apply an editing command; returns the new lens and a message."""
+    out = lens.model_copy(deep=True)
+
+    if isinstance(command, SetParameterCommand):
+        i, name = command.surface, command.parameter
+        _check_surface(out, i)
+        _check_parameter(out, i, name)
+        if name in out.surfaces[i].solves:
+            raise ValueError(
+                f"Surface {i} {name} is set by a solve; remove the solve first"
+            )
+        out = ld.set_parameter(out, i, name, command.value)
+        shown = _mm(command.value) if _length_like(name) else f"{command.value:.6g}"
+        return out, f"Set surface {i} {name} to {shown}."
+
+    if isinstance(command, SetMaterialCommand):
+        i = command.surface
+        _check_surface(out, i)
+        material = canonical_material(command.material)
+        out.surfaces[i].material = material
+        return _validated(out), (
+            f"Set the medium after surface {i} to {material or 'air'}."
+        )
+
+    if isinstance(command, InsertSurfaceCommand):
+        i = min(command.index, len(out.surfaces))
+        material = canonical_material(command.material)
+        _renumber(out, lambda k: k + 1 if k >= i else k)
+        out.surfaces.insert(
+            i,
+            LensSurface(
+                radius=command.radius, thickness=command.thickness, material=material
+            ),
+        )
+        return _validated(out), f"Inserted surface {i}."
+
+    if isinstance(command, DeleteSurfaceCommand):
+        i = command.surface
+        _check_surface(out, i)
+        if out.surfaces[i].is_stop:
+            raise ValueError(
+                "The aperture stop cannot be deleted; move the stop to "
+                "another surface first"
+            )
+        if len(out.surfaces) <= 1:
+            raise ValueError("A lens needs at least one surface")
+        del out.surfaces[i]
+        _renumber(out, lambda k: None if k == i else (k - 1 if k > i else k))
+        return _validated(out), f"Deleted surface {i}."
+
+    if isinstance(command, VaryCommand):
+        i, name = command.surface, command.parameter
+        _check_surface(out, i)
+        _check_parameter(out, i, name)
+        names = out.surfaces[i].variables
+        if command.on:
+            if name in out.surfaces[i].solves or name in out.surfaces[i].pickups:
+                raise ValueError(
+                    f"Surface {i} {name} has a solve or pickup; remove it first"
+                )
+            if name not in names:
+                names.append(name)
+            return _validated(out), f"Surface {i} {name} is now a variable."
+        if name in names:
+            names.remove(name)
+        return _validated(out), f"Surface {i} {name} is now fixed."
+
+    if isinstance(command, SetSystemCommand):
+        parts = []
+        if command.object_at_infinity:
+            out.object_distance = None
+            parts.append("object at infinity")
+        elif command.object_distance is not None:
+            out.object_distance = command.object_distance
+            parts.append(f"object distance {_mm(command.object_distance)}")
+        if command.object_height is not None:
+            out.object_height = command.object_height
+            parts.append(f"object height {_mm(command.object_height)}")
+        if command.field_angle is not None:
+            out.field_angle = command.field_angle
+            parts.append(f"field angle {math.degrees(command.field_angle):.4g}°")
+        if command.entrance_pupil_diameter is not None:
+            out.entrance_pupil_diameter = command.entrance_pupil_diameter
+            parts.append(
+                f"entrance pupil diameter {_mm(command.entrance_pupil_diameter)}"
+            )
+        if command.wavelengths is not None:
+            if not command.wavelengths:
+                raise ValueError("Give at least one wavelength")
+            out.wavelengths = list(command.wavelengths)
+            out.wavelength_weights = None
+            shown = ", ".join(f"{w * 1e9:.4g}" for w in command.wavelengths)
+            parts.append(f"wavelengths {shown} nm")
+        if not parts:
+            raise ValueError("set_system needs at least one value to set")
+        return _validated(out), "Set " + ", ".join(parts) + "."
+
+    raise ValueError(f"Not an editing command: {type(command).__name__}")
+
+
+# ---------------------------------------------------------------------------
+# Execution
+# ---------------------------------------------------------------------------
+
+
+def _resolved(lens: LensData):
+    resolved = ld.resolve(lens)
+    return resolved, ld.to_system(resolved)
+
+
+def _analysis(lens: LensData, system) -> tuple[dict, str]:
+    """First-order data and image quality, with a one-line summary."""
+    from types import SimpleNamespace
+
+    from optics.lens_optimize import constraint_value
+
+    fo = rt.first_order(system)
+    result: dict = {
+        "efl": fo.efl,
+        "bfl": fo.bfl,
+        "f_number": fo.f_number,
+        "working_f_number": fo.working_f_number,
+        "magnification": fo.magnification,
+    }
+    for kind in ("spot_rms", "wavefront_rms"):
+        try:
+            q = SimpleNamespace(kind=kind, field=None, surface=None)
+            result[kind] = float(constraint_value(q, lens, system, fo))
+        except Exception:  # afocal image space, no rays through, ...
+            result[kind] = None
+    if not math.isfinite(fo.efl):
+        text = "Afocal lens (no focal length)."
+    else:
+        text = (
+            f"EFL {_mm(fo.efl)}, BFL {_mm(fo.bfl)}, F/{fo.f_number:.3g} "
+            f"(working F/{fo.working_f_number:.3g})."
+        )
+    if result["spot_rms"] is not None:
+        text += f" RMS spot {result['spot_rms'] * 1e6:.3g} um"
+        if result["wavefront_rms"] is not None:
+            text += f", RMS wavefront {result['wavefront_rms']:.3g} waves"
+        text += " (field-weighted)."
+    return result, text
+
+
+def execute_lens_command(lens: LensData, command: LensCommand) -> dict:
+    """
+    Execute a command on a lens.
+
+    Returns a dict with:
+        lens: the resolved lens (unchanged for read-only commands);
+        system: its component system, for the analysis panels;
+        changed: whether the command changed the lens;
+        warnings: plain-text warnings;
+        result: a JSON-friendly result, or None;
+        message: what was done, with the engine's numbers.
+
+    Raises ValueError for a command that cannot be applied.
+    """
+    if isinstance(command, AnalyzeCommand):
+        resolved, system = _resolved(lens)
+        result, text = _analysis(resolved, system)
+        return _out(lens, resolved, system, False, result, "Analysis: " + text)
+
+    if isinstance(command, (ExplainCommand, DiagnoseCommand)):
+        from .explanations import diagnose_system, explain_system
+
+        resolved, system = _resolved(lens)
+        if isinstance(command, ExplainCommand):
+            explanation = explain_system(system)
+            return _out(
+                lens,
+                resolved,
+                system,
+                False,
+                explanation,
+                " ".join(explanation["parts"]),
+            )
+        diagnosis = diagnose_system(system)
+        findings = diagnosis["findings"]
+        message = " ".join(
+            f"[{f['level']}] {f['message']} -> {f['suggestion']}" for f in findings
+        )
+        warnings = [
+            f"[{f['level']}] {f['message']}"
+            for f in findings
+            if f["level"] in ("warning", "error")
+        ]
+        return _out(
+            lens,
+            resolved,
+            system,
+            False,
+            diagnosis,
+            message or diagnosis["summary"],
+            warnings,
+        )
+
+    if isinstance(command, OptimizeCommand):
+        from optics.lens_optimize import optimize
+
+        work = lens.model_copy(deep=True)
+        for v in command.variables:
+            work, _ = apply_edit(
+                work, VaryCommand(surface=v.surface, parameter=v.parameter)
+            )
+        for c in command.constraints:
+            work.constraints.append(Constraint(kind=c.kind, target=c.target))
+        work = _validated(work)
+        if not any(s.variables for s in work.surfaces):
+            raise ValueError(
+                "No variables to optimize. Mark some first, for example "
+                "'vary radius of surface 1'."
+            )
+        before, _ = _analysis(*_resolved(work))
+        report = optimize(work, max_iterations=command.max_iterations)
+        optimized = report.pop("lens")
+        system = report.pop("system")
+        report.pop("history", None)
+        after, text = _analysis(optimized, system)
+        change = ""
+        if before["spot_rms"] is not None and after["spot_rms"] is not None:
+            change = (
+                f": RMS spot {before['spot_rms'] * 1e6:.3g} -> "
+                f"{after['spot_rms'] * 1e6:.3g} um"
+            )
+        message = (
+            f"Optimized {len(report['variables'])} variable(s) in "
+            f"{report['iterations']} iterations{change}. Now: {text}"
+        )
+        warnings = [
+            f"Constraint {c['kind']} not met"
+            for c in report["constraints"]
+            if not c.get("satisfied", True)
+        ]
+        return _out(lens, optimized, system, True, report, message, warnings)
+
+    if isinstance(command, DesignCommand):
+        from .design import design_from_requirements
+
+        result = design_from_requirements(
+            magnification=command.magnification,
+            wavelength=command.wavelength,
+            aperture_diameter=command.aperture_diameter,
+            objective=command.objective,
+            num_candidates=command.num_candidates,
+        )
+        if not result["candidates"]:
+            raise ValueError("The design search found no candidates.")
+        best = result["candidates"][0]
+        designed = ld.from_system(best["system"])
+        resolved, system = _resolved(designed)
+        target = command.magnification if command.magnification else "n/a"
+        message = (
+            f"Designed a system with magnification {best['magnification']:.2f} "
+            f"(target {target}), EFL {best['efl_mm']:.1f} mm and RMS spot "
+            f"{best['rms_spot_um']:.2f} um. It replaces the lens in the editor."
+        )
+        summary = {
+            k: v for k, v in best.items() if k != "system"
+        }  # the lens itself is returned separately
+        return _out(
+            lens, resolved, system, True, {"best": summary}, message, best["warnings"]
+        )
+
+    if command.action in EDITING_ACTIONS:
+        edited, message = apply_edit(lens, command)
+        resolved, system = _resolved(edited)
+        return _out(lens, resolved, system, True, None, message)
+
+    raise ValueError(f"Unknown command: {type(command).__name__}")
+
+
+def _out(lens, resolved, system, changed, result, message, warnings=None) -> dict:
+    return {
+        "lens": resolved if changed else lens,
+        "system": system,
+        "changed": changed,
+        "warnings": list(warnings or []),
+        "result": result,
+        "message": message,
+    }
+
+
+def lens_context(lens: LensData) -> dict:
+    """What the interpreter needs to know about the lens: the number of
+    surfaces and their labels."""
+    return {
+        "num_surfaces": len(lens.surfaces),
+        "labels": [s.label for s in lens.surfaces],
+        "stop": next((i for i, s in enumerate(lens.surfaces) if s.is_stop), None),
+    }

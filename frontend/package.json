@@ -2,6 +2,7 @@
   "name": "ai-optical-design-engineer",
   "version": "0.4.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Kestrova - a local-first optical design and ray-tracing application",
   "scripts": {
     "dev": "vite",

@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (licence)
+- Kestrova is licensed under the Apache License 2.0 (LICENSE, with
+  copyright and data attributions in NOTICE). The desktop installers
+  carry both files, and the package metadata says Apache-2.0 (the
+  desktop app's said MIT).
+
+### Changed (AI assistant)
+- The AI assistant works on the lens in the Lens Data Editor instead of
+  the component system. It sets surface parameters and materials,
+  inserts and deletes surfaces, marks variables, sets system data,
+  optimizes (with constraints such as "holding focal length 50 mm"),
+  analyses, explains, diagnoses and designs. Its edits come back
+  resolved, drive the analyses and can be undone in the editor.
+- `/api/ai/interpret` and `/api/ai/command` take and return a `lens`
+  (`LensData`) instead of a `system`; the command response adds
+  `changed`. The commands are in `ai/lens_commands.py`.
+- Surfaces in prompts are numbered as in the editor; lengths without a
+  unit are millimetres and angles degrees.
+
 ### Changed (ray trace speed)
 - The compiled ray trace now handles every surface type, on lenses and
   mirrors: even and odd aspheres, Q aspheres, XY polynomials, Zernike

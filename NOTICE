@@ -1,0 +1,10 @@
+Kestrova
+Copyright 2026 Brendan Ryan
+
+This product is licensed under the Apache License, Version 2.0 (see
+LICENSE).
+
+The glass data in backend/optics/data/glass_catalog.json is taken from
+the published catalogs of SCHOTT, OHARA, HOYA and CDGM. The crystal,
+infrared, polymer and water data come from the dispersion formulas cited
+in backend/optics/materials.py.

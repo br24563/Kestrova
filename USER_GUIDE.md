@@ -68,10 +68,10 @@ conic and the stop flag. Thickness is the distance to the next surface.
 ### Undo and redo
 
 The editor's **Undo** and **Redo** step through its edits, resolves,
-optimizations and imports. The header buttons and Ctrl+Z /
-Ctrl+Shift+Z act on whatever was edited last: the lens, or the system
-behind the analyses (which presets and the AI assistant change). Inside
-a text field, Ctrl+Z undoes typing as usual.
+optimizations, imports and AI assistant edits. The header buttons and
+Ctrl+Z / Ctrl+Shift+Z act on whatever was edited last: the lens, or the
+system behind the analyses (which presets change). Inside a text field,
+Ctrl+Z undoes typing as usual.
 
 ### Configurations
 
@@ -192,20 +192,31 @@ mirrors or the samples to see real aberrations.
 
 ## AI assistant
 
-The assistant in the left panel:
+The assistant in the left panel works on the lens in the Lens Data
+Editor. It:
 
-- explains results ("Why does MTF drop at the field edge?");
-- suggests design families ("Suggest a design for 5x at f/2.8");
-- verifies claims ("Verify that the EFL is 100 mm");
-- edits the component system ("move lens_1 to 150 mm").
+- edits surfaces ("set thickness of surface 2 to 5 mm", "set the glass
+  of surface 1 to N-SF5", "make surface 3 a mirror", "insert a surface
+  after surface 2", "delete surface 4");
+- sets system data ("set object at infinity", "set entrance pupil
+  diameter to 10 mm", "set field angle to 10 deg", "set wavelengths to
+  486, 588 and 656 nm");
+- marks variables and optimizes ("vary radius of surface 1", "optimize
+  holding focal length 50 mm at f/4");
+- analyses, explains and diagnoses the lens ("analyze", "explain",
+  "what's wrong");
+- designs a starting system ("design a 5x imaging system at 532 nm with
+  a 10 mm aperture"), which replaces the lens.
 
-Its edits change the system behind the analysis tabs and the right
-panel, not the Lens Data Editor. Click **From components** in the editor
-to bring an edit into the lens data.
+Surfaces are numbered as in the editor (from 0), or named "the stop",
+"the last surface" or by their label. A length without a unit is in
+millimetres and an angle in degrees.
 
-Every number comes from the engine, and each answer says whether it was
-computed or is a rule of thumb. It works offline with a rule-based
-parser. A local LLM is optional (see
+An edit comes back resolved, as **Resolve** gives it: it goes into the
+editor and drives the analyses, and the editor's **Undo** takes it back.
+Every number in the replies comes from the engine. The assistant works
+offline with a rule-based parser; a local LLM (Ollama) is optional for
+prompts the parser does not understand (see
 [DEVELOPMENT.md](./DEVELOPMENT.md#environment-variables)).
 
 ## Troubleshooting
