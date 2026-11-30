@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (licence)
+- Kestrova is licensed under the Apache License 2.0 (LICENSE, with
+  copyright and data attributions in NOTICE). The desktop installers
+  carry both files, and the package metadata says Apache-2.0 (the
+  desktop app's said MIT).
+
 ### Changed (ray trace speed)
 - The compiled ray trace now handles every surface type, on lenses and
   mirrors: even and odd aspheres, Q aspheres, XY polynomials, Zernike

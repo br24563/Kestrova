@@ -48,8 +48,6 @@ deals with them.
   `nsc/`, `physical/fiber.py`, `physical/diffraction.py` and
   `wavefront.py` never reference `LensData`, so their features cannot be
   used on a real lens.
-- **There is no licence file.** This blocks outside adoption and
-  contribution.
 
 ## Plan
 
@@ -74,7 +72,7 @@ deals with them.
      lens-data replacements or removal first: the component-system ghost
      analysis (Ghosts tab) and the engineering report (Report tab). Then
      reduce `analysis.py`, which about 20 modules import.
-- Add a licence.
+- Add a licence. **Done:** Apache-2.0 (LICENSE, NOTICE).
 - Build a regression corpus of 50 to 100 patent lenses with stored
   first-order, exact-ray and MTF results.
 

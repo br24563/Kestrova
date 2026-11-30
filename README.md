@@ -231,7 +231,8 @@ variables and rebuilding the glass catalog.
 
 ## License
 
-No license file has been added yet.
+Kestrova is licensed under the [Apache License, Version 2.0](./LICENSE).
+See [NOTICE](./NOTICE) for the copyright and data attributions.
 
 ## Acknowledgments
 
