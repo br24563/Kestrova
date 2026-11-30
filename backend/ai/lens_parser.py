@@ -14,6 +14,7 @@ them.
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from typing import Optional
@@ -36,7 +37,6 @@ from .lens_commands import (
     VariableRef,
     VaryCommand,
 )
-from .local_provider import LocalLLMProvider
 
 _NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?"
 _LENGTH_UNITS = {"nm": 1e-9, "um": 1e-6, "µm": 1e-6, "mm": 1e-3, "cm": 1e-2, "m": 1.0}
@@ -403,11 +403,7 @@ SCHEMA_PROMPT = (
 
 
 class LensLLMProvider:
-    """The rule-based lens parser, then Ollama if enabled.
-
-    Takes the same settings as :class:`ai.local_provider.LocalLLMProvider`,
-    whose Ollama request it reuses.
-    """
+    """The rule-based lens parser, then a local LLM (Ollama) if enabled."""
 
     def __init__(
         self,
@@ -416,9 +412,8 @@ class LensLLMProvider:
         ollama_url: str = "http://localhost:11434",
     ):
         self.use_ollama = use_ollama
-        self._ollama = LocalLLMProvider(
-            use_ollama=use_ollama, model=model, ollama_url=ollama_url
-        )
+        self.model = model
+        self.ollama_url = ollama_url
         self._lens_parser = LensCommandParser()
 
     def interpret(
@@ -433,7 +428,43 @@ class LensLLMProvider:
                 raise
             try:
                 described = f"Lens: {context}\n" if context else ""
-                raw = self._ollama._ollama_json(described + prompt, SCHEMA_PROMPT)
+                raw = self._ollama_json(described + prompt, SCHEMA_PROMPT)
                 return [_ADAPTER.validate_python(item) for item in raw]
             except Exception:
                 raise rule_error
+
+    def _ollama_json(self, prompt: str, system_prompt: str) -> list:
+        """Ask Ollama for a JSON array and return it parsed (not validated).
+
+        Raises:
+            RuntimeError: If Ollama is not available or returns no JSON array.
+        """
+        import urllib.request
+
+        payload = json.dumps(
+            {
+                "model": self.model,
+                "prompt": f"{system_prompt}\n\nUser: {prompt}",
+                "stream": False,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.ollama_url}/api/generate",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as e:
+            raise RuntimeError(f"Ollama request failed: {e}")
+        match = re.search(r"\[.*\]", data.get("response", ""), re.DOTALL)
+        if not match:
+            raise RuntimeError("Ollama returned no valid JSON array.")
+        try:
+            raw = json.loads(match.group(0))
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"Ollama returned invalid JSON: {e}")
+        if not isinstance(raw, list):
+            raise RuntimeError("Ollama did not return a JSON array.")
+        return raw

@@ -166,7 +166,7 @@ Values a catalog does not give are left empty.
 │   ├── kestrova/        # Python scripting API
 │   ├── api/             # FastAPI endpoints
 │   ├── ai/              # AI copilot
-│   ├── tests/           # pytest suite (about 1,640 tests)
+│   ├── tests/           # pytest suite (about 1,390 tests)
 │   └── kestrova_server.py, kestrova-server.spec   # desktop engine
 ├── frontend/            # React + TypeScript + Vite interface
 ├── desktop-app/         # Electron shell

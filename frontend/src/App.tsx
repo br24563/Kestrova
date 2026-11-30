@@ -1,21 +1,14 @@
 /**
  * Main application component for Kestrova.
  *
- * This component manages the application state and renders the
- * optical system editor, optical bench visualization, analysis panel,
- * and spot diagram.
+ * It holds the lens in the Lens Data Editor (with its undo history) and
+ * the component system the analyses run on, which the editor's Resolve,
+ * the AI assistant, presets and saved projects set.
  */
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import type {
   OpticalSystem,
-  OpticalComponent,
-  ThinLens,
-  SphericalSurface,
-  ThickLens,
-  ApertureStop,
-  Mirror,
-  RayTraceResult,
   AnalysisResult,
   LengthUnit,
   LensData,
@@ -23,7 +16,6 @@ import type {
 } from "./types";
 import {
   getDefaultSystem,
-  traceRays,
   analyzeSystem,
   listSystems,
   saveSystem,
@@ -35,16 +27,11 @@ import {
   type SystemMetadata,
   type PresetInfo,
 } from "./api";
-import { OpticalBench } from "./components/OpticalBench";
-import { ComponentEditor } from "./components/ComponentEditor";
 import { AnalysisPanel } from "./components/AnalysisPanel";
 import { SpotDiagram } from "./components/SpotDiagram";
 import { AIChatPanel } from "./components/AIChatPanel";
-import { OptimizationPanel } from "./components/OptimizationPanel";
 import { DiffractionPanel } from "./components/DiffractionPanel";
 import { SeidelPanel } from "./components/SeidelPanel";
-import { TolerancePanel } from "./components/TolerancePanel";
-import { ComparisonPanel } from "./components/ComparisonPanel";
 import { RayFanPlot } from "./components/analysis/RayFanPlot";
 import { OPDPlot } from "./components/analysis/OPDPlot";
 import { FieldCurvaturePlot } from "./components/analysis/FieldCurvaturePlot";
@@ -58,9 +45,6 @@ import { BeamPanel } from "./components/analysis/BeamPanel";
 import { ImageSimulationPanel } from "./components/analysis/ImageSimulationPanel";
 import { LensLayoutPanel } from "./components/analysis/LensLayoutPanel";
 import { ChromaticAberrationPlot } from "./components/analysis/ChromaticAberrationPlot";
-import { GhostAnalysisPanel } from "./components/analysis/GhostAnalysisPanel";
-import { AdvancedOptimizationPanel } from "./components/optimization/AdvancedOptimizationPanel";
-import { ReportGenerator } from "./components/report/ReportGenerator";
 import { DesignReportPanel } from "./components/report/DesignReportPanel";
 import { DrawingsPanel } from "./components/report/DrawingsPanel";
 import { ScriptConsole } from "./components/script/ScriptConsole";
@@ -73,7 +57,7 @@ import { DEFAULT_LENGTH_UNIT, LENGTH_UNIT_LABELS } from "./types";
 
 const STORAGE_KEY = "ai-optical-design-engineer-system";
 
-// Analysis tabs under the optical bench; only the active one is mounted,
+// Analysis tabs under the Lens Data Editor; only the active one is mounted,
 // so only it queries the backend.
 const ANALYSIS_TABS = [
   { id: "layout", label: "Lens Layout" },
@@ -89,29 +73,11 @@ const ANALYSIS_TABS = [
   { id: "image-sim", label: "Image Simulation" },
   { id: "chromatic", label: "Chromatic" },
   { id: "ghosts", label: "Ghosts" },
-  { id: "optimize", label: "Advanced Optimization" },
   { id: "report", label: "Report" },
   { id: "drawings", label: "Drawings" },
   { id: "script", label: "Script" },
 ] as const;
 type AnalysisTab = (typeof ANALYSIS_TABS)[number]["id"];
-
-// The original component editor is hidden: the component list, the
-// optical bench and its own optimization, tolerance and comparison panels.
-// The Lens Data Editor replaces them. To show them again, run
-//   localStorage.setItem("kestrova.componentEditor", "1")
-// in the developer console and reload.
-const SHOW_COMPONENT_EDITOR = (() => {
-  try {
-    return localStorage.getItem("kestrova.componentEditor") === "1";
-  } catch {
-    return false;
-  }
-})();
-// The Advanced Optimization tab works on the component system.
-const VISIBLE_TABS = ANALYSIS_TABS.filter(
-  (tab) => SHOW_COMPONENT_EDITOR || tab.id !== "optimize",
-);
 
 function App() {
   // Theme
@@ -119,11 +85,7 @@ function App() {
 
   // Application state
   const [system, setSystemState] = useState<OpticalSystem | null>(null);
-  const [rayResult, setRayResult] = useState<RayTraceResult | null>(null);
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
-  const [selectedComponentId, setSelectedComponentId] = useState<string | null>(
-    null,
-  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -132,10 +94,7 @@ function App() {
   const [projects, setProjects] = useState<SystemMetadata[]>([]);
   const [projectName, setProjectName] = useState<string>("");
   const [presets, setPresets] = useState<PresetInfo[]>([]);
-  // Without the optical bench, the layout tab is the picture of the lens.
-  const [analysisTab, setAnalysisTab] = useState<AnalysisTab>(
-    SHOW_COMPONENT_EDITOR ? "ray-fan" : "layout",
-  );
+  const [analysisTab, setAnalysisTab] = useState<AnalysisTab>("layout");
   // Surface-by-surface prescription shown in the lens data editor
   // Its edits, resolves and optimizations have their own undo history.
   const lensHistory = useHistory<LensData | null>(null);
@@ -281,7 +240,6 @@ function App() {
       setError(null);
       const response = await getDefaultSystem();
       setSystem(response.system);
-      setSelectedComponentId(response.system.components[0]?.id ?? null);
       loadLensData(response.system);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load system");
@@ -305,7 +263,6 @@ function App() {
       setError(null);
       const preset = await getPreset(presetId);
       setSystem(preset.system);
-      setSelectedComponentId(preset.system.components[0]?.id ?? null);
       loadLensData(preset.system);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load preset");
@@ -334,13 +291,12 @@ function App() {
     setLensDirty(true);
   };
 
-  // A resolved or optimized lens drives the bench and every analysis panel.
+  // A resolved or optimized lens drives every analysis panel.
   const handleLensResolved = (result: LensResolveResult) => {
     lensHistory.set(result.lens);
     setLensDirty(false);
     setSystem(result.system);
     lastEdited.current = "lens";
-    setSelectedComponentId(result.system.components[0]?.id ?? null);
   };
 
   // The AI assistant returns its edits resolved, like Resolve does.
@@ -349,7 +305,6 @@ function App() {
     setLensDirty(false);
     setSystem(sys);
     lastEdited.current = "lens";
-    setSelectedComponentId(sys.components[0]?.id ?? null);
   };
 
   const handleLensImported = (imported: LensData) => {
@@ -363,15 +318,6 @@ function App() {
 
     try {
       setError(null);
-      // Trace rays
-      const traceResult = await traceRays(
-        system,
-        system.analysis_settings.num_rays,
-        system.analysis_settings.aperture_fraction,
-      );
-      setRayResult(traceResult);
-
-      // Analyze system
       const analysisResult = await analyzeSystem(
         system,
         system.analysis_settings.num_rays,
@@ -382,179 +328,6 @@ function App() {
       setError(err instanceof Error ? err.message : "Simulation failed");
     }
   }, [system]);
-
-  // Update a component's property
-  const updateComponent = (
-    id: string,
-    field: string,
-    value: number | string,
-  ) => {
-    if (!system) return;
-
-    const newComponents = system.components.map((comp) => {
-      if (comp.id === id) {
-        return { ...comp, [field]: value };
-      }
-      return comp;
-    });
-
-    setSystem({ ...system, components: newComponents });
-  };
-
-  // Update object properties
-  const updateObject = (field: string, value: number) => {
-    if (!system) return;
-    setSystem({
-      ...system,
-      object: { ...system.object, [field]: value },
-    });
-  };
-
-  // Update image plane position
-  const updateImagePlane = (position: number) => {
-    if (!system) return;
-    setSystem({
-      ...system,
-      image_plane: { position },
-    });
-  };
-
-  // Update analysis settings
-  const updateAnalysisSettings = (field: string, value: number | string[]) => {
-    if (!system) return;
-    setSystem({
-      ...system,
-      analysis_settings: {
-        ...system.analysis_settings,
-        [field]: value,
-      },
-    });
-  };
-
-  // New components go 20 mm past the end of the last element (not on top
-  // of an existing one); the image plane moves back if it would then sit
-  // inside the system. Ids are made unique.
-  const placeNew = <T extends OpticalComponent>(
-    make: (id: string, position: number) => T,
-    prefix: string,
-  ) => {
-    if (!system) return;
-    const ends = system.components.map(
-      (c) =>
-        c.position +
-        ("thickness" in c && typeof c.thickness === "number" ? c.thickness : 0),
-    );
-    const position = ends.length ? Math.max(...ends) + 0.02 : 0.1;
-    const used = new Set(system.components.map((c) => c.id));
-    let n = system.components.length + 1;
-    while (used.has(`${prefix}_${n}`)) n += 1;
-    const comp = make(`${prefix}_${n}`, position);
-    const end =
-      position +
-      ("thickness" in comp && typeof comp.thickness === "number"
-        ? comp.thickness
-        : 0);
-    const imagePlane =
-      system.image_plane.position <= end
-        ? { ...system.image_plane, position: end + 0.05 }
-        : system.image_plane;
-    setSystem({
-      ...system,
-      components: [...system.components, comp],
-      image_plane: imagePlane,
-    });
-  };
-
-  const addLens = () =>
-    placeNew<ThinLens>(
-      (id, position) => ({
-        type: "thin_lens",
-        id,
-        position,
-        focal_length: 0.05,
-        aperture_diameter: 0.025,
-        material: "N-BK7",
-      }),
-      "lens",
-    );
-
-  const addSurface = () =>
-    placeNew<SphericalSurface>(
-      (id, position) => ({
-        type: "spherical_surface",
-        id,
-        position,
-        radius: 0.1,
-        thickness: 0.005,
-        material: "N-BK7",
-      }),
-      "surface",
-    );
-
-  const addThickLens = () =>
-    placeNew<ThickLens>(
-      (id, position) => ({
-        type: "thick_lens",
-        id,
-        position,
-        radius1: 0.1,
-        radius2: -0.1,
-        thickness: 0.01,
-        aperture_diameter: 0.025,
-        material: "N-BK7",
-      }),
-      "thick_lens",
-    );
-
-  const addAperture = () =>
-    placeNew<ApertureStop>(
-      (id, position) => ({
-        type: "aperture",
-        id,
-        position,
-        diameter: 0.025,
-      }),
-      "aperture",
-    );
-
-  const addMirror = () =>
-    placeNew<Mirror>(
-      (id, position) => ({
-        type: "mirror",
-        id,
-        position,
-        width: 0.05,
-      }),
-      "mirror",
-    );
-
-  // Remove a component
-  const removeComponent = (id: string) => {
-    if (!system) return;
-    setSystem({
-      ...system,
-      components: system.components.filter((c) => c.id !== id),
-    });
-    if (selectedComponentId === id) {
-      setSelectedComponentId(null);
-    }
-  };
-
-  // Reorder a component (move up or down in the list)
-  const reorderComponent = (id: string, direction: "up" | "down") => {
-    if (!system) return;
-    const index = system.components.findIndex((c) => c.id === id);
-    if (index === -1) return;
-    const newIndex = direction === "up" ? index - 1 : index + 1;
-    if (newIndex < 0 || newIndex >= system.components.length) return;
-
-    const newComponents = [...system.components];
-    [newComponents[index], newComponents[newIndex]] = [
-      newComponents[newIndex],
-      newComponents[index],
-    ];
-    setSystem({ ...system, components: newComponents });
-  };
 
   // Save the current system to localStorage
   const saveToLocalStorage = () => {
@@ -580,7 +353,7 @@ function App() {
       }
       const parsed = JSON.parse(saved) as OpticalSystem;
       setSystem(parsed);
-      setSelectedComponentId(parsed.components[0]?.id ?? null);
+      loadLensData(parsed);
       setSaveMessage("System loaded!");
       setTimeout(() => setSaveMessage(null), 2000);
     } catch (err) {
@@ -629,7 +402,7 @@ function App() {
       const saved = await loadSystem(id);
       const parsed = JSON.parse(saved.system_json) as OpticalSystem;
       setSystem(parsed);
-      setSelectedComponentId(parsed.components[0]?.id ?? null);
+      loadLensData(parsed);
       setSaveMessage("Project loaded!");
       setTimeout(() => setSaveMessage(null), 2000);
     } catch (err) {
@@ -654,11 +427,6 @@ function App() {
       setTimeout(() => setSaveMessage(null), 2000);
     }
   };
-
-  // Get the selected component
-  const selectedComponent = system?.components.find(
-    (c) => c.id === selectedComponentId,
-  );
 
   if (loading && !system) {
     return (
@@ -790,29 +558,8 @@ function App() {
 
       {/* Main Content */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Left Panel: Component Editor + Projects */}
+        {/* Left Panel: AI assistant and projects */}
         <div className="w-80 bg-white border-r border-gray-200 overflow-y-auto">
-          {SHOW_COMPONENT_EDITOR && (
-            <ComponentEditor
-              system={system}
-              selectedComponent={selectedComponent ?? null}
-              selectedComponentId={selectedComponentId}
-              displayUnit={displayUnit}
-              onSelectComponent={setSelectedComponentId}
-              onUpdateComponent={updateComponent}
-              onUpdateObject={updateObject}
-              onUpdateImagePlane={updateImagePlane}
-              onUpdateAnalysisSettings={updateAnalysisSettings}
-              onAddLens={addLens}
-              onAddSurface={addSurface}
-              onAddThickLens={addThickLens}
-              onAddAperture={addAperture}
-              onAddMirror={addMirror}
-              onRemoveComponent={removeComponent}
-              onReorderComponent={reorderComponent}
-            />
-          )}
-
           {/* AI Chat Panel */}
           <AIChatPanel lens={lens} onLensUpdate={handleAssistantLens} />
 
@@ -870,7 +617,7 @@ function App() {
           </div>
         </div>
 
-        {/* Center: Lens data editor, optical bench + analysis tabs */}
+        {/* Center: Lens Data Editor and analysis tabs */}
         <div className="flex-1 overflow-auto">
           <div className="mx-4 mt-4 bg-white border border-gray-200 rounded-lg">
             <button
@@ -901,24 +648,12 @@ function App() {
               </div>
             )}
           </div>
-          {SHOW_COMPONENT_EDITOR && (
-            <OpticalBench
-              system={system}
-              rayResult={rayResult}
-              analysis={analysis}
-              displayUnit={displayUnit}
-            />
-          )}
-          <div
-            className={`mx-4 mb-4 bg-white border border-gray-200 rounded-lg ${
-              SHOW_COMPONENT_EDITOR ? "" : "mt-4"
-            }`}
-          >
+          <div className="mx-4 my-4 bg-white border border-gray-200 rounded-lg">
             <div
               className="flex flex-wrap border-b border-gray-200"
               role="tablist"
             >
-              {VISIBLE_TABS.map((tab) => (
+              {ANALYSIS_TABS.map((tab) => (
                 <button
                   key={tab.id}
                   role="tab"
@@ -972,28 +707,8 @@ function App() {
                   displayUnit={displayUnit}
                 />
               )}
-              {analysisTab === "ghosts" && (
-                <>
-                  <GhostTracePanel system={system} />
-                  <GhostAnalysisPanel
-                    system={system}
-                    displayUnit={displayUnit}
-                  />
-                </>
-              )}
-              {SHOW_COMPONENT_EDITOR && analysisTab === "optimize" && (
-                <AdvancedOptimizationPanel
-                  system={system}
-                  displayUnit={displayUnit}
-                  onApplyOptimized={setSystem}
-                />
-              )}
-              {analysisTab === "report" && (
-                <>
-                  <DesignReportPanel lens={lens} />
-                  <ReportGenerator system={system} displayUnit={displayUnit} />
-                </>
-              )}
+              {analysisTab === "ghosts" && <GhostTracePanel system={system} />}
+              {analysisTab === "report" && <DesignReportPanel lens={lens} />}
               {analysisTab === "drawings" && <DrawingsPanel lens={lens} />}
               {analysisTab === "script" && (
                 <ScriptConsole lens={lens} onApplyLens={handleLensChange} />
@@ -1012,17 +727,6 @@ function App() {
           <SpotDiagram analysis={analysis} displayUnit={displayUnit} />
           <DiffractionPanel system={system} displayUnit={displayUnit} />
           <SeidelPanel system={system} displayUnit={displayUnit} />
-          {SHOW_COMPONENT_EDITOR && (
-            <>
-              <TolerancePanel system={system} displayUnit={displayUnit} />
-              <ComparisonPanel system={system} displayUnit={displayUnit} />
-              <OptimizationPanel
-                system={system}
-                displayUnit={displayUnit}
-                onApplyOptimized={setSystem}
-              />
-            </>
-          )}
         </div>
       </div>
 

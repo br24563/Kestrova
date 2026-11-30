@@ -21,7 +21,6 @@ Modules:
     systems   - Optical system assembly and management
     materials - Refractive index data
     analysis  - Optical analysis (focal length, NA, F-number, etc.)
-    optimization - Parameter sweeps and numerical optimization
     aberration - Chromatic aberration analysis
     real_rays  - Exact (Snell's law) ray tracing for aberration analysis
     seidel     - Seidel (third-order) monochromatic aberration analysis
@@ -34,16 +33,11 @@ Modules:
     wavefront - Wavefront maps, Zernike decomposition, interferograms
     mechanical - Lens barrels/housings and ISO 10110 drawings
     performance - Parallel tracing, ray caching, BSP acceleration
-    standards - Zemax-style tolerance operands, PartBuilder, Lens Data
-                Editor, Merit Function Editor, inverse tolerancing,
-                and multiple unit systems
     illumination - Vignetting, relative illumination (cos^4), MTF field
                 and focus maps
     radiometry - Radiometric and photometric quantities (flux, radiance,
                 illuminance, luminous efficacy), Planck blackbody, and
                 BRDF models with a reference surface database
-    ghost     - Double-reflection ghost analysis with real bidirectional
-                ray paths, ghost focus and ghost spot size
     imaging   - Image simulation: test targets, PSF, illumination,
                 distortion, and a full sensor model (noise, full well, ADC)
 """
@@ -128,8 +122,6 @@ _EXPORTS: dict[str, tuple[str, ...]] = {
         "back_focal_length",
         "front_focal_length",
         "system_magnification",
-        "system_object_distance",
-        "system_image_distance",
         "working_distance",
         "system_f_number",
         "system_numerical_aperture",
@@ -144,15 +136,6 @@ _EXPORTS: dict[str, tuple[str, ...]] = {
     "materials": (
         "refractive_index",
         "refractive_index_sellmeier",
-    ),
-    "optimization": (
-        "parameter_sweep",
-        "optimize_system",
-        "multi_objective_optimize",
-        "minimize_rms_spot",
-        "target_magnification",
-        "target_efl",
-        "CONSTRAINT_PENALTY",
     ),
     "aberration": (
         "F_LINE",
@@ -185,16 +168,6 @@ _EXPORTS: dict[str, tuple[str, ...]] = {
         "otf",
         "diffraction_limited_check",
         "diffraction_analysis",
-    ),
-    "batch": (
-        "batch_analyze_systems",
-        "batch_sweep_and_analyze",
-    ),
-    "tolerance": ("tolerance_analysis",),
-    "report": (
-        "compare_systems",
-        "system_spot_svg",
-        "engineering_report_markdown",
     ),
     "high_order": (
         "ray_fan",
@@ -263,26 +236,6 @@ _EXPORTS: dict[str, tuple[str, ...]] = {
         "benchmark_ray_tracing",
         "benchmark_all",
     ),
-    "standards": (
-        "OperandType",
-        "ToleranceOperand",
-        "PartDefinition",
-        "build_part_from_spec",
-        "SurfaceRow",
-        "LensDataEditor",
-        "MeritOperandRow",
-        "MeritFunctionEditor",
-        "MERIT_OPERAND_MAP",
-        "operand_to_parameter",
-        "select_compensators",
-        "inverse_sensitivity_tolerance",
-        "build_tolerance_operands",
-        "operands_to_tolerance_specs",
-        "UnitSystem",
-        "UNIT_SYSTEMS",
-        "convert_unit_system",
-        "EXTRA_LENGTH_UNITS",
-    ),
     "illumination": (
         "VignettingResult",
         "cos4_falloff",
@@ -328,26 +281,12 @@ _EXPORTS: dict[str, tuple[str, ...]] = {
         "get_brdf",
         "list_brdf_names",
     ),
-    "ghost": (
-        "GhostSurface",
-        "GhostResult",
-        "fresnel_reflectance",
-        "normal_incidence_reflectance",
-        "build_surface_chain",
-        "trace_ghost_path",
-        "chief_ray",
-        "pupil_fan",
-        "primary_image_height",
-        "analyze_ghosts",
-        "ghost_analysis",
-    ),
     "imaging": (
         "SensorConfig",
         "SimulationResult",
         "TEST_TARGETS",
         "effective_f_number",
         "working_f_number",
-        "imaging_magnification",
         "object_pixel_pitch",
         "field_of_view",
         "airy_psf",

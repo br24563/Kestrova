@@ -376,30 +376,24 @@ def execute_lens_command(lens: LensData, command: LensCommand) -> dict:
     if isinstance(command, DesignCommand):
         from .design import design_from_requirements
 
-        result = design_from_requirements(
+        designed = design_from_requirements(
             magnification=command.magnification,
             wavelength=command.wavelength,
             aperture_diameter=command.aperture_diameter,
-            objective=command.objective,
-            num_candidates=command.num_candidates,
         )
-        if not result["candidates"]:
-            raise ValueError("The design search found no candidates.")
-        best = result["candidates"][0]
-        designed = ld.from_system(best["system"])
         resolved, system = _resolved(designed)
-        target = command.magnification if command.magnification else "n/a"
+        fo = rt.first_order(system)
+        n = len(designed.surfaces)
         message = (
-            f"Designed a system with magnification {best['magnification']:.2f} "
-            f"(target {target}), EFL {best['efl_mm']:.1f} mm and RMS spot "
-            f"{best['rms_spot_um']:.2f} um. It replaces the lens in the editor."
+            f"Designed a layout of {n} ideal lens{'es' if n > 1 else ''} with "
+            f"magnification {fo.magnification:.4g}, entrance pupil "
+            f"{_mm(designed.entrance_pupil_diameter or 0.0)} and image "
+            f"{_mm(designed.surfaces[-1].thickness)} after the last lens. Ideal "
+            "lenses have no aberrations: replace them with real elements. "
+            "It replaces the lens in the editor."
         )
-        summary = {
-            k: v for k, v in best.items() if k != "system"
-        }  # the lens itself is returned separately
-        return _out(
-            lens, resolved, system, True, {"best": summary}, message, best["warnings"]
-        )
+        result = {"magnification": fo.magnification, "num_lenses": n}
+        return _out(lens, resolved, system, True, result, message)
 
     if command.action in EDITING_ACTIONS:
         edited, message = apply_edit(lens, command)

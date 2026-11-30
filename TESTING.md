@@ -17,7 +17,7 @@ the code disagree, find out which one is right before changing either.
 
 | Suite | Tests | Where |
 |-------|-------|-------|
-| Backend (pytest) | about 1,640 | `backend/tests/`, one file per area |
+| Backend (pytest) | about 1,390 | `backend/tests/`, one file per area |
 | Frontend (Vitest) | about 170 | beside the components (`*.test.tsx`), plus `src/__tests__` and `src/*.test.ts` |
 
 CI fails if the backend's coverage of `optics/` drops below 80%. It is

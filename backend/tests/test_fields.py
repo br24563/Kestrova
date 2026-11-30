@@ -22,7 +22,7 @@ from api.main import app
 from optics import fields as F
 from optics import lens_data as ld
 from optics import raytrace as rt
-from optics.advanced_optimization import ray_aberration_residuals
+from optics.fields import ray_aberration_residuals
 from optics.analysis import real_spot
 from optics.lens_data import LensData, LensSurface, Solve
 from optics.models import (

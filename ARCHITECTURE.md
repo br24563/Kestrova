@@ -24,8 +24,8 @@
 └────────────────────────────────────────┬───────────────────────────────────────┘
                                          │
 ┌─────────────── Frontend (React + TypeScript + Vite, frontend/src) ─────────────┐
-│ App.tsx: header, Lens Data Editor, analysis tabs, right panel; the original    │
-│          component editor and bench are hidden (kestrova.componentEditor)      │
+│ App.tsx: header, AI assistant, Lens Data Editor, analysis tabs, right panel    │
+│          (the analyses run on the lens's component system)                     │
 │ components/lens      Lens Data Editor, surface details, configurations,        │
 │                      merit, constraints, optimize, global search, glass expert,│
 │                      tolerancing                                               │
@@ -74,8 +74,9 @@
 - **`OpticalSystem`** (`models.py`): components at positions along the
   axis. It covers thin lenses, thick lenses, spherical and aspheric
   surfaces, mirrors, stops and the advanced surface types. The
-  `/api/analyze/*` endpoints, the presets and the hidden component
-  editor work on it. It is mirrored in `frontend/src/types.ts`.
+  `/api/analyze/*` endpoints run on it (the lens converts to it with
+  `to_system()`), and presets and saved projects are stored as it. It is
+  mirrored in `frontend/src/types.ts`.
 - **`LensData`** (`lens_data.py`): one row per surface, as in Code V or
   Zemax. Each row has its type, radius, thickness, material, semi-diameter
   and terms, plus its solves, pickups and variables. On top of the rows
@@ -135,10 +136,9 @@ The assistant panel works on the lens:
   resolved, with its component system (`/api/ai/command`). Insert and
   delete keep pickups, constraints and zoom rows on the same surfaces.
 
-The older component-system commands (`ai/commands.py`, `ai/engine.py`)
-remain only for the `/api/ai/chat` conversation endpoint
-(`ai/conversation.py`), which the app does not call. The text providers
-(`ai/providers.py`) are Ollama or any OpenAI-compatible endpoint.
+`ai/design.py` lays out ideal lenses for a target magnification in
+closed form, and `ai/explanations.py` explains and diagnoses from the
+engine's numbers.
 
 ## Desktop app
 

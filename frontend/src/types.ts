@@ -193,36 +193,6 @@ export interface ChromaticAberrationResult {
   tca: number;
 }
 
-export type OptimizeObjective = "rms_spot" | "magnification" | "efl";
-
-export interface OptimizeRequest {
-  system: OpticalSystem;
-  objective: OptimizeObjective;
-  target?: number;
-  params: { component_id: string; field: string }[];
-  bounds: [number, number][];
-}
-
-export interface OptimizeResult {
-  params: number[];
-  objective: number;
-  system: OpticalSystem;
-  success: boolean;
-}
-
-export interface SweepRequest {
-  system: OpticalSystem;
-  param: { component_id: string; field: string };
-  values: number[];
-  num_rays?: number;
-  aperture_fraction?: number;
-}
-
-export interface SweepPoint {
-  value: number;
-  analysis: AnalysisResult;
-}
-
 // ---------------------------------------------------------------------------
 // Diffraction Analysis Types
 // ---------------------------------------------------------------------------
@@ -297,60 +267,9 @@ export interface SeidelResult {
 // Tolerance Analysis Types
 // ---------------------------------------------------------------------------
 
-export interface ToleranceResult {
-  mean: number;
-  std: number;
-  min: number;
-  max: number;
-  p95: number;
-  trials: number;
-  trend: number[];
-}
-
-export interface ToleranceRequest {
-  system: OpticalSystem;
-  tolerances?: Record<string, number>;
-  trials?: number;
-  seed?: number;
-}
-
 // ---------------------------------------------------------------------------
 // System Comparison Types
 // ---------------------------------------------------------------------------
-
-export interface ComparisonRow {
-  metric: string;
-  a: number;
-  b: number;
-  advantage: "a" | "b" | "tie";
-}
-
-export interface SystemSummary {
-  label: string;
-  magnification: number;
-  efl_mm: number;
-  f_number: number;
-  numerical_aperture: number;
-  rms_spot_um: number;
-  image_distance_mm: number;
-  working_distance_mm: number;
-  is_image_real: boolean;
-  is_image_inverted: boolean;
-  num_components: number;
-}
-
-export interface ComparisonResult {
-  rows: ComparisonRow[];
-  summary_a: SystemSummary;
-  summary_b: SystemSummary;
-}
-
-export interface CompareRequest {
-  system_a: OpticalSystem;
-  system_b: OpticalSystem;
-  label_a?: string;
-  label_b?: string;
-}
 
 // ---------------------------------------------------------------------------
 // Unit Conversion Helpers

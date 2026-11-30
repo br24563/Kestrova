@@ -19,20 +19,18 @@ the conventions and methods behind every number.
 
 The **Lens Data Editor** holds the lens: one row per surface, as in
 Code V or Zemax. A **Preset** from the header loads a first-order
-layout, and **From components** turns it into lens data.
+layout into it.
 
 **Resolve** applies the lens data: it computes the solves and pickups,
 fills automatic apertures and drives the analysis tabs and the right
 panel. A lens that has been edited but not resolved is marked as
 changed.
 
-### The component editor (hidden)
-
-The original component editor is hidden by default: the component list,
-the optical bench, the Advanced Optimization tab and the component
-tolerance, comparison and optimizer panels. To show it again, run
-`localStorage.setItem("kestrova.componentEditor", "1")` in the developer
-console and reload.
+**Save/Load** in the header and the **Projects** panel store the
+resolved system the analyses run on, and loading one puts it back in
+the editor. They do not keep the editor's variables, solves, pickups,
+constraints or merit function: save the lens as a `.seq` or `.zmx` file
+(or with the scripting API) to keep those.
 
 ## The Lens Data Editor
 
@@ -137,16 +135,13 @@ lens:
 | Gaussian Beam | A beam's waist, Rayleigh range and size through the lens (with M²) |
 | Image Simulation | A test target imaged through the lens: wavelength-weighted PSF, illumination, distortion and sensor noise |
 | Chromatic | Longitudinal and lateral colour |
-| Ghosts | Every double reflection traced exactly with coating or Fresnel reflectances, brightest first; and the component-system ghost analysis |
-| Report | The design report (prescription, first order, fields, MTF, Seidel, tolerance budget, drawings) as PDF or HTML, and the component-system engineering report |
+| Ghosts | Every double reflection traced exactly with coating or Fresnel reflectances, brightest first |
+| Report | The design report (prescription, first order, fields, MTF, Seidel, tolerance budget, drawings) as PDF or HTML |
 | Drawings | ISO 10110 drawings of every glass element, with codes you can fill in (surface imperfections, bubbles, ...) |
 | Script | A Python console with the scripting API on the editor's lens (Ctrl+Enter runs; see [SCRIPTING.md](./SCRIPTING.md)) |
 
 Analyses that need the lens data (Lens Layout, Environment, Report,
 Drawings, Script) ask for a lens when there is none.
-
-The Advanced Optimization tab belongs to the hidden component editor
-(see above) and appears only when that is shown.
 
 ## Presets
 
