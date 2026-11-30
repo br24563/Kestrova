@@ -58,7 +58,10 @@ function mockBackend(commandReply: Record<string, unknown>) {
     if (url.endsWith("/ai/provider"))
       return respond({ use_ollama: false, model: "", ollama_url: "" });
     if (url.endsWith("/ai/interpret"))
-      return respond({ commands: [command], message: "Interpreted 1 command(s)." });
+      return respond({
+        commands: [command],
+        message: "Interpreted 1 command(s).",
+      });
     return respond(commandReply);
   });
 }
@@ -122,7 +125,9 @@ describe("AIChatPanel", () => {
   it("asks for a lens when there is none", () => {
     mockBackend({});
     render(<AIChatPanel lens={null} onLensUpdate={vi.fn()} />);
-    expect(screen.getByText(/Open a lens in the Lens Data Editor/)).toBeTruthy();
+    expect(
+      screen.getByText(/Open a lens in the Lens Data Editor/),
+    ).toBeTruthy();
     expect(
       (screen.getByPlaceholderText(/change the lens/i) as HTMLInputElement)
         .disabled,

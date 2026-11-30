@@ -57,7 +57,12 @@ export interface SavedSystemResponse {
 // AI assistant commands on the lens (backend/ai/lens_commands.py).
 // Surfaces are numbered from 0; lengths in metres, angles in radians.
 export type AICommand =
-  | { action: "set_parameter"; surface: number; parameter: string; value: number }
+  | {
+      action: "set_parameter";
+      surface: number;
+      parameter: string;
+      value: number;
+    }
   | { action: "set_material"; surface: number; material: string | null }
   | {
       action: "insert_surface";
