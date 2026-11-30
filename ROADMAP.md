@@ -62,14 +62,18 @@ deals with them.
      `glass_optimization.py` are used only by their own tests, but
      `optics/__init__.py` exports their names, so removing them changes
      the public engine API.
-  2. Decide whether the component editor stays (as a bench or teaching
-     mode) or goes. Its panels and the `/api/optimize`, `/api/tolerance`,
-     `/api/trace` and `/api/analyze` endpoints depend on the old model.
+  2. Retire the component editor. Decided: it goes, in two stages.
+     It is hidden by default (the `kestrova.componentEditor` flag shows
+     it); its code is deleted after step 3.
   3. Port the AI copilot (`ai/copilot.py`, `ai/design.py`,
-     `ai/engine.py`) to `LensData`.
-  4. Remove `tolerance.py`, `optimization.py`,
-     `advanced_optimization.py` and `ghost.py`, then reduce
-     `analysis.py`, which about 20 modules import.
+     `ai/engine.py`) to `LensData`. Until then its edits change the
+     component system, not the Lens Data Editor.
+  4. Delete the component editor and its panels, and remove
+     `tolerance.py`, `optimization.py`, `advanced_optimization.py` and
+     `ghost.py`. Two visible panels still use the old model and need
+     lens-data replacements or removal first: the component-system ghost
+     analysis (Ghosts tab) and the engineering report (Report tab). Then
+     reduce `analysis.py`, which about 20 modules import.
 - Add a licence.
 - Build a regression corpus of 50 to 100 patent lenses with stored
   first-order, exact-ray and MTF results.

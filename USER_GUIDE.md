@@ -69,8 +69,9 @@ conic and the stop flag. Thickness is the distance to the next surface.
 
 The editor's **Undo** and **Redo** step through its edits, resolves,
 optimizations and imports. The header buttons and Ctrl+Z /
-Ctrl+Shift+Z act on whatever was edited last: the lens or the component
-system. Inside a text field, Ctrl+Z undoes typing as usual.
+Ctrl+Shift+Z act on whatever was edited last: the lens, or the system
+behind the analyses (which presets and the AI assistant change). Inside
+a text field, Ctrl+Z undoes typing as usual.
 
 ### Configurations
 
@@ -137,13 +138,15 @@ lens:
 | Image Simulation | A test target imaged through the lens: wavelength-weighted PSF, illumination, distortion and sensor noise |
 | Chromatic | Longitudinal and lateral colour |
 | Ghosts | Every double reflection traced exactly with coating or Fresnel reflectances, brightest first; and the component-system ghost analysis |
-| Advanced Optimization | Global and hybrid optimization of the component system |
 | Report | The design report (prescription, first order, fields, MTF, Seidel, tolerance budget, drawings) as PDF or HTML, and the component-system engineering report |
 | Drawings | ISO 10110 drawings of every glass element, with codes you can fill in (surface imperfections, bubbles, ...) |
 | Script | A Python console with the scripting API on the editor's lens (Ctrl+Enter runs; see [SCRIPTING.md](./SCRIPTING.md)) |
 
 Analyses that need the lens data (Lens Layout, Environment, Report,
 Drawings, Script) ask for a lens when there is none.
+
+The Advanced Optimization tab belongs to the hidden component editor
+(see above) and appears only when that is shown.
 
 ## Presets
 
@@ -195,6 +198,10 @@ The assistant in the left panel:
 - suggests design families ("Suggest a design for 5x at f/2.8");
 - verifies claims ("Verify that the EFL is 100 mm");
 - edits the component system ("move lens_1 to 150 mm").
+
+Its edits change the system behind the analysis tabs and the right
+panel, not the Lens Data Editor. Click **From components** in the editor
+to bring an edit into the lens data.
 
 Every number comes from the engine, and each answer says whether it was
 computed or is a rule of thumb. It works offline with a rule-based
