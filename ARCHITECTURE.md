@@ -24,8 +24,8 @@
 └────────────────────────────────────────┬───────────────────────────────────────┘
                                          │
 ┌─────────────── Frontend (React + TypeScript + Vite, frontend/src) ─────────────┐
-│ App.tsx: header, component editor, Lens Data Editor, optical bench,            │
-│          analysis tabs, right panel                                            │
+│ App.tsx: header, Lens Data Editor, analysis tabs, right panel; the original    │
+│          component editor and bench are hidden (kestrova.componentEditor)      │
 │ components/lens      Lens Data Editor, surface details, configurations,        │
 │                      merit, constraints, optimize, global search, glass expert,│
 │                      tolerancing                                               │
@@ -73,9 +73,10 @@
 
 - **`OpticalSystem`** (`models.py`): components at positions along the
   axis. It covers thin lenses, thick lenses, spherical and aspheric
-  surfaces, mirrors, stops and the advanced surface types. The component
-  editor and the `/api/analyze/*` endpoints work on it. It is mirrored
-  in `frontend/src/types.ts`.
+  surfaces, mirrors, stops and the advanced surface types. The
+  `/api/analyze/*` endpoints, the presets, the AI assistant and the
+  hidden component editor work on it. It is mirrored in
+  `frontend/src/types.ts`.
 - **`LensData`** (`lens_data.py`): one row per surface, as in Code V or
   Zemax. Each row has its type, radius, thickness, material, semi-diameter
   and terms, plus its solves, pickups and variables. On top of the rows
