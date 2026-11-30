@@ -66,15 +66,15 @@ on one area, run its file, e.g. `pytest tests/test_cad_layout.py`.
 | `KESTROVA_PYTHON` | Python the desktop shell uses to run the backend in development |
 | `OPTICS_NO_NUMBA` | Any value turns the compiled ray trace off (the NumPy path gives the same results) |
 | `NUMBA_CACHE_DIR` | Where Numba caches compiled kernels. The frozen engine sets it to `$KESTROVA_DATA_DIR/numba-cache` |
-| `AI_ENABLED` | `false` keeps the copilot on its rule-based parser |
-| `AI_PROVIDER` | `auto` (default), `ollama`, `openai` (any OpenAI-compatible endpoint) or `mock` |
-| `AI_MODEL`, `AI_BASE_URL`, `AI_API_KEY`, `AI_TIMEOUT_S` | Model, endpoint, key and timeout for the provider (`OLLAMA_MODEL` and `OLLAMA_URL` are accepted too) |
+| `OLLAMA_ENABLED` | `1`, `true` or `yes` sends prompts the AI assistant's rule-based parser cannot read to Ollama |
+| `OLLAMA_MODEL` | The Ollama model (default `llama3.2`) |
+| `OLLAMA_URL` | The Ollama server (default `http://localhost:11434`) |
 
 For a local LLM:
 
 ```bash
 ollama pull llama3.2
-export AI_PROVIDER=ollama AI_MODEL=llama3.2
+export OLLAMA_ENABLED=1 OLLAMA_MODEL=llama3.2
 ```
 
 ## Conventions

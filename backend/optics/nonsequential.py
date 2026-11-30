@@ -1,9 +1,7 @@
 """
-Stray light: ghosts, scatter (PST) and narcissus.
+Stray light: scatter (PST) and narcissus. Ghost reflections of a lens are
+traced by :mod:`optics.ghost_trace`.
 
-- **Ghost reflections** are traced with real double-reflection ray paths by
-  :mod:`optics.ghost`; this module ranks them. (A single reflection sends
-  light back out of the system, so detector ghosts are even-order.)
 - **Scatter / PST**: first-order estimate. A surface whose clear aperture is
   illuminated by an off-axis source scatters with radiance L = BSDF * E_s;
   by conservation of radiance, the irradiance it produces on the detector
@@ -34,65 +32,6 @@ import numpy as np
 
 from .models import OpticalSystem
 from . import raytrace as rt
-
-# =============================================================================
-# Ghost reflections
-# =============================================================================
-
-
-@dataclass
-class GhostPath:
-    """A double-reflection ghost path."""
-
-    surfaces: tuple[int, int]  # (second reflecting surface, first reflecting surface)
-    reflection_count: int
-    relative_intensity: float  # ghost irradiance relative to the primary image
-    image_position: float  # ghost focus minus image-plane position (m)
-    is_in_field: bool  # ghost lands within the primary image height at the image plane
-    description: str
-
-
-def analyze_ghost_reflections(
-    system: OpticalSystem,
-    n_reflections: int = 2,
-    threshold: float = 1e-6,
-    coating_reflectance: Optional[float] = None,
-) -> list:
-    """
-    Real-ray double-reflection ghosts brighter than ``threshold``.
-
-    Args:
-        n_reflections: Only 2 (double reflection) is supported.
-        coating_reflectance: Uniform surface reflectance (AR coating); None
-            uses the Fresnel reflectance of each uncoated surface.
-    """
-    if n_reflections != 2:
-        raise ValueError("Only double-reflection (order 2) ghosts reach the detector")
-    from .ghost import analyze_ghosts
-
-    ghosts = analyze_ghosts(
-        system,
-        field_fraction=0.0,
-        num_rays=5,
-        min_relative_irradiance=threshold,
-        coating_reflectance=coating_reflectance,
-    )
-    h_img = abs(rt.first_order(system).image_height)
-    out = []
-    for g in ghosts:
-        out.append(
-            GhostPath(
-                surfaces=(g.second_surface, g.first_surface),
-                reflection_count=2,
-                relative_intensity=g.relative_irradiance,
-                image_position=g.ghost_focus_offset,
-                is_in_field=abs(g.ghost_image_height)
-                <= h_img + g.ghost_spot_rms_at_image,
-                description=f"{g.first_label} then {g.second_label}",
-            )
-        )
-    return out
-
 
 # =============================================================================
 # BRDF / BSDF models

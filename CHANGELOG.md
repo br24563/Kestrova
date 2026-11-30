@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed (the old component model)
+- The component editor and its optical bench, and the panels that
+  worked on the component system: optimization, Advanced Optimization,
+  tolerance, comparison, the component ghost analysis (Ghosts tab) and
+  the engineering report (Report tab). The Lens Data Editor, the lens
+  ghost trace and the design report cover them.
+- Their endpoints: `/api/optimize`, `/api/optimize/hybrid`,
+  `/api/optimize/high-yield`, `/api/optimize/constraints`,
+  `/api/sweep`, `/api/batch`, `/api/tolerance`, `/api/compare`,
+  `/api/report`, `/api/analyze/ghosts` and `/api/analyze/ghost-paths`.
+- AI endpoints the app did not call: `/api/ai/chat`, `/brief`,
+  `/design-rules`, `/explain`, `/suggest`, `/nl-to-prescription`,
+  `/verify`, `/verify/claims`, `/verify/prescription`, `/verify/full`
+  and `/providers`, with their modules and the `AI_*` environment
+  variables (the assistant uses `OLLAMA_*`).
+- Engine modules: `optimization`, `advanced_optimization`, `tolerance`,
+  `ghost`, `batch`, `report`, `standards` and `multiconfig` (the lens
+  optimizer, `tolerancing`, `ghost_trace` and the lens configurations
+  replace them). `ray_aberration_residuals` moved to `optics.fields`.
+  Three engine exports that pointed at missing functions are gone.
+
+### Changed (AI assistant design)
+- "design" lays out ideal lenses for the target magnification in closed
+  form (one lens for a negative magnification, a two-lens relay for a
+  positive one) with an image solve, instead of a random search.
+
+### Fixed
+- Loading a saved system (Save/Load or Projects) puts it in the Lens
+  Data Editor too; before, only the analyses showed it.
+
 ### Added (licence)
 - Kestrova is licensed under the Apache License 2.0 (LICENSE, with
   copyright and data attributions in NOTICE). The desktop installers

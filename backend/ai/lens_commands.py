@@ -136,16 +136,18 @@ class DiagnoseCommand(BaseModel):
 
 class DesignCommand(BaseModel):
     """
-    Design a starting system from requirements. The design replaces the
-    lens in the editor.
+    A first-order layout of ideal lenses for a target magnification (see
+    ai/design.py). The design replaces the lens in the editor.
     """
 
     action: Literal["design"] = "design"
-    magnification: Optional[float] = Field(None, description="Signed magnification")
+    magnification: Optional[float] = Field(
+        None, description="Signed magnification (default -1)"
+    )
     wavelength: Optional[float] = Field(None, description="Wavelength (m)")
-    aperture_diameter: Optional[float] = Field(None, description="Aperture (m)")
-    objective: Literal["rms_spot", "magnification"] = "rms_spot"
-    num_candidates: int = Field(1, ge=1, le=5)
+    aperture_diameter: Optional[float] = Field(
+        None, description="Entrance pupil diameter (m)"
+    )
 
 
 #: Commands that change the lens.

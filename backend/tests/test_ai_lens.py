@@ -167,6 +167,30 @@ def test_optimize_holds_the_focal_length_constraint():
     assert "Optimized 1 variable(s)" in out["message"]
 
 
+@pytest.mark.parametrize("m", [-3.0, -0.25, 0.5, 5.0])
+def test_design_meets_the_magnification_by_the_thin_lens_equation(m):
+    out = run(singlet(), C.DesignCommand(magnification=m, aperture_diameter=0.008))
+    lens = out["lens"]
+    assert out["changed"]
+    # thin-lens equation on the layout, lens by lens (object distances
+    # positive in front, images positive behind)
+    u, total = lens.object_distance, 1.0
+    for i, s in enumerate(lens.surfaces):
+        v = 1 / (1 / s.focal_length - 1 / u)
+        total *= -v / u
+        if i + 1 < len(lens.surfaces):
+            u = s.thickness - v
+    assert total == pytest.approx(m, rel=1e-12)
+    assert lens.surfaces[-1].thickness == pytest.approx(v, rel=1e-12)  # in focus
+    assert out["result"]["magnification"] == pytest.approx(m, rel=1e-9)
+    assert lens.entrance_pupil_diameter == 0.008
+
+
+def test_design_rejects_zero_magnification():
+    with pytest.raises(ValueError, match="non-zero"):
+        run(singlet(), C.DesignCommand(magnification=0.0))
+
+
 def test_explain_and_diagnose_are_read_only():
     lens = singlet()
     for command in (C.ExplainCommand(), C.DiagnoseCommand()):

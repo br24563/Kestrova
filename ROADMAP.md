@@ -39,11 +39,11 @@ documentation before relying on them.
 These are not missing features. They slow every later phase, so Phase 1
 deals with them.
 
-- **Two generations of code coexist:**
-  - `tolerance.py` and `tolerancing.py`;
-  - `optimization.py`, `advanced_optimization.py` and `lens_optimize.py`;
-  - `ghost.py` and `ghost_trace.py`;
-  - `/api/analyze/*` alongside `/api/lens/*`.
+- **The analyses still run on the component model.** The lens is
+  converted to an `OpticalSystem` (`to_system`) for the `/api/analyze/*`
+  endpoints, and presets and saved projects are component systems.
+  Saved projects therefore lose the editor's variables, solves,
+  pickups, constraints and merit function.
 - **Some modules are not connected to the prescription.** `grin/`,
   `nsc/`, `physical/fiber.py`, `physical/diffraction.py` and
   `wavefront.py` never reference `LensData`, so their features cannot be
@@ -54,28 +54,16 @@ deals with them.
 ### Phase 1: foundation
 
 - Extend the compiled kernel to every surface type. **Done.**
-- Retire the legacy modules and make `LensData` the only system model.
-  1. Remove the modules nothing imports. Started: `quality.py` and
-     `advanced_opt/` are gone. `surfaces.py`, `mechanical.py` and
-     `glass_optimization.py` are used only by their own tests, but
-     `optics/__init__.py` exports their names, so removing them changes
-     the public engine API.
-  2. Retire the component editor. Decided: it goes, in two stages.
-     It is hidden by default (the `kestrova.componentEditor` flag shows
-     it); its code is deleted after step 3.
-  3. Port the AI assistant to `LensData`. **Done** for the assistant
-     panel (`ai/lens_commands.py`, `ai/lens_parser.py`,
-     `ai/lens_engine.py`): its edits land in the Lens Data Editor. The
-     old commands and engine remain only for `/api/ai/chat`
-     (`ai/conversation.py`). That endpoint, `ai/copilot.py` and
-     `ai/verification.py` back eight `/api/ai/*` endpoints the app never
-     calls; decide whether to remove or port them.
-  4. Delete the component editor and its panels, and remove
-     `tolerance.py`, `optimization.py`, `advanced_optimization.py` and
-     `ghost.py`. Two visible panels still use the old model and need
-     lens-data replacements or removal first: the component-system ghost
-     analysis (Ghosts tab) and the engineering report (Report tab). Then
-     reduce `analysis.py`, which about 20 modules import.
+- Retire the legacy modules and make `LensData` the only design model.
+  **Done** for design work: the component editor and its panels, the
+  old optimizer, tolerancer, component ghost analysis, batch, report and
+  standards modules, and the unused AI endpoints are gone; the AI
+  assistant, optimizer and tolerancer all work on lens data. Left:
+  1. `surfaces.py`, `mechanical.py` and `glass_optimization.py` are used
+     only by their own tests, but `optics/__init__.py` exports their
+     names, so removing them changes the public engine API.
+  2. Save projects as lens data, so they keep variables, solves,
+     pickups, constraints and the merit function.
 - Add a licence. **Done:** Apache-2.0 (LICENSE, NOTICE).
 - Build a regression corpus of 50 to 100 patent lenses with stored
   first-order, exact-ray and MTF results.

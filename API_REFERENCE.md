@@ -549,24 +549,6 @@ Chromatic aberration analysis.
 }
 ```
 
-#### POST /api/analyze/ghosts
-
-Ghost reflection analysis.
-
-**Response:**
-```json
-{
-  "ghosts": [
-    {
-      "surfaces": [0, 1],
-      "reflection_count": 2,
-      "relative_intensity": 0.0016,
-      "is_in_field": true
-    }
-  ]
-}
-```
-
 #### POST /api/analyze/straylight
 
 Stray light path analysis.
@@ -574,87 +556,6 @@ Stray light path analysis.
 #### POST /api/analyze/pst
 
 Point Source Transmittance vs angle.
-
-### Optimization
-
-#### POST /api/optimize
-
-Basic optimization.
-
-**Request:**
-```json
-{
-  "system": { ... },
-  "objective": "rms_spot",
-  "params": [{ "component_id": "L1", "field": "focal_length" }],
-  "bounds": [[0.05, 0.15]],
-  "constraints": [{ "type": "efl", "lower": 0.09, "upper": 0.11 }]
-}
-```
-
-#### POST /api/optimize/hybrid
-
-Hybrid global+local optimization. `objective` is `rms_spot`, `efl` or
-`magnification` (the last two need `target`); `global_algorithm` is
-`differential_evolution` or `particle_swarm`; `local_algorithm` is
-`damped_least_squares`, `l_bfgs_b` or `nelder_mead` (no local step).
-A null constraint bound means unbounded on that side.
-
-#### POST /api/optimize/high-yield
-
-High-yield optimization with tolerances (`rms_spot` objective only;
-`global_maxiter` default 50, `local_maxiter` default 25).
-
-#### POST /api/optimize/constraints
-
-Body: `{ "system": ..., "constraints": [{ "type": "efl", "surface_index": null, "lower": 0.099, "upper": null, "weight": 1 }] }`.
-Returns each operand's current `value`, `violation` and `penalty`
-(weight x violation x 1e6, as the hybrid optimizer adds it), or `error`
-when it cannot be evaluated for this system.
-
-### Tolerance
-
-#### POST /api/tolerance
-
-Monte Carlo tolerance analysis.
-
-**Request:**
-```json
-{
-  "system": { ... },
-  "tolerances": { "L1.position": 0.0001 },
-  "trials": 100,
-  "seed": 42
-}
-```
-
-**Response:**
-```json
-{
-  "mean": 0.0001,
-  "std": 0.00001,
-  "min": 0.00009,
-  "max": 0.00011,
-  "p95": 0.00012,
-  "trials": 100
-}
-```
-
-### Comparison
-
-#### POST /api/compare
-
-Compare two optical systems.
-
-**Request:**
-```json
-{
-  "system_a": { ... },
-  "system_b": { ... },
-  "label_a": "Design A",
-  "label_b": "Design B"
-}
-```
 
 ### Export
 
@@ -672,7 +573,7 @@ Export to various formats.
 
 **Supported formats:** `zmx`, `seq`, `svg`, `bom`, `sag`, `iso10110`
 
-### AI Copilot
+### AI assistant
 
 #### POST /api/ai/interpret
 
@@ -710,47 +611,10 @@ diagnose, which return the lens as sent. An invalid command (an unknown
 surface, parameter or glass, deleting the stop, optimizing with no
 variables) is a 400 that says why.
 
-#### POST /api/ai/explain
+#### GET /api/ai/provider
 
-Get explanation of system behavior.
-
-**Request:**
-```json
-{
-  "system": { ... },
-  "question": "Why does MTF drop?"
-}
-```
-
-**Response:**
-```json
-{
-  "answer": "Spherical aberration is dominant...",
-  "citations": ["Seidel analysis: SA=0.5um"],
-  "confidence": 1.0,
-  "suggested_actions": ["Run optimization"],
-  "verified": true
-}
-```
-
-`confidence` is 1.0 when every number in the answer was computed by the
-optics engine, 0.5 for rule-of-thumb guidance and 0.0 when the request
-could not be handled.
-
-Numbers that are infinite (for example the EFL of an afocal system) are
-returned as `null` throughout the API.
-
-#### POST /api/ai/suggest
-
-Get design family suggestions.
-
-#### POST /api/ai/nl-to-prescription
-
-Convert natural language to prescription.
-
-#### POST /api/ai/verify
-
-Verify claims about the system.
+`{ "use_ollama", "model", "ollama_url" }`: whether prompts the parser
+cannot read go to Ollama (`OLLAMA_ENABLED`), with its model and URL.
 
 ### Projects
 
@@ -794,19 +658,8 @@ Delete a project.
   "num_rays": 21, "focus_points": 21 }` → vignetting from real ray
   bundles, relative illumination (with cos⁴) and MTF maps over field and
   focus.
-- `POST /api/analyze/ghost-paths`: `{ "system", "field_fraction",
-  "num_rays": 5, "min_relative_irradiance": 1e-6, "coating_reflectance",
-  "mirror_reflectance": 0.95, "include_blocked": false }` → real
-  double-reflection paths of a component system (the prescription's
-  ghosts are `/api/analyze/ghost-trace`).
-- `POST /api/sweep`: `{ "system", "param", "values" }` → the analysis at
-  each value of one parameter. `POST /api/batch`: `{ "systems" }` → each
-  system's analysis.
 - `POST /api/validate`: a system → its warnings (overlapping components,
   an object after the first lens, ...).
-- `POST /api/report`: `{ "system_a", "system_b", "label_a", "label_b",
-  "include_svg" }` → `{ "markdown" }`: the component-system engineering
-  report (the prescription's design report is `/api/lens/report`).
 
 #### Meshes, non-sequential tracing and radiometry
 
@@ -820,27 +673,6 @@ Delete a project.
   ray tracing with splitting and scattering.
 - `GET /api/radiometry/brdf`: the reference BRDF surfaces, each set by
   its total integrated scatter.
-
-#### More AI endpoints
-
-Every number in these answers is computed by the engine. The language
-model, when one is configured, only phrases and routes.
-
-- `POST /api/ai/chat` `{ "system", "message", "history", "provider",
-  "model" }`: one turn of a design conversation. The client sends the
-  prior turns, since the API is stateless.
-- `POST /api/ai/interpret` and `POST /api/ai/command` work on a `lens`;
-  see above.
-- `POST /api/ai/brief` `{ "statements" }` → a design brief from fragments
-  ("5x magnification", "at f/2.8").
-- `POST /api/ai/design-rules` `{ "system" }` → manufacturability checks
-  (catalog glass, edge and centre thickness, aspect ratio).
-- `POST /api/ai/verify/claims` `{ "system", "claims", "tolerance" }`,
-  `POST /api/ai/verify/prescription` `{ "system", "tolerance" }` (the
-  closest classic design form) and `POST /api/ai/verify/full` (rule
-  checks, prescription comparison and claims together).
-- `GET /api/ai/provider`, `GET /api/ai/providers`: the configured and
-  available LLM providers (the rule-based parser is always available).
 
 #### Projects
 
