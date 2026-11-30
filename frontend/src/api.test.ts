@@ -129,6 +129,27 @@ describe("API client", () => {
       expect.objectContaining({ method: "POST" }),
     );
     expect(result.id).toBe(1);
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body).toEqual({ name: "proj", system: mockSystem });
+  });
+
+  it("saveSystem sends the lens with the system", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      mockFetchResponse({
+        id: 2,
+        name: "lens",
+        created_at: "t",
+        updated_at: "t",
+      }),
+    );
+    const lens = {
+      name: "L",
+      surfaces: [{ radius: 0.1, thickness: 0.005, variables: ["radius"] }],
+    } as unknown as Parameters<typeof saveSystem>[2];
+    await saveSystem("lens", mockSystem, lens);
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.lens).toEqual(lens);
+    expect(body.system).toEqual(mockSystem);
   });
 
   it("loadSystem fetches a saved system by id", async () => {

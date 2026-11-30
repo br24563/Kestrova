@@ -24,6 +24,7 @@ import {
   getPresets,
   getPreset,
   lensFromSystem,
+  resolveLens,
   type SystemMetadata,
   type PresetInfo,
 } from "./api";
@@ -285,6 +286,34 @@ function App() {
     setLensDirty(false);
   };
 
+  // Restore a saved project: its lens, resolved so that the editor and
+  // the analyses agree. If the lens no longer resolves, it is shown as
+  // saved, marked as changed, with the saved system.
+  const restoreProject = async (savedLens: LensData, sys: OpticalSystem) => {
+    try {
+      const resolved = await resolveLens(savedLens);
+      lensHistory.reset(resolved.lens);
+      setSystem(resolved.system);
+      setLensDirty(false);
+    } catch (err) {
+      console.warn("The saved lens did not resolve:", err);
+      lensHistory.reset(savedLens);
+      setSystem(sys);
+      setLensDirty(true);
+    }
+  };
+
+  // A saved project: the lens with the system, or (older saves) the
+  // system alone.
+  const openSaved = async (sys: OpticalSystem, savedLens: LensData | null) => {
+    if (savedLens) {
+      await restoreProject(savedLens, sys);
+    } else {
+      setSystem(sys);
+      await loadLensData(sys);
+    }
+  };
+
   const handleLensChange = (next: LensData) => {
     lensHistory.set(next);
     lastEdited.current = "lens";
@@ -329,11 +358,11 @@ function App() {
     }
   }, [system]);
 
-  // Save the current system to localStorage
+  // Save the current system and lens to localStorage
   const saveToLocalStorage = () => {
     if (!system) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(system));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ system, lens }));
       setSaveMessage("System saved!");
       setTimeout(() => setSaveMessage(null), 2000);
     } catch (err) {
@@ -343,7 +372,7 @@ function App() {
   };
 
   // Load a saved system from localStorage
-  const loadFromLocalStorage = () => {
+  const loadFromLocalStorage = async () => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (!saved) {
@@ -351,9 +380,13 @@ function App() {
         setTimeout(() => setSaveMessage(null), 2000);
         return;
       }
-      const parsed = JSON.parse(saved) as OpticalSystem;
-      setSystem(parsed);
-      loadLensData(parsed);
+      // { system, lens }, or a bare system from before the lens was saved
+      const parsed = JSON.parse(saved);
+      if (parsed && parsed.system) {
+        await openSaved(parsed.system as OpticalSystem, parsed.lens ?? null);
+      } else {
+        await openSaved(parsed as OpticalSystem, null);
+      }
       setSaveMessage("System loaded!");
       setTimeout(() => setSaveMessage(null), 2000);
     } catch (err) {
@@ -383,7 +416,7 @@ function App() {
       return;
     }
     try {
-      await saveSystem(projectName.trim(), system);
+      await saveSystem(projectName.trim(), system, lens);
       setProjectName("");
       setSaveMessage("Project saved!");
       setTimeout(() => setSaveMessage(null), 2000);
@@ -401,8 +434,10 @@ function App() {
     try {
       const saved = await loadSystem(id);
       const parsed = JSON.parse(saved.system_json) as OpticalSystem;
-      setSystem(parsed);
-      loadLensData(parsed);
+      const savedLens = saved.lens_json
+        ? (JSON.parse(saved.lens_json) as LensData)
+        : null;
+      await openSaved(parsed, savedLens);
       setSaveMessage("Project loaded!");
       setTimeout(() => setSaveMessage(null), 2000);
     } catch (err) {

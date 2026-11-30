@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed (saved projects)
+- Saved projects (the Projects panel and the header's Save/Load) keep
+  the lens with its variables, solves, pickups, constraints,
+  configurations and merit function; before, they kept only the
+  resolved system. Loading resolves the lens so the editor and the
+  analyses agree. Projects saved before open as before.
+- `POST /api/systems` takes an optional `lens`, and
+  `GET /api/systems/{id}` returns `lens_json`. Existing project
+  databases gain the column on first use.
+
 ### Removed (the old component model)
 - The component editor and its optical bench, and the panels that
   worked on the component system: optimization, Advanced Optimization,

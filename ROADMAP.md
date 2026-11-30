@@ -41,9 +41,7 @@ deals with them.
 
 - **The analyses still run on the component model.** The lens is
   converted to an `OpticalSystem` (`to_system`) for the `/api/analyze/*`
-  endpoints, and presets and saved projects are component systems.
-  Saved projects therefore lose the editor's variables, solves,
-  pickups, constraints and merit function.
+  endpoints, and presets are component systems.
 - **Some modules are not connected to the prescription.** `grin/`,
   `nsc/`, `physical/fiber.py`, `physical/diffraction.py` and
   `wavefront.py` never reference `LensData`, so their features cannot be
@@ -62,8 +60,8 @@ deals with them.
   1. `surfaces.py`, `mechanical.py` and `glass_optimization.py` are used
      only by their own tests, but `optics/__init__.py` exports their
      names, so removing them changes the public engine API.
-  2. Save projects as lens data, so they keep variables, solves,
-     pickups, constraints and the merit function.
+  2. Save projects as lens data. **Done:** projects keep the lens with
+     its variables, solves, pickups, constraints and merit function.
 - Add a licence. **Done:** Apache-2.0 (LICENSE, NOTICE).
 - Build a regression corpus of 50 to 100 patent lenses with stored
   first-order, exact-ray and MTF results.

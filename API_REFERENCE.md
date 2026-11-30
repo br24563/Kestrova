@@ -624,11 +624,16 @@ List saved projects.
 
 #### POST /api/systems
 
-Save a project.
+Save a project: `{ "name", "system", "lens" }`. `lens` (optional) is the
+editor's `LensData`, kept with its variables, solves, pickups,
+constraints and merit function. Saving under an existing name replaces
+that project (and its lens, which is cleared when none is sent).
 
 #### GET /api/systems/{id}
 
-Load a project.
+Load a project: `{ "id", "name", "system_json", "lens_json",
+"created_at", "updated_at" }`. `lens_json` is null for a project saved
+without a lens, including every project saved before lenses were kept.
 
 #### DELETE /api/systems/{id}
 

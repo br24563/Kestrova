@@ -5,9 +5,11 @@ This module provides a simple, local-first database for saving and
 loading named optical system projects. It uses Python's built-in
 sqlite3 module — no external database server or paid service required.
 
-The database stores each system as a JSON string, which is the
-serialized form of the Pydantic OpticalSystem model. This keeps the
-schema simple and forward-compatible as the data model evolves.
+Each project stores the serialized OpticalSystem (the system the
+analyses run on) and, when it was saved from the Lens Data Editor, the
+serialized LensData with its variables, solves, pickups, constraints and
+merit function. Projects saved before the lens was stored have no lens
+(``lens_json`` is NULL).
 
 Database file location: ``$KESTROVA_DATA_DIR/optical_systems.db`` when that
 variable is set (the desktop app sets it to its user-data folder), the
@@ -57,9 +59,14 @@ def _connect(db_path: Path) -> sqlite3.Connection:
             name TEXT NOT NULL,
             system_json TEXT NOT NULL,
             created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            lens_json TEXT
         )
         """)
+    # databases created before the lens was stored lack the column
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(systems)")}
+    if "lens_json" not in columns:
+        conn.execute("ALTER TABLE systems ADD COLUMN lens_json TEXT")
     conn.commit()
     return conn
 
@@ -78,17 +85,20 @@ def save_system(
     name: str,
     system_json: str,
     db_path: Path = DEFAULT_DB_PATH,
+    lens_json: Optional[str] = None,
 ) -> int:
     """
     Save an optical system to the database.
 
     If a system with the same name already exists, it is updated
-    (the name acts as a unique key for simplicity).
+    (the name acts as a unique key for simplicity), lens included: saving
+    without a lens clears a lens saved before under that name.
 
     Args:
         name: A human-readable name for the project.
         system_json: The serialized OpticalSystem (JSON string).
         db_path: Path to the SQLite database file.
+        lens_json: The serialized LensData, if any.
 
     Returns:
         The id of the saved system.
@@ -100,16 +110,18 @@ def save_system(
         row = conn.execute("SELECT id FROM systems WHERE name = ?", (name,)).fetchone()
         if row:
             conn.execute(
-                "UPDATE systems SET system_json = ?, updated_at = ? WHERE id = ?",
-                (system_json, now, row["id"]),
+                "UPDATE systems SET system_json = ?, lens_json = ?, updated_at = ? "
+                "WHERE id = ?",
+                (system_json, lens_json, now, row["id"]),
             )
             conn.commit()
             return row["id"]
         else:
             cur = conn.execute(
-                "INSERT INTO systems (name, system_json, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?)",
-                (name, system_json, now, now),
+                "INSERT INTO systems "
+                "(name, system_json, lens_json, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (name, system_json, lens_json, now, now),
             )
             conn.commit()
             return cur.lastrowid
@@ -146,13 +158,15 @@ def get_system(system_id: int, db_path: Path = DEFAULT_DB_PATH) -> Optional[dict
         db_path: Path to the SQLite database file.
 
     Returns:
-        A dict with keys: id, name, system_json, created_at, updated_at.
-        Returns None if the id does not exist.
+        A dict with keys: id, name, system_json, lens_json (None when the
+        project has no lens), created_at, updated_at. Returns None if the
+        id does not exist.
     """
     conn = _connect(db_path)
     try:
         row = conn.execute(
-            "SELECT id, name, system_json, created_at, updated_at FROM systems WHERE id = ?",
+            "SELECT id, name, system_json, lens_json, created_at, updated_at "
+            "FROM systems WHERE id = ?",
             (system_id,),
         ).fetchone()
         return dict(row) if row else None
