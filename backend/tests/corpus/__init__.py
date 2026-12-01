@@ -120,7 +120,7 @@ def build_lens(entry: dict) -> LensData:
     index_at = entry.get("index_at_nm", 587.5618) * 1e-9
     half = math.radians(entry["field_deg"])
     fields = [FieldPoint(y=math.atan(f * math.tan(half))) for f in (0.0, 0.7071, 1.0)]
-    return ld.resolve(
+    lens = ld.resolve(
         LensData(
             name=entry["name"],
             surfaces=[_surface(r, index_at) for r in entry["surfaces"]],
@@ -133,6 +133,22 @@ def build_lens(entry: dict) -> LensData:
             analysis_settings=AnalysisSettings(wavelength=index_at),
         )
     )
+    # Patents rarely print clear apertures. Automatic ones are sized by the
+    # full-field pupil-edge rays themselves, so at the edge field pupil
+    # samples would sit exactly on an aperture and pass or not by round-off
+    # (which differs between CPUs and NumPy builds). A fixed clear aperture
+    # 2 % beyond the automatic one, as a mechanical design would give,
+    # keeps every traced ray clear of the edges. The stop keeps its size:
+    # it sets the aperture through the entrance pupil diameter.
+    for s in lens.surfaces:
+        if s.semi_diameter is not None and not s.is_stop:
+            s.semi_diameter *= APERTURE_MARGIN
+            s.semi_diameter_auto = False
+    return lens
+
+
+#: Clear aperture of corpus lenses relative to the automatic one.
+APERTURE_MARGIN = 1.02
 
 
 # ---------------------------------------------------------------------------
