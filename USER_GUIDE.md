@@ -26,11 +26,13 @@ fills automatic apertures and drives the analysis tabs and the right
 panel. A lens that has been edited but not resolved is marked as
 changed.
 
-**Save/Load** in the header and the **Projects** panel store the
-resolved system the analyses run on, and loading one puts it back in
-the editor. They do not keep the editor's variables, solves, pickups,
-constraints or merit function: save the lens as a `.seq` or `.zmx` file
-(or with the scripting API) to keep those.
+**Save/Load** in the header (in this browser) and the **Projects** panel
+(in the project database) store the lens with everything in the editor:
+variables, solves, pickups, constraints, configurations and the merit
+function. Loading resolves it, so the editor and the analyses agree; a
+lens that no longer resolves opens as saved, marked as changed. Projects
+saved before this kept only the system: they open as before, converted
+into the editor.
 
 ## The Lens Data Editor
 

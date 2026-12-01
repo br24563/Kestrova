@@ -75,8 +75,8 @@
   axis. It covers thin lenses, thick lenses, spherical and aspheric
   surfaces, mirrors, stops and the advanced surface types. The
   `/api/analyze/*` endpoints run on it (the lens converts to it with
-  `to_system()`), and presets and saved projects are stored as it. It is
-  mirrored in `frontend/src/types.ts`.
+  `to_system()`), and presets are stored as it. Saved projects keep it
+  with the lens. It is mirrored in `frontend/src/types.ts`.
 - **`LensData`** (`lens_data.py`): one row per surface, as in Code V or
   Zemax. Each row has its type, radius, thickness, material, semi-diameter
   and terms, plus its solves, pickups and variables. On top of the rows

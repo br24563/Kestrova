@@ -111,10 +111,15 @@ class SystemResponse(BaseModel):
 
 
 class SaveSystemRequest(BaseModel):
-    """Request body for saving a system to the database."""
+    """
+    Request body for saving a project: the system the analyses run on and,
+    from the Lens Data Editor, the lens (variables, solves, pickups,
+    constraints and merit function included).
+    """
 
     name: str
     system: OpticalSystem
+    lens: Optional[LensData] = None
 
 
 class SystemMetadata(BaseModel):
@@ -127,11 +132,13 @@ class SystemMetadata(BaseModel):
 
 
 class SavedSystemResponse(BaseModel):
-    """A saved system with its metadata and JSON."""
+    """A saved project with its metadata, system JSON and lens JSON (None
+    for a project saved without a lens)."""
 
     id: int
     name: str
     system_json: str
+    lens_json: Optional[str] = None
     created_at: str
     updated_at: str
 
@@ -1597,18 +1604,19 @@ async def list_saved_systems():
 @app.post("/api/systems", response_model=SystemMetadata)
 async def save_system(request: SaveSystemRequest):
     """
-    Save an optical system project to the database.
+    Save a project to the database: the system and, if sent, the lens.
 
-    If a system with the same name already exists, it is updated.
+    If a project with the same name already exists, it is updated.
 
     Args:
-        request: Contains the project name and the optical system.
+        request: The project name, the optical system and optionally the lens.
 
     Returns:
         Metadata for the saved system.
     """
     system_json = request.system.model_dump_json()
-    system_id = db_save_system(request.name, system_json)
+    lens_json = request.lens.model_dump_json() if request.lens else None
+    system_id = db_save_system(request.name, system_json, lens_json=lens_json)
     saved = db_get_system(system_id)
     return SystemMetadata(
         id=saved["id"],

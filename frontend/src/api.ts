@@ -42,6 +42,8 @@ export interface SavedSystemResponse {
   id: number;
   name: string;
   system_json: string;
+  /** The saved lens (null for a project saved without one). */
+  lens_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -239,16 +241,19 @@ export async function listSystems(): Promise<SystemMetadata[]> {
 }
 
 /**
- * Save an optical system project to the database.
+ * Save a project to the database: the system the analyses run on and the
+ * lens in the editor (with its variables, solves, pickups, constraints and
+ * merit function), when there is one.
  */
 export async function saveSystem(
   name: string,
   system: OpticalSystem,
+  lens: LensData | null = null,
 ): Promise<SystemMetadata> {
   const response = await fetch(`${API_BASE}/systems`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, system }),
+    body: JSON.stringify(lens ? { name, system, lens } : { name, system }),
   });
   if (!response.ok) {
     throw new Error(`Failed to save system: ${await errorDetail(response)}`);
