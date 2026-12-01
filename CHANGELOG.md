@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
+The prescription is now the whole program: the Lens Data Editor, its
+optimizer and tolerancer, and the AI assistant all work on the
+surface-by-surface lens, and the old component editor is gone. Also new:
+global search, merit functions, configurations, polarization and
+environment analysis, CAD export, the scripting API, design reports and
+ISO 10110 drawings, every surface type in the compiled ray trace, robust
+ray aiming at wide angles, a regression corpus of patent lenses, and the
+Apache 2.0 licence.
+
 ### Fixed (ray aiming at wide angles)
 - Real-ray aiming converges on fisheye and wide-angle lenses at wide
   field angles. Before, it started from the paraxial entrance pupil and
@@ -99,11 +110,8 @@ All notable changes to this project will be documented in this file.
   were finite differences), so rays through them are exact to round-off.
 
 ### Changed (interface)
-- The original component editor is hidden by default: the component
-  list, the optical bench, the Advanced Optimization tab and the
-  component tolerance, comparison and optimizer panels. The Lens Layout
-  tab opens first. `localStorage.setItem("kestrova.componentEditor",
-  "1")` shows them again.
+- The Lens Layout tab opens first (the optical bench is gone, see
+  Removed).
 
 ### Removed
 - `optics/quality.py` and `optics/advanced_opt/`, which nothing used:
