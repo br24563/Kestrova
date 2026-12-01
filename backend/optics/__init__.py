@@ -42,7 +42,7 @@ Modules:
                 distortion, and a full sensor model (noise, full well, ADC)
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 # The convenience names below load their module on first use (PEP 562),
 # so importing one part of the engine does not import all of it.

@@ -35,7 +35,7 @@ Health check endpoint.
 ```json
 {
   "status": "healthy",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "features": {
     "ray_tracing": true,
     "analysis": true,
