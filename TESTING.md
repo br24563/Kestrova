@@ -100,6 +100,7 @@ generate its snapshot.
 | Drawings and reports | Edge thickness from the sphere sag, ISO 10110 CX/CC sense, tolerance codes | `test_scripting_reports` |
 | Script console | Isolation, time limit, and refusal of non-loopback clients, Host headers and Origins | `test_scripting_reports` |
 | Compiled trace | The Numba kernel against the NumPy trace, ray by ray | `test_fasttrace` |
+| Ray aiming | Aimed rays, traced on their own, cross the real stop at the requested point: ordinary lenses, and the corpus fisheye and wide-angles out to 89 degrees | `test_fasttrace`, `test_wide_angle_aiming` |
 | Patent lenses | Focal length, back focus, exit pupil and lens length stated in five patents (telephoto, Gauss, fisheye, two wide-angles) | `test_corpus_published` |
 | Desktop engine | User-data folder, the served interface, the free port and `KESTROVA_PORT` line, exiting when its input closes, the kernel cache folder | `test_desktop_backend`, `test_cad_layout` |
 

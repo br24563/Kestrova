@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (ray aiming at wide angles)
+- Real-ray aiming converges on fisheye and wide-angle lenses at wide
+  field angles. Before, it started from the paraxial entrance pupil and
+  failed erratically beyond about 35 degrees, because the real pupil
+  moves far from the paraxial one there and only a narrow band of start
+  points gets a ray through to the stop. Rays the usual iteration
+  misses are now found by walking the chief ray out from the axis and
+  each ray out from the chief ray, with a damped Newton step; at fields
+  beyond about 63 degrees the start plane is moved back so that it no
+  longer cuts through the lens. Where the usual iteration converges,
+  nothing changes.
+- The corpus fisheye, US 7,046,458, is analysed to 89 degrees (angle
+  fields end at 90). US 7,684,127 is analysed at its full 80.3 degrees.
+  US 7,280,289 is analysed to 60 degrees: two surfaces of its
+  transcription intersect in the path of the wider fields.
+
 ### Added (regression corpus)
 - A regression corpus (`backend/tests/corpus`) with two layers of tests.
   Five patent examples (a 292 mm telephoto, a 100 mm Gauss lens, a

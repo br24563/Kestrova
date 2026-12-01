@@ -5,7 +5,7 @@
   "citation": "US 7,684,127 B2 (Fujinon, 2010), 'Imaging lens and imaging device', Example 1, Table 1.",
   "url": "https://patents.google.com/patent/US7684127B2/en",
   "index_line": "d (587.6 nm), as the patent states",
-  "field_deg": 30.0,
+  "field_deg": 80.3,
   "epd_mm": 0.88,
   "printed_decimals": {
     "r": 2,
@@ -16,7 +16,7 @@
   "notes": [
     "The Table 1 digits come from a model summary of the Google Patents page, not its verbatim text: check them against the PDF before relying on a single digit. The stated focal length and back focus check the radii, spacings and indices.",
     "The cover plate (surfaces 12-13, 0.40 mm of nd 1.5168) is kept; the spacing after it is the paraxial image solve (0.50 mm printed), which the stated air-converted back focus Bf checks ('Bf designates an air-converted back focus').",
-    "The patent's half field is 80.3 deg; ray aiming does not converge that far for this kind of lens, so the analysed field stops at 30 deg. Aperture is an input: EPD = 1.76 / 2.0."
+    "The analysed field is the patent's half field, 80.3 deg. Aperture is an input: EPD = 1.76 / 2.0."
   ],
   "surfaces": [
     {

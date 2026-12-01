@@ -14,6 +14,10 @@ tests/test_corpus_published.py and tests/test_reference_lenses.py.
 
 Tolerances absorb round-off differences between platforms and NumPy
 versions (and between the compiled and NumPy ray traces), nothing more.
+They were set from the snapshots' own noise floor: nudging every radius
+and spacing by 1e-13..1e-11 relative moves no value by more than about a
+tenth of its tolerance. The widest field (the fisheye at 89 deg, near
+grazing incidence) sets the RMS spot and MTF tolerances.
 """
 
 import json
@@ -70,7 +74,7 @@ def test_field_spots(pair):
     assert len(frozen["fields"]) == len(now["fields"])
     for fi, (a, b) in enumerate(zip(frozen["fields"], now["fields"])):
         _same(lens_id, f"chief ray field {fi}", a["chief"], b["chief"], 1e-9, 1e-11)
-        _same(lens_id, f"RMS spot field {fi}", a["rms_spot"], b["rms_spot"], 1e-7, 1e-12)
+        _same(lens_id, f"RMS spot field {fi}", a["rms_spot"], b["rms_spot"], 5e-6, 1e-12)
         _same(lens_id, f"distortion field {fi}", a["distortion"], b["distortion"], 1e-7, 1e-10)
         _same(lens_id, f"vignetting field {fi}", a["vignetted"], b["vignetted"], 0, 1e-9)
 
@@ -81,8 +85,8 @@ def test_mtf(pair):
         if a is None or b is None:
             assert a is None and b is None, f"{lens_id} MTF field {fi}; {REGENERATE}"
             continue
-        _same(lens_id, f"tangential MTF field {fi}", a["tangential"], b["tangential"], 0, 1e-7)
-        _same(lens_id, f"sagittal MTF field {fi}", a["sagittal"], b["sagittal"], 0, 1e-7)
+        _same(lens_id, f"tangential MTF field {fi}", a["tangential"], b["tangential"], 0, 1e-6)
+        _same(lens_id, f"sagittal MTF field {fi}", a["sagittal"], b["sagittal"], 0, 1e-6)
 
 
 def test_every_lens_has_a_snapshot_and_no_snapshot_is_orphaned():
