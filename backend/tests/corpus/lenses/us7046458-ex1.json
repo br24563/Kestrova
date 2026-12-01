@@ -1,0 +1,168 @@
+{
+  "id": "us7046458-ex1",
+  "name": "Fisheye, f/1.43, 185 deg (normalised to f = 1)",
+  "form": "fisheye",
+  "citation": "US 7,046,458 B2 (Fujinon, 2006), 'Fisheye lens and imaging device using it', Embodiment 1, Table 1.",
+  "url": "https://patents.google.com/patent/US7046458B2/en",
+  "index_line": "d (587.6 nm), as the patent states",
+  "field_deg": 89.0,
+  "epd_mm": 0.699300699,
+  "notes": [
+    "Transcribed from the verbatim Table 1 text on Google Patents. The prescription is normalised to f = 1 (the patent prints no units for f).",
+    "The patent's field reaches 92.5 deg. Fields of an object at infinity are direction tangents, which end at 90 deg, so the analysed field stops at 89 deg (its 0.7071 field is then 88.6 deg).",
+    "At the outer fields the upper-rim pupil rays (0, 0.98) and (0.69, 0.69) are recorded as vignetted (null): they reach rows 19 and 20 (r = 6.659 and 13.773, 0.41 apart) above 3.09 mm off axis, where those two surfaces intersect.",
+    "Aperture is an input: EPD = 1.00 / 1.43 from the stated f and FNO.",
+    "The cover glass (surfaces 23-24) is followed by an image distance the table does not print: the last spacing is the paraxial image solve."
+  ],
+  "surfaces": [
+    {
+      "r": 28.772,
+      "t": 1.4,
+      "nd": 1.80153,
+      "vd": 47.8
+    },
+    {
+      "r": 10.153,
+      "t": 4.05
+    },
+    {
+      "r": 27.858,
+      "t": 1.12,
+      "nd": 1.7448,
+      "vd": 53.5
+    },
+    {
+      "r": 7.496,
+      "t": 4.67
+    },
+    {
+      "r": -784.15,
+      "t": 0.98,
+      "nd": 1.7244,
+      "vd": 55.3
+    },
+    {
+      "r": 8.983,
+      "t": 3.21
+    },
+    {
+      "r": 13.228,
+      "t": 1.95,
+      "nd": 1.8325,
+      "vd": 23.4
+    },
+    {
+      "r": -22.319,
+      "t": 0.09
+    },
+    {
+      "r": 43.491,
+      "t": 0.79,
+      "nd": 1.65715,
+      "vd": 58.6
+    },
+    {
+      "r": 6.516,
+      "t": 10.1
+    },
+    {
+      "r": 11.664,
+      "t": 0.59,
+      "nd": 1.7896,
+      "vd": 49.0
+    },
+    {
+      "r": 4.526,
+      "t": 0.4
+    },
+    {
+      "r": 10.488,
+      "t": 1.29,
+      "nd": 1.76798,
+      "vd": 34.1
+    },
+    {
+      "r": null,
+      "t": 1.07
+    },
+    {
+      "r": null,
+      "t": 2.54,
+      "stop": true,
+      "label": "stop"
+    },
+    {
+      "r": 8.37,
+      "t": 2.01,
+      "nd": 1.48944,
+      "vd": 65.4
+    },
+    {
+      "r": -8.165,
+      "t": 0.09
+    },
+    {
+      "r": -589.324,
+      "t": 0.59,
+      "nd": 1.89999,
+      "vd": 26.3
+    },
+    {
+      "r": 6.659,
+      "t": 0.41
+    },
+    {
+      "r": 13.773,
+      "t": 2.35,
+      "nd": 1.52858,
+      "vd": 63.9
+    },
+    {
+      "r": -9.534,
+      "t": 0.08
+    },
+    {
+      "r": 7.585,
+      "t": 2.12,
+      "nd": 1.61993,
+      "vd": 60.4
+    },
+    {
+      "r": -29.097,
+      "t": 0.0
+    },
+    {
+      "r": null,
+      "t": 1.75,
+      "nd": 1.5168,
+      "vd": 64.2,
+      "label": "cover glass"
+    },
+    {
+      "r": null,
+      "t": null
+    }
+  ],
+  "stated": {
+    "efl": {
+      "printed": "1.00",
+      "unit": "mm"
+    },
+    "back_focus_air": {
+      "printed": "6.78",
+      "unit": "mm",
+      "note": "the patent's 'back focal length bf'; it matches the air-equivalent distance (cover glass counted as 1.75 / 1.5168), not the physical one (7.38)"
+    },
+    "exit_pupil_from_image": {
+      "printed": "-150.84",
+      "unit": "mm",
+      "note": "'the on-axis distance EXP from the image plane to the exit pupil'. The pupil lies far behind the lens, so the printed rounding of the rear group alone moves it by several units"
+    },
+    "lens_length": {
+      "printed": "41.91",
+      "unit": "mm",
+      "note": "'Ds', from the object-side surface of the first lens element to the image-side surface of the last"
+    }
+  },
+  "last_lens_row": 23
+}

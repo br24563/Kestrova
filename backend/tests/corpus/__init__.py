@@ -1,0 +1,340 @@
+"""
+The regression corpus: published lenses with two kinds of check.
+
+1. **Published values (independent).** Each lens in ``lenses/*.json`` is a
+   patent example, transcribed as printed, with the values the patent
+   states (focal length, back focus, exit pupil, ...).
+   ``tests/test_corpus_published.py`` checks the engine against them. A
+   mistyped radius, thickness or index moves the focal length, so these
+   checks also catch transcription errors.
+2. **Frozen snapshots (regression only).** ``snapshots/<id>.json`` holds the
+   engine's own results for every corpus lens and every sample in
+   ``optics.reference_lenses``: first-order data, real-ray image
+   intercepts, per-field spots and polychromatic MTF.
+   ``tests/test_corpus_regression.py`` fails when any of them moves. They
+   prove the engine is unchanged, not that it is right. After a change
+   that is meant to move them, regenerate with
+
+       python -m tools.corpus_snapshot
+
+   (from ``backend/``) and review the diff.
+
+Patents give glasses as nd and vd, not by name, so each glass is a model
+glass (``MODEL:nd:vd``): its d-line index is exactly the printed nd.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any, Optional
+
+import numpy as np
+
+from optics import lens_data as ld
+from optics import raytrace as rt
+from optics.lens_data import LensData, LensSurface, Solve
+from optics.materials import model_glass_name
+from optics.models import AnalysisSettings, FieldPoint
+
+HERE = Path(__file__).resolve().parent
+LENS_DIR = HERE / "lenses"
+SNAPSHOT_DIR = HERE / "snapshots"
+MM = 1e-3
+D_LINE = 587.5618e-9
+
+#: Normalised pupil points traced for the snapshot (x, y). The edge points
+#: sit at 0.98, not 1: automatic clear apertures are sized by the pupil-edge
+#: rays themselves, so a ray at exactly 1 passes or not by round-off.
+PUPIL_POINTS = [
+    (0.0, 0.0),
+    (0.0, 0.98),
+    (0.0, -0.98),
+    (0.0, 0.5),
+    (0.0, -0.5),
+    (0.98, 0.0),
+    (0.5, 0.0),
+    (0.69, 0.69),
+]
+MTF_FREQUENCIES = [10.0, 20.0, 40.0]  # cycles/mm, scaled per lens by its cutoff
+
+
+# ---------------------------------------------------------------------------
+# Corpus lenses (JSON)
+# ---------------------------------------------------------------------------
+
+
+def corpus_entries() -> list[dict]:
+    """Every corpus lens file, sorted by id."""
+    entries = [json.loads(p.read_text(encoding="utf-8")) for p in LENS_DIR.glob("*.json")]
+    return sorted(entries, key=lambda e: e["id"])
+
+
+def model_glass(n: float, vd: float, at: float = D_LINE) -> str:
+    """A model glass with index ``n`` at wavelength ``at`` (m) and Abbe
+    number ``vd``. Patents that print e-line indices give n_e: the glass's
+    nd is solved so that its index at the e line is exactly n_e."""
+    from optics.materials import refractive_index
+
+    nd = n
+    if abs(at - D_LINE) > 1e-12:
+        for _ in range(20):
+            err = refractive_index(model_glass_name(nd, vd), at) - n
+            if abs(err) < 1e-13:
+                break
+            nd -= err  # dn(at)/dnd is 1 to within the dispersion term
+    return model_glass_name(nd, vd)
+
+
+def _surface(row: dict, index_at: float = D_LINE) -> LensSurface:
+    r = row.get("r")
+    material = None
+    if row.get("nd") is not None:
+        material = model_glass(float(row["nd"]), float(row["vd"]), index_at)
+    even = row.get("even", [])  # A4, A6, ... (mm units, as printed)
+    odd = row.get("odd", [])  # A3, A5, ...
+    kind = "odd_asphere" if odd else ("even_asphere" if even else "standard")
+    solves = {}
+    if row.get("t") is None:  # image distance not printed: paraxial focus
+        solves["thickness"] = Solve(kind="marginal_height", target=0.0)
+    return LensSurface(
+        label=str(row.get("label", "")),
+        surface_type=kind,
+        radius=0.0 if r is None else float(r) * MM,
+        thickness=0.0 if row.get("t") is None else float(row["t"]) * MM,
+        material=material,
+        is_stop=bool(row.get("stop", False)),
+        conic=float(row.get("k", 0.0)),
+        aspheric_coefficients=[a * MM ** (1 - k) for k, a in zip(range(4, 22, 2), even)],
+        odd_coefficients=[b * MM ** (1 - k) for k, b in zip(range(3, 21, 2), odd)],
+        solves=solves,
+    )
+
+
+def build_lens(entry: dict) -> LensData:
+    """The lens of a corpus entry (object at infinity, angle fields)."""
+    wavelengths = [w * 1e-9 for w in entry.get("wavelengths_nm", [486.1327, 587.5618, 656.2725])]
+    # the line the printed indices (and so the stated first-order values)
+    # refer to; "nd" in a lens file holds the index at this line
+    index_at = entry.get("index_at_nm", 587.5618) * 1e-9
+    half = math.radians(entry["field_deg"])
+    fields = [FieldPoint(y=math.atan(f * math.tan(half))) for f in (0.0, 0.7071, 1.0)]
+    lens = ld.resolve(
+        LensData(
+            name=entry["name"],
+            surfaces=[_surface(r, index_at) for r in entry["surfaces"]],
+            object_distance=None,
+            field_angle=half,
+            fields=fields,
+            field_type="angle",
+            entrance_pupil_diameter=entry["epd_mm"] * MM,
+            wavelengths=wavelengths,
+            analysis_settings=AnalysisSettings(wavelength=index_at),
+        )
+    )
+    # Patents rarely print clear apertures. Automatic ones are sized by the
+    # full-field pupil-edge rays themselves, so at the edge field pupil
+    # samples would sit exactly on an aperture and pass or not by round-off
+    # (which differs between CPUs and NumPy builds). A fixed clear aperture
+    # 2 % beyond the automatic one, as a mechanical design would give,
+    # keeps every traced ray clear of the edges. The stop keeps its size:
+    # it sets the aperture through the entrance pupil diameter.
+    for s in lens.surfaces:
+        if s.semi_diameter is not None and not s.is_stop:
+            s.semi_diameter *= APERTURE_MARGIN
+            s.semi_diameter_auto = False
+    return lens
+
+
+#: Clear aperture of corpus lenses relative to the automatic one.
+APERTURE_MARGIN = 1.02
+
+
+# ---------------------------------------------------------------------------
+# Stated values and their tolerances
+# ---------------------------------------------------------------------------
+
+
+def stated_quantity(entry: dict, name: str, lens: Optional[LensData] = None) -> float:
+    """A quantity a patent states, computed from the lens (in mm):
+
+    - ``efl``: effective focal length;
+    - ``exit_pupil_from_image``: on-axis distance from the image plane to the
+      paraxial exit pupil (negative when the pupil is in front of it);
+    - ``back_focus_air``: last lens vertex to the paraxial image, plates
+      counted as thickness / nd;
+    - ``lens_length``: first to last lens vertex.
+
+    The last lens vertex is ``last_lens_row``: its position in the lens
+    file's surface list, counted from 1 (a stop row the patent leaves
+    unnumbered makes this differ from the patent's surface number).
+    """
+    lens = lens if lens is not None else build_lens(entry)
+    if name == "lens_length":
+        n = entry["last_lens_row"]
+        return sum(s.thickness for s in lens.surfaces[: n - 1]) / MM
+    if name == "back_focus_air":
+        n = entry["last_lens_row"]
+        rows = entry["surfaces"]
+        total = 0.0
+        for i in range(n - 1, len(lens.surfaces)):
+            n_glass = rows[i].get("nd")  # the index at the patent's line
+            total += lens.surfaces[i].thickness / (float(n_glass) if n_glass else 1.0)
+        return total / MM
+    fo = rt.first_order(ld.to_system(lens))
+    if name == "efl":
+        return fo.efl / MM
+    if name == "exit_pupil_from_image":
+        return (fo.exit_pupil_z - fo.image_z) / MM
+    raise KeyError(f"Unknown stated quantity '{name}'")
+
+
+def _half_unit(printed: str) -> float:
+    """Half a unit in the last printed digit ("291.95" -> 0.005)."""
+    text = printed.strip().lstrip("+-−")
+    decimals = len(text.split(".")[1]) if "." in text else 0
+    return 0.5 * 10.0 ** -decimals
+
+
+#: Decimals patents print radii, spacings and indices with (a lens file can
+#: override them with "printed_decimals"). JSON drops trailing zeros, so the
+#: digits cannot be read back from the numbers themselves.
+DEFAULT_DECIMALS = {"r": 3, "t": 2, "nd": 5}
+
+
+def rounding_tolerance(entry: dict, name: str) -> float:
+    """
+    How far the patent's own rounding can move a stated quantity: the
+    linear worst case, sum over every printed radius, spacing and index of
+    |d quantity / d input| x half its last printed digit. The patent
+    computed its stated values from the unrounded design, so they lie
+    within this distance of ours (to first order).
+    """
+    import copy
+
+    base = stated_quantity(entry, name)
+    total = 0.0
+    for i, row in enumerate(entry["surfaces"]):
+        for key in ("r", "t", "nd"):
+            value = row.get(key)
+            if value is None or (key == "r" and value == 0):
+                continue
+            decimals = {**DEFAULT_DECIMALS, **entry.get("printed_decimals", {})}[key]
+            half = 0.5 * 10.0**-decimals
+            bumped = copy.deepcopy(entry)
+            bumped["surfaces"][i][key] = value + half
+            if key == "nd":
+                bumped["surfaces"][i]["vd"] = row["vd"]
+            total += abs(stated_quantity(bumped, name) - base)
+    return total
+
+
+def tolerance(entry: dict, name: str) -> float:
+    """Half the stated value's last printed digit plus the rounding of the
+    prescription it was computed from."""
+    return _half_unit(entry["stated"][name]["printed"]) + rounding_tolerance(entry, name)
+
+
+def printed_value(entry: dict, name: str) -> float:
+    return float(entry["stated"][name]["printed"].replace("−", "-"))
+
+
+# ---------------------------------------------------------------------------
+# Snapshots
+# ---------------------------------------------------------------------------
+
+
+def all_lenses() -> list[tuple[str, LensData]]:
+    """(id, lens) for every corpus lens and every reference sample."""
+    from optics.reference_lenses import REFERENCE_LENSES
+
+    out = [(e["id"], build_lens(e)) for e in corpus_entries()]
+    out += [(r.id, ld.resolve(r.build())) for r in REFERENCE_LENSES]
+    return out
+
+
+def _num(v: Any) -> Optional[float]:
+    if v is None:
+        return None
+    v = float(v)
+    return v if math.isfinite(v) else None
+
+
+def snapshot(lens: LensData) -> dict:
+    """The engine's results for a lens, as plain JSON numbers (SI units;
+    None for an infinite value or a vignetted ray)."""
+    from optics.fields import _image_local, field_mtf, field_summary, resolve_fields
+
+    system = ld.to_system(lens)
+    fo = rt.first_order(system)
+    first_order = {
+        name: _num(getattr(fo, name))
+        for name in (
+            "efl",
+            "bfl",
+            "ffl",
+            "f_number",
+            "working_f_number",
+            "entrance_pupil_z",
+            "entrance_pupil_semi_diameter",
+            "exit_pupil_z",
+            "exit_pupil_semi_diameter",
+            "image_z",
+            "image_height",
+            "lagrange_invariant",
+        )
+    }
+
+    tracing, fields = resolve_fields(system)
+    px = np.array([p[0] for p in PUPIL_POINTS])
+    py = np.array([p[1] for p in PUPIL_POINTS])
+    rays = []
+    for f in fields:
+        per_wl = []
+        for wl in system.wavelengths:
+            seq = rt.build_sequence(tracing, wl)
+            fw = rt.first_order(tracing, seq=seq)
+            b, _, _ = rt.trace_field_rays(tracing, f.hx, f.hy, px, py, seq=seq, fo=fw)
+            local = _image_local(seq, b)
+            per_wl.append(
+                [
+                    [_num(local[i, 0]), _num(local[i, 1])] if b.valid[i] else None
+                    for i in range(len(px))
+                ]
+            )
+        rays.append(per_wl)
+
+    summary = field_summary(system)
+    spots = [
+        {
+            "chief": None if row["chief_ray"] is None else [_num(c) for c in row["chief_ray"]],
+            "rms_spot": _num(row["rms_spot"]),
+            "distortion": _num(row["distortion"]),
+            "vignetted": _num(row["vignetted_fraction"]),
+        }
+        for row in summary["fields"]
+    ]
+
+    mtf: list[Optional[dict]] = []
+    for f in fields:
+        try:
+            m = field_mtf(system, f.index, MTF_FREQUENCIES)
+        except ValueError:  # no chief ray at this field: recorded as such
+            mtf.append(None)
+            continue
+        mtf.append({"tangential": m["tangential"], "sagittal": m["sagittal"]})
+
+    return {
+        "first_order": first_order,
+        "pupil_points": PUPIL_POINTS,
+        "wavelengths": list(system.wavelengths),
+        "rays": rays,
+        "fields": spots,
+        "mtf_frequencies_cyc_per_mm": MTF_FREQUENCIES,
+        "mtf": mtf,
+    }
+
+
+def snapshot_path(lens_id: str) -> Path:
+    return SNAPSHOT_DIR / f"{lens_id}.json"

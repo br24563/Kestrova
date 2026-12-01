@@ -64,13 +64,24 @@ deals with them.
      its variables, solves, pickups, constraints and merit function.
 - Add a licence. **Done:** Apache-2.0 (LICENSE, NOTICE).
 - Build a regression corpus of 50 to 100 patent lenses with stored
-  first-order, exact-ray and MTF results.
+  first-order, exact-ray and MTF results. **Started:** the corpus
+  (`backend/tests/corpus`, see TESTING.md) has ten lenses: five patent
+  examples (telephoto, Gauss, fisheye, two wide-angles) checked against
+  their stated values, and the five reference samples, all with frozen
+  snapshots. Every corpus lens runs on the compiled kernel. Next: grow it
+  with phone-camera aspherics, a zoom, a catadioptric system and a long
+  (about 20-surface) aspheric lens.
 
 *Done when* a 20-surface aspheric lens optimizes at kernel speed and the
 corpus runs in CI.
 
 ### Phase 2: core design parity
 
+- **Fields at and beyond 90 degrees.** Angle fields of an object at
+  infinity are direction tangents, which end at 90 degrees, so the corpus
+  fisheye (92.5 degrees) is analysed to 89. Fisheyes need fields given as
+  direction cosines (or the angle itself) through first-order data,
+  field definitions and ray aiming.
 - **Operands and constraints:**
   - any ray datum at any surface (height, incidence angle, path length);
   - MTF at a frequency and field;

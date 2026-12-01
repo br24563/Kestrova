@@ -1,0 +1,162 @@
+{
+  "id": "us7280289-ex1",
+  "name": "Wide-angle aspheric, 155 deg, f = 1.23 mm",
+  "form": "wide-angle with odd aspheres",
+  "citation": "US 7,280,289 B2 (Fujinon, 2007), 'Wide angle imaging lens', Example 1, Table 1.",
+  "url": "https://patents.google.com/patent/US7280289B2/en",
+  "index_line": "e (546.07 nm) for the indices, d for the Abbe numbers, as the patent states",
+  "index_at_nm": 546.074,
+  "wavelengths_nm": [
+    479.991,
+    546.074,
+    643.847
+  ],
+  "field_deg": 60.0,
+  "epd_mm": 0.4,
+  "notes": [
+    "Transcribed from the verbatim Table 1 text on Google Patents. The 'nd' values below are the printed e-line indices Ne; each model glass is solved to have exactly that index at the e line.",
+    "The patent writes the aspheric sag with K as an 'eccentricity' multiplying Y^2/R^2 under the root, so the conic constant here is K - 1. Coefficients A3..A10 are as printed (mm units).",
+    "The aperture stop lies between lenses L3 and L4 but has no row in the table: it is placed at the vertex of surface 7. This affects real rays (the snapshot), not the first-order checks.",
+    "The cover glass (dG = 0.50, NG = 1.52) has no printed position. It is left out and the image placed at the printed air-converted distance d8 = 1.876 mm from surface 8, which a plate does not change. That is the designer's image plane, 0.18 mm before the paraxial focus (2.054 mm): a best-focus compromise over the field, so it is an input, not a first-order check.",
+    "The patent prints no F-number for Example 1; the 0.4 mm entrance pupil and the 60 deg analysed field (of 77.5 deg) are inputs for the snapshot only.",
+    "The field stops at 60 deg because surface 2 (r = 4.0021) and the surface-3 asphere intersect 3.43 mm off axis. Beyond about 71 deg the chief ray would have to cross there, so no ray gets through; from about 65 deg rays near the full-field pupil edge pass close to it, where two different start points reach the same stop point and which one is found depends on round-off. The assumed stop position (above) may put the beam higher than the designer's.",
+    "Only the focal length is an independent check, and it is printed to two decimals: the transcribed aspheric coefficients are not checked by any stated value."
+  ],
+  "surfaces": [
+    {
+      "r": 16.518,
+      "t": 1.0,
+      "nd": 1.77621,
+      "vd": 49.6
+    },
+    {
+      "r": 4.0021,
+      "t": 1.04
+    },
+    {
+      "r": 4.3048,
+      "t": 1.0,
+      "nd": 1.51081,
+      "vd": 56.0,
+      "k": -0.506894,
+      "odd": [
+        0.0133855,
+        0.0042136,
+        -0.00336051,
+        0.0
+      ],
+      "even": [
+        -0.0255505,
+        0.00647862,
+        0.000450193,
+        0.0
+      ]
+    },
+    {
+      "r": 0.6792,
+      "t": 1.07,
+      "k": -0.968875,
+      "odd": [
+        0.0212496,
+        -0.018757,
+        -0.000227363,
+        0.0
+      ],
+      "even": [
+        -0.00718102,
+        -0.00247936,
+        -0.000969888,
+        0.0
+      ]
+    },
+    {
+      "r": 1.455,
+      "t": 1.8,
+      "nd": 1.5882,
+      "vd": 30.3,
+      "k": -0.66504,
+      "odd": [
+        0.0284468,
+        -0.0263954,
+        0.00899158,
+        0.0
+      ],
+      "even": [
+        -0.000423538,
+        -0.0216364,
+        0.0048438,
+        0.0
+      ]
+    },
+    {
+      "r": -9.2487,
+      "t": 0.7,
+      "k": -0.014383,
+      "odd": [
+        -0.00526308,
+        -0.00167487,
+        0.0265054,
+        0.0
+      ],
+      "even": [
+        0.00149422,
+        0.00879408,
+        0.00277513,
+        0.0
+      ]
+    },
+    {
+      "r": null,
+      "t": 0.0,
+      "stop": true,
+      "label": "stop (position not printed)"
+    },
+    {
+      "r": 4.4,
+      "t": 1.5,
+      "nd": 1.51081,
+      "vd": 56.0,
+      "k": -1.185785,
+      "odd": [
+        -0.0227911,
+        0.100763,
+        0.0033282,
+        0.00441906
+      ],
+      "even": [
+        -0.112397,
+        -0.0422851,
+        0.000652299,
+        0.000352663
+      ]
+    },
+    {
+      "r": -1.78,
+      "t": 1.876,
+      "k": -5.54439,
+      "odd": [
+        -0.132221,
+        -0.0297004,
+        -0.0254398,
+        0.00259369
+      ],
+      "even": [
+        0.0673624,
+        0.0283409,
+        -0.000708376,
+        0.000496388
+      ]
+    }
+  ],
+  "printed_decimals": {
+    "r": 4,
+    "t": 2,
+    "nd": 5
+  },
+  "stated": {
+    "efl": {
+      "printed": "1.23",
+      "unit": "mm"
+    }
+  }
+}

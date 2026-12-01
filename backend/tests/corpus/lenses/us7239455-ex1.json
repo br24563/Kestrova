@@ -1,0 +1,113 @@
+{
+  "id": "us7239455-ex1",
+  "name": "Telephoto, f/4.66, 292 mm",
+  "form": "telephoto",
+  "citation": "US 7,239,455 B2 (Fujinon, 2007), 'Telephoto lens', Example 1 (lens data table, focused at infinity).",
+  "url": "https://patents.google.com/patent/US7239455B2/en",
+  "index_line": "d (587.6 nm), as the patent states",
+  "field_deg": 6.7,
+  "epd_mm": 62.650214592,
+  "notes": [
+    "Transcribed from the Google Patents full text. The surface table is not a verbatim scan: check it against the PDF before relying on a single digit; the stated focal length check below catches errors in radii, spacings and indices.",
+    "The aperture stop row (surface 12) has a blank radius, read as flat, with 37.08 mm to surface 13.",
+    "The image distance is not printed: the last spacing is the paraxial image solve.",
+    "Aperture and field are inputs, not checks: EPD = 291.95 / 4.66 from the stated focal length and F-number, half field 6.7 deg from the stated 2w = 13.4 deg.",
+    "Abbe numbers only affect colour, which no stated value checks."
+  ],
+  "surfaces": [
+    {
+      "r": 76.668,
+      "t": 8.94,
+      "nd": 1.70154,
+      "vd": 41.1
+    },
+    {
+      "r": 154.99,
+      "t": 13.27
+    },
+    {
+      "r": 127.54,
+      "t": 2.9,
+      "nd": 1.8061,
+      "vd": 33.3
+    },
+    {
+      "r": 48.901,
+      "t": 0.48
+    },
+    {
+      "r": 48.803,
+      "t": 16.36,
+      "nd": 1.43875,
+      "vd": 95.0
+    },
+    {
+      "r": -1650.8,
+      "t": 0.25
+    },
+    {
+      "r": 81.457,
+      "t": 30.0,
+      "nd": 1.62041,
+      "vd": 60.4
+    },
+    {
+      "r": 227.58,
+      "t": 5.55
+    },
+    {
+      "r": 1463.5,
+      "t": 4.2,
+      "nd": 1.80518,
+      "vd": 25.5
+    },
+    {
+      "r": -88.987,
+      "t": 2.8,
+      "nd": 1.744,
+      "vd": 44.8
+    },
+    {
+      "r": 69.551,
+      "t": 32.87
+    },
+    {
+      "r": null,
+      "t": 37.08,
+      "stop": true,
+      "label": "stop"
+    },
+    {
+      "r": 147.6,
+      "t": 3.0,
+      "nd": 1.7432,
+      "vd": 49.3
+    },
+    {
+      "r": 59.167,
+      "t": 16.37
+    },
+    {
+      "r": 73.26,
+      "t": 2.1,
+      "nd": 1.80518,
+      "vd": 25.5
+    },
+    {
+      "r": 42.11,
+      "t": 8.54,
+      "nd": 1.8061,
+      "vd": 33.3
+    },
+    {
+      "r": 205.07,
+      "t": null
+    }
+  ],
+  "stated": {
+    "efl": {
+      "printed": "291.95",
+      "unit": "mm"
+    }
+  }
+}
