@@ -1,0 +1,101 @@
+{
+  "id": "us7684127-ex1",
+  "name": "Wide-angle five-element, f/2.0, 160 deg, f = 1.76 mm",
+  "form": "retrofocus wide-angle (all spherical)",
+  "citation": "US 7,684,127 B2 (Fujinon, 2010), 'Imaging lens and imaging device', Example 1, Table 1.",
+  "url": "https://patents.google.com/patent/US7684127B2/en",
+  "index_line": "d (587.6 nm), as the patent states",
+  "field_deg": 30.0,
+  "epd_mm": 0.88,
+  "printed_decimals": {
+    "r": 2,
+    "t": 2,
+    "nd": 4
+  },
+  "last_lens_row": 11,
+  "notes": [
+    "The Table 1 digits come from a model summary of the Google Patents page, not its verbatim text: check them against the PDF before relying on a single digit. The stated focal length and back focus check the radii, spacings and indices.",
+    "The cover plate (surfaces 12-13, 0.40 mm of nd 1.5168) is kept; the spacing after it is the paraxial image solve (0.50 mm printed), which the stated air-converted back focus Bf checks ('Bf designates an air-converted back focus').",
+    "The patent's half field is 80.3 deg; ray aiming does not converge that far for this kind of lens, so the analysed field stops at 30 deg. Aperture is an input: EPD = 1.76 / 2.0."
+  ],
+  "surfaces": [
+    {
+      "r": 13.95,
+      "t": 1.0,
+      "nd": 1.7725,
+      "vd": 49.6
+    },
+    {
+      "r": 4.44,
+      "t": 2.16
+    },
+    {
+      "r": 19.17,
+      "t": 0.8,
+      "nd": 1.7725,
+      "vd": 49.6
+    },
+    {
+      "r": 2.81,
+      "t": 3.12
+    },
+    {
+      "r": 9.53,
+      "t": 1.5,
+      "nd": 1.8467,
+      "vd": 23.8
+    },
+    {
+      "r": -14.78,
+      "t": 2.58
+    },
+    {
+      "r": null,
+      "t": 0.2,
+      "stop": true,
+      "label": "stop"
+    },
+    {
+      "r": 6.38,
+      "t": 2.25,
+      "nd": 1.816,
+      "vd": 46.6
+    },
+    {
+      "r": -3.2,
+      "t": 0.14
+    },
+    {
+      "r": -2.6,
+      "t": 0.8,
+      "nd": 1.9229,
+      "vd": 18.9
+    },
+    {
+      "r": -4.57,
+      "t": 3.04
+    },
+    {
+      "r": null,
+      "t": 0.4,
+      "nd": 1.5168,
+      "vd": 64.2,
+      "label": "cover plate"
+    },
+    {
+      "r": null,
+      "t": null
+    }
+  ],
+  "stated": {
+    "efl": {
+      "printed": "1.76",
+      "unit": "mm"
+    },
+    "back_focus_air": {
+      "printed": "3.80",
+      "unit": "mm",
+      "note": "'Bf designates an air-converted back focus'"
+    }
+  }
+}

@@ -13,11 +13,15 @@ Every test compares the engine with something it did not compute:
 The engine is never checked against its own formulas. When a test and
 the code disagree, find out which one is right before changing either.
 
+The one deliberate exception is the corpus's regression layer (below):
+frozen snapshots of the engine's own results, kept in their own file and
+labelled as regression data, so they are never mistaken for validation.
+
 ## Size
 
 | Suite | Tests | Where |
 |-------|-------|-------|
-| Backend (pytest) | about 1,390 | `backend/tests/`, one file per area |
+| Backend (pytest) | about 1,450 | `backend/tests/`, one file per area |
 | Frontend (Vitest) | about 170 | beside the components (`*.test.tsx`), plus `src/__tests__` and `src/*.test.ts` |
 
 CI fails if the backend's coverage of `optics/` drops below 80%. It is
@@ -40,6 +44,41 @@ The tolerancing, global-search, Monte Carlo and script-console tests
 start worker processes or trace millions of rays. They make up most of
 the backend run time.
 
+## The regression corpus
+
+`backend/tests/corpus/` holds published lenses with two layers of tests:
+
+1. **Published values** (`test_corpus_published.py`, independent). Each
+   `lenses/*.json` file is a patent example transcribed as printed (radii,
+   spacings, nd and νd, aspheric terms), with the values the patent
+   states: focal length, back focus, exit pupil, lens length. Glasses are
+   model glasses with the printed index, so the first-order values are
+   exact to the patent's rounding. Each check holds to half the stated
+   value's last digit plus how far the rounding of the printed
+   prescription can move it (computed by perturbing every printed radius,
+   spacing and index by half its last digit). A mistyped value moves the
+   focal length, so these checks also guard the transcription.
+2. **Frozen snapshots** (`test_corpus_regression.py`, regression only).
+   `snapshots/<id>.json` holds the engine's first-order data, real-ray
+   image intercepts at every field and wavelength, per-field spot and
+   distortion and polychromatic MTF, for every corpus lens and every
+   reference sample. Any change beyond round-off fails. These prove the
+   engine is unchanged, not that it is right.
+
+After a change that is meant to move results, regenerate the snapshots
+and review the diff:
+
+```bash
+cd backend
+python -m tools.corpus_snapshot              # every lens
+python -m tools.corpus_snapshot us6519097-ex1  # one lens
+```
+
+To add a lens, write its JSON file (see an existing one: `citation`,
+`url`, `surfaces`, `stated`, and `notes` for every judgement made in
+transcribing it), check that `test_corpus_published.py` passes, then
+generate its snapshot.
+
 ## What is validated, and against what
 
 | Area | Reference | Tests |
@@ -61,6 +100,7 @@ the backend run time.
 | Drawings and reports | Edge thickness from the sphere sag, ISO 10110 CX/CC sense, tolerance codes | `test_scripting_reports` |
 | Script console | Isolation, time limit, and refusal of non-loopback clients, Host headers and Origins | `test_scripting_reports` |
 | Compiled trace | The Numba kernel against the NumPy trace, ray by ray | `test_fasttrace` |
+| Patent lenses | Focal length, back focus, exit pupil and lens length stated in five patents (telephoto, Gauss, fisheye, two wide-angles) | `test_corpus_published` |
 | Desktop engine | User-data folder, the served interface, the free port and `KESTROVA_PORT` line, exiting when its input closes, the kernel cache folder | `test_desktop_backend`, `test_cad_layout` |
 
 Robustness tests (`test_edge_cases`, `test_numerical_stability`,

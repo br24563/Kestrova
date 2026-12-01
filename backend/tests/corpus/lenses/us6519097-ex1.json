@@ -1,0 +1,100 @@
+{
+  "id": "us6519097-ex1",
+  "name": "Gauss photographic lens, f/2.9, 100 mm",
+  "form": "Gauss (six elements)",
+  "citation": "US 6,519,097 B2 (Fuji Photo Optical, 2003), 'Gaussian lens for photography', Embodiment 1, Table 1.",
+  "url": "https://patents.google.com/patent/US6519097B2/en",
+  "index_line": "d, as the patent states",
+  "field_deg": 23.35,
+  "epd_mm": 34.482758621,
+  "printed_decimals": {
+    "r": 4,
+    "t": 4,
+    "nd": 5
+  },
+  "last_lens_row": 13,
+  "notes": [
+    "Transcribed from the verbatim Table 1 text on Google Patents; the patent's own condition values (R4/f, R9/R10, D6-7/f, D8-12/f, index and Abbe differences) confirm the row assignment.",
+    "No image distance is printed: the last spacing is the paraxial image solve, which the stated back focal length checks.",
+    "Aperture and field are inputs: EPD = 100 / 2.9 from the stated f and FNO, half field 23.35 deg from the stated 2w = 46.7 deg."
+  ],
+  "surfaces": [
+    {
+      "r": 50.7069,
+      "t": 5.5476,
+      "nd": 1.78589,
+      "vd": 44.2
+    },
+    {
+      "r": 106.2158,
+      "t": 0.932
+    },
+    {
+      "r": 36.1,
+      "t": 6.99,
+      "nd": 1.5168,
+      "vd": 64.1
+    },
+    {
+      "r": 116.9168,
+      "t": 1.2316
+    },
+    {
+      "r": 92.5104,
+      "t": 2.5963,
+      "nd": 1.60342,
+      "vd": 38.0
+    },
+    {
+      "r": 24.5007,
+      "t": 14.7936
+    },
+    {
+      "r": null,
+      "t": 12.328,
+      "stop": true,
+      "label": "stop"
+    },
+    {
+      "r": -26.5213,
+      "t": 3.262,
+      "nd": 1.72825,
+      "vd": 28.5
+    },
+    {
+      "r": -358.8529,
+      "t": 0.1466
+    },
+    {
+      "r": -274.5948,
+      "t": 9.246,
+      "nd": 1.7725,
+      "vd": 49.6
+    },
+    {
+      "r": -38.0847,
+      "t": 0.2466
+    },
+    {
+      "r": -425.0565,
+      "t": 8.6296,
+      "nd": 1.8061,
+      "vd": 40.9
+    },
+    {
+      "r": -59.9964,
+      "t": null
+    }
+  ],
+  "stated": {
+    "efl": {
+      "printed": "100.000",
+      "unit": "mm"
+    },
+    "back_focus_air": {
+      "printed": "76.936",
+      "unit": "mm",
+      "note": "'the back focal length Bf' (no plate follows the lens, so air-converted and physical agree)"
+    }
+  }
+}

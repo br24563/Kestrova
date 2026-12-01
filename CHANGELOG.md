@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (regression corpus)
+- A regression corpus (`backend/tests/corpus`) with two layers of tests.
+  Five patent examples (a 292 mm telephoto, a 100 mm Gauss lens, a
+  fisheye and two wide-angles) are checked against the focal length,
+  back focus, exit pupil and lens length their patents state, within the
+  rounding of the printed prescription. Frozen snapshots of first-order
+  data, real rays, spots and MTF for those and the five reference samples
+  catch any change in results; `python -m tools.corpus_snapshot`
+  regenerates them.
+
 ### Changed (saved projects)
 - Saved projects (the Projects panel and the header's Save/Load) keep
   the lens with its variables, solves, pickups, constraints,
