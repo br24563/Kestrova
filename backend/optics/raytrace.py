@@ -1704,17 +1704,19 @@ def _start_rays(seq: Sequence, fo: FirstOrder, hx: float, hy: float, a, b):
         dvec = np.array([ux, uy, 1.0])
         dvec /= np.linalg.norm(dvec)
         z_ref = seq.surfaces[0].z - _start_offset(seq)
-        # points on the plane through (0,0,z_ref) perpendicular to dvec
+        # points on the plane through (0,0,z_ref) perpendicular to dvec,
+        # moved back along dvec when, at wide angles, that plane would cut
+        # into the lens (see _start_setback)
         e1 = _cross((0.0, 1.0, 0.0), dvec)
         if np.linalg.norm(e1) < 1e-12:
             e1 = np.array([1.0, 0.0, 0.0])
         e1 /= np.linalg.norm(e1)
         e2 = _cross(dvec, e1)
-        p = (
-            np.array([0.0, 0.0, z_ref])[None, :]
-            + a[:, None] * e1[None, :]
-            + b[:, None] * e2[None, :]
-        )
+        origin = np.array([0.0, 0.0, z_ref])
+        back = _start_setback(seq, dvec, z_ref)
+        if back > 0.0:
+            origin = origin - back * dvec
+        p = origin[None, :] + a[:, None] * e1[None, :] + b[:, None] * e2[None, :]
         d = np.tile(dvec, (N, 1))
     else:
         p = np.tile(
@@ -1728,6 +1730,33 @@ def _start_rays(seq: Sequence, fo: FirstOrder, hx: float, hy: float, a, b):
 def _start_offset(seq: Sequence) -> float:
     span = max((s.semi_aperture or 0.0) for s in seq.surfaces)
     return max(span, 1e-3) * 2.0
+
+
+def _start_setback(seq: Sequence, dvec, z_ref: float) -> float:
+    """
+    How far to move the start plane of a collimated beam (perpendicular to
+    dvec through (0, 0, z_ref)) back along -dvec so that it clears the
+    lens. The plane sits two semi-apertures (the largest) ahead of the
+    first vertex, so it clears the cylinder of the apertures behind that
+    vertex while tan(theta) <= 2 (63.4 deg off axis): it is left alone
+    there, for every lens. Beyond, it would cut through the lens and
+    start rays inside it, and it is moved back generously, clear of a
+    cylinder of radius 4 (semi-aperture + length to the stop), because
+    rays aimed at wide fields can meet the front surface well outside the
+    apertures sized for the nominal field. All rays of a field share the
+    plane, so the setback adds the same optical path to each of them.
+    """
+    span = max(max((s.semi_aperture or 0.0) for s in seq.surfaces), 1e-3)
+    z_lo = seq.surfaces[0].z
+    depth = z_lo - z_ref  # 2 span
+    cos_t = float(dvec[2])
+    sin_t = math.hypot(float(dvec[0]), float(dvec[1]))
+    if span * sin_t <= depth * cos_t:
+        return 0.0
+    z_hi = max([z_lo] + [s.z for s in seq.surfaces[: seq.stop_index + 1]])
+    lateral = 4.0 * (span + z_hi - z_lo)
+    # clear the points (lateral, z_lo - span): one semi-aperture of sag ahead
+    return lateral * sin_t - (depth - span) * cos_t
 
 
 def _stop_coords(seq: Sequence, p0, d0):
@@ -1775,6 +1804,10 @@ def aim_rays(
     """
     Starting rays for field (hx, hy) that cross the real stop at
     (px, py) * stop radius. Returns (p0, d0, converged).
+
+    Newton iteration from the paraxial entrance pupil; rays it does not
+    converge (strong pupil aberration at wide angles) are found again by
+    continuation from the chief ray (_aim_by_continuation).
     """
     px = np.atleast_1d(np.asarray(px, dtype=float))
     py = np.atleast_1d(np.asarray(py, dtype=float))
@@ -1851,8 +1884,228 @@ def aim_rays(
         a[active[move]] -= da[move]
         b[active[move]] -= db[move]
         active = active[move]
+    if not converged.all():
+        # Strong pupil aberration (fisheye and wide-angle lenses): the real
+        # entrance pupil has left the paraxial one far behind, and the band
+        # of start points whose rays get through to the stop at all can be
+        # narrower than Newton's first steps. Rays the plain iteration above
+        # missed are found again by continuation from the chief ray.
+        idx = np.flatnonzero(~converged)
+        ra, rb, rc = _aim_by_continuation(
+            seq, fo, hx, hy, tx_target[idx], ty_target[idx], h, tol
+        )
+        a[idx[rc]], b[idx[rc]] = ra[rc], rb[rc]
+        converged[idx[rc]] = True
     p0, d0 = _start_rays(seq, fo, hx, hy, a, b)
     return p0, d0, converged
+
+
+def _aim_eval(seq, fo, hx, hy, a, b, h):
+    """Stop coordinates of the rays (a, b) of field (hx, hy) and their
+    finite-difference Jacobian d(x, y)/d(a, b)."""
+    m = a.size
+    P, D = _start_rays(
+        seq, fo, hx, hy, np.concatenate([a, a + h, a]), np.concatenate([b, b, b + h])
+    )
+    X, Y, OK = _stop_coords(seq, P, D)
+    x, y = X[:m], Y[:m]
+    J = np.stack(
+        [
+            (X[m : 2 * m] - x) / h,
+            (X[2 * m :] - x) / h,
+            (Y[m : 2 * m] - y) / h,
+            (Y[2 * m :] - y) / h,
+        ]
+    )
+    ok = OK[:m] & OK[m : 2 * m] & OK[2 * m :] & np.isfinite(J).all(axis=0)
+    return x, y, ok, J
+
+
+def _solve2(J, ex, ey):
+    """(da, db, good) solving J (da, db) = (ex, ey) per ray (J rows: J11 J12
+    J21 J22); good is False, and the step zero, where J is singular."""
+    det = J[0] * J[3] - J[1] * J[2]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        da = (J[3] * ex - J[1] * ey) / det
+        db = (-J[2] * ex + J[0] * ey) / det
+    good = np.isfinite(da) & np.isfinite(db) & (det != 0)
+    return np.where(good, da, 0.0), np.where(good, db, 0.0), good
+
+
+def _damped_newton(seq, fo, hx, hy, a, b, tx, ty, h, tol, iterations=10):
+    """
+    Newton iteration on (a, b) so the rays of field (hx, hy) cross the stop
+    at (tx, ty), with backtracking: a step is halved until the ray still
+    reaches the stop and lands closer to its target. Returns (a, b,
+    converged, J) with J the Jacobian at the final point.
+    """
+    a, b = a.astype(float).copy(), b.astype(float).copy()
+    x, y, ok, J = _aim_eval(seq, fo, hx, hy, a, b, h)
+    err = np.where(ok, np.hypot(x - tx, y - ty), np.inf)
+    alive = ok.copy()
+    conv = alive & (err < tol)
+    for _ in range(iterations):
+        live = np.flatnonzero(alive & ~conv)
+        if live.size == 0:
+            break
+        da, db, good = _solve2(J[:, live], x[live] - tx[live], y[live] - ty[live])
+        alive[live[~good]] = False
+        live, da, db = live[good], da[good], db[good]
+        lam = np.ones(live.size)
+        pending = np.arange(live.size)
+        for _ in range(8):
+            if pending.size == 0:
+                break
+            k = live[pending]
+            na = a[k] - lam[pending] * da[pending]
+            nb = b[k] - lam[pending] * db[pending]
+            nx, ny, nok, nJ = _aim_eval(seq, fo, hx, hy, na, nb, h)
+            nerr = np.hypot(nx - tx[k], ny - ty[k])
+            take = nok & ((nerr < err[k]) | (nerr < tol))
+            t = k[take]
+            a[t], b[t], x[t], y[t], err[t] = (
+                na[take],
+                nb[take],
+                nx[take],
+                ny[take],
+                nerr[take],
+            )
+            J[:, t] = nJ[:, take]
+            lam[pending[~take]] *= 0.5
+            pending = pending[~take]
+        alive[live[pending]] = False  # no step along Newton's direction helps
+        conv = alive & (err < tol)
+    return a, b, conv, J
+
+
+def _paraxial_chief_guess(seq, fo, hx, hy):
+    """(a, b) aiming the chief ray of field (hx, hy) at the paraxial
+    entrance pupil centre (the guess aim_rays starts from)."""
+    if seq.object_infinite:
+        theta = fo.field_angle
+        dvec = np.array([math.tan(theta) * hx, math.tan(theta) * hy, 1.0])
+        dvec /= np.linalg.norm(dvec)
+        e1 = _cross((0.0, 1.0, 0.0), dvec)
+        e1 /= np.linalg.norm(e1)
+        e2 = _cross(dvec, e1)
+        ep_z = fo.entrance_pupil_z
+        zt = ep_z if math.isfinite(ep_z) else seq.surfaces[seq.stop_index].z
+        rel = np.array([0.0, 0.0, zt - (seq.surfaces[0].z - _start_offset(seq))])
+        return float(rel @ e1), float(rel @ e2)
+    ep_z = fo.entrance_pupil_z
+    if math.isfinite(ep_z) and abs(ep_z - seq.object_z) > 1e-12:
+        dz = ep_z - seq.object_z
+        return -hx * seq.object_height / dz, -hy * seq.object_height / dz
+    u = fo.chief.u_object_space
+    return hx * u, hy * u
+
+
+def _aim_chief(seq, fo, hx, hy, h, tol):
+    """
+    The chief ray of field (hx, hy), found by walking the field up from the
+    axis: each field's solution, extrapolated, starts the next, with the
+    field step halved whenever the iteration fails and grown when it
+    succeeds. Returns (a, b, J) or None.
+    """
+    zero = np.zeros(1)
+
+    def solve(s, a0, b0):
+        a, b, c, J = _damped_newton(
+            seq, fo, s * hx, s * hy, np.array([a0]), np.array([b0]), zero, zero, h, tol
+        )
+        return (a[0], b[0], J[:, 0]) if c[0] else None
+
+    # straight from the paraxial guess first
+    got = solve(1.0, *_paraxial_chief_guess(seq, fo, hx, hy))
+    if got is not None:
+        return got
+    if seq.object_infinite:
+        phi = math.atan(math.tan(fo.field_angle) * math.hypot(hx, hy))
+
+        def scale(t):
+            return math.tan(t * phi) / math.tan(phi) if phi else t
+
+    else:
+
+        def scale(t):
+            return t
+
+    cur = solve(0.0, *_paraxial_chief_guess(seq, fo, 0.0, 0.0))
+    if cur is None:
+        return None
+    t, dt = 0.0, 0.125
+    prev: Optional[tuple] = None  # (t, a, b) of the solution before cur
+    while t < 1.0:
+        tn = min(1.0, t + dt)
+        a0, b0 = cur[0], cur[1]
+        if prev is not None:  # linear extrapolation along the field
+            w = (tn - t) / (t - prev[0])
+            a0, b0 = a0 + w * (a0 - prev[1]), b0 + w * (b0 - prev[2])
+        got = solve(scale(tn), a0, b0)
+        if got is None:
+            dt *= 0.5
+            if dt < 1e-4:
+                return None
+            continue
+        prev, cur, t = (t, cur[0], cur[1]), got, tn
+        dt = min(2.0 * dt, 0.25)
+    return cur
+
+
+def _aim_by_continuation(seq, fo, hx, hy, tx, ty, h, tol):
+    """
+    Aim rays of field (hx, hy) at stop points (tx, ty) by walking each one
+    out from the chief ray: the stop target moves from the centre to
+    (tx, ty) in steps that halve on failure and double on success, each
+    step predicted from the Jacobian at the last solution. Returns
+    (a, b, converged).
+    """
+    n = tx.size
+    a, b, conv = np.zeros(n), np.zeros(n), np.zeros(n, dtype=bool)
+    chief = _aim_chief(seq, fo, hx, hy, h, tol)
+    if chief is None:
+        return a, b, conv
+    a[:], b[:] = chief[0], chief[1]
+    J = np.tile(chief[2][:, None], (1, n))
+    s, ds = np.zeros(n), np.ones(n)
+    live = np.ones(n, dtype=bool)
+    for _ in range(200):
+        k = np.flatnonzero(live)
+        if k.size == 0:
+            break
+        sn = np.minimum(1.0, s[k] + ds[k])
+        da, db, good = _solve2(J[:, k], (sn - s[k]) * tx[k], (sn - s[k]) * ty[k])
+        na, nb, c, nJ = _damped_newton(
+            seq, fo, hx, hy, a[k] + da, b[k] + db, sn * tx[k], sn * ty[k], h, tol, 6
+        )
+        ok = c & good
+        t = k[ok]
+        a[t], b[t], s[t], J[:, t] = na[ok], nb[ok], sn[ok], nJ[:, ok]
+        ds[t] = np.minimum(2.0 * ds[t], 1.0)
+        ds[k[~ok]] *= 0.5
+        conv[t[s[t] >= 1.0]] = True
+        live &= ~conv & (ds > 1.0 / 64)
+    # Polish: the convergence test is loose for an object at infinity (it
+    # allows for round-off at the object distance), so a ray can stop
+    # anywhere inside it. Further full Newton steps, kept while they
+    # improve, take each ray to round-off, so its result does not depend
+    # on the path the continuation took.
+    k = np.flatnonzero(conv)
+    for _ in range(4):
+        if k.size == 0:
+            break
+        x, y, ok, Jk = _aim_eval(seq, fo, hx, hy, a[k], b[k], h)
+        da, db, good = _solve2(Jk, x - tx[k], y - ty[k])
+        na, nb = a[k] - da, b[k] - db
+        nx, ny, nok, _ = _aim_eval(seq, fo, hx, hy, na, nb, h)
+        better = (
+            good
+            & nok
+            & (np.hypot(nx - tx[k], ny - ty[k]) < np.hypot(x - tx[k], y - ty[k]))
+        )
+        a[k[better]], b[k[better]] = na[better], nb[better]
+        k = k[better]
+    return a, b, conv
 
 
 def trace_field_rays(

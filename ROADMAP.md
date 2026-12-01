@@ -77,11 +77,11 @@ corpus runs in CI.
 
 ### Phase 2: core design parity
 
-- **Robust ray aiming for wide angles.** The corpus shows aiming failing
-  beyond about 35 degrees on the fisheye and wide-angle patents: it starts
-  from the paraxial entrance pupil, which the real pupil leaves far
-  behind at wide angles. Their snapshots stop at 30 degrees until this is
-  fixed.
+- **Fields at and beyond 90 degrees.** Angle fields of an object at
+  infinity are direction tangents, which end at 90 degrees, so the corpus
+  fisheye (92.5 degrees) is analysed to 89. Fisheyes need fields given as
+  direction cosines (or the angle itself) through first-order data,
+  field definitions and ray aiming.
 - **Operands and constraints:**
   - any ray datum at any surface (height, incidence angle, path length);
   - MTF at a frequency and field;
