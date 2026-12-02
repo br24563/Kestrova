@@ -288,6 +288,60 @@ def _ideal_opl_impl(hx, hy, dx, dy, dz, ox, oy, oz, f, L, travel):
 
 _ideal_opl = _ideal_opl_impl
 
+#: The bracketing fallback of optics.raytrace._intersect, step for step.
+_SCAN_STEPS = 64
+_BISECT_STEPS = 60
+_POLISH_STEPS = 5
+
+
+def _bracket_root_impl(
+    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t0, ev, od, ij, xa, rnj, cn
+):
+    """First root of z(t) - sag(t) along the ray about the vertex-plane
+    crossing t0 (see raytrace._bracket_root); NaN when there is none."""
+    sq_, _, _ = _sag_grad(
+        sk, cj, kj, lx + t0 * ldx, ly + t0 * ldy, ev, od, ij, xa, rnj, cn
+    )
+    if np.isfinite(sq_) and abs(ldz) > 1e-12:
+        span = (2.0 * abs(sq_) + 1e-12) / abs(ldz)
+    else:
+        span = abs(t0) + 1e-12
+    ta = max(0.0, t0 - span)
+    h = (t0 + span - ta) / _SCAN_STEPS
+    sg, _, _ = _sag_grad(
+        sk, cj, kj, lx + ta * ldx, ly + ta * ldy, ev, od, ij, xa, rnj, cn
+    )
+    fa = (lz + ta * ldz) - sg
+    for k in range(1, _SCAN_STEPS + 1):
+        tk = ta + k * h
+        sg, _, _ = _sag_grad(
+            sk, cj, kj, lx + tk * ldx, ly + tk * ldy, ev, od, ij, xa, rnj, cn
+        )
+        fk = (lz + tk * ldz) - sg
+        if np.isfinite(fa) and np.isfinite(fk) and (fa < 0.0) != (fk < 0.0):
+            lo = ta + (k - 1) * h
+            hi = tk
+            flo = fa
+            for _ in range(_BISECT_STEPS):
+                mid = 0.5 * (lo + hi)
+                sg, _, _ = _sag_grad(
+                    sk, cj, kj, lx + mid * ldx, ly + mid * ldy, ev, od, ij, xa, rnj, cn
+                )
+                fm = (lz + mid * ldz) - sg
+                if not np.isfinite(fm):
+                    return np.nan
+                if (fm < 0.0) == (flo < 0.0):
+                    lo = mid
+                    flo = fm
+                else:
+                    hi = mid
+            return 0.5 * (lo + hi)
+        fa = fk
+    return np.nan
+
+
+_bracket_root = _bracket_root_impl
+
 
 def _kernel_impl(
     p0,
@@ -378,6 +432,7 @@ def _kernel_impl(
                     denom = B + (sq if B >= 0.0 else -sq)
                     dt = -2.0 * C / denom if abs(denom) > 0.0 else 0.0
                 t = t0 + dt
+                step = 0.0
                 for _ in range(30):
                     sg, gxs, gys = _sag_grad(
                         sk, cj, kj, lx + t * ldx, ly + t * ldy,
@@ -397,6 +452,35 @@ def _kernel_impl(
                 )  # fmt: skip
                 if not (np.isfinite(sg) and abs(hz - sg) < 1e-9):
                     ok = False
+                if (not ok or abs(step) >= 1e-15) and np.isfinite(t0):
+                    # Newton did not converge: bracket the first crossing
+                    tb = _bracket_root(
+                        sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t0,
+                        even[j], odd[j], xyij[j], xya[j], rn[j], cnt[j],
+                    )  # fmt: skip
+                    for _ in range(_POLISH_STEPS):  # Newton from the bracket
+                        if not np.isfinite(tb):
+                            break
+                        sb, gbx, gby = _sag_grad(
+                            sk, cj, kj, lx + tb * ldx, ly + tb * ldy,
+                            even[j], odd[j], xyij[j], xya[j], rn[j], cnt[j],
+                        )  # fmt: skip
+                        dfb = ldz - gbx * ldx - gby * ldy
+                        fb = (lz + tb * ldz) - sb
+                        if not (np.isfinite(fb) and abs(dfb) > 1e-300):
+                            break
+                        tb -= fb / dfb
+                        if abs(fb / dfb) < 1e-15:
+                            break
+                    if np.isfinite(tb):
+                        bx, by, bz = lx + tb * ldx, ly + tb * ldy, lz + tb * ldz
+                        sb, gbx, gby = _sag_grad(
+                            sk, cj, kj, bx, by,
+                            even[j], odd[j], xyij[j], xya[j], rn[j], cnt[j],
+                        )  # fmt: skip
+                        if np.isfinite(sb) and abs(bz - sb) < 1e-9:
+                            t, hx, hy, hz, gxs, gys = tb, bx, by, bz, gbx, gby
+                            ok = True
             else:
                 A = cj * (ldx * ldx + ldy * ldy) + cj * (1.0 + kj) * ldz * ldz
                 B = 2.0 * (cj * (qx * ldx + qy * ldy) - ldz)
@@ -577,6 +661,7 @@ if AVAILABLE:  # pragma: no branch
     # error_model "numpy": a division by zero gives inf or nan, as in the
     # NumPy trace, where the kernel does not guard it
     _sag_grad = numba.njit(cache=_CACHE, error_model="numpy")(_sag_grad_impl)
+    _bracket_root = numba.njit(cache=_CACHE, error_model="numpy")(_bracket_root_impl)
     _signed_len = numba.njit(cache=_CACHE, error_model="numpy")(_signed_len)
     _ideal_opl = numba.njit(cache=_CACHE, error_model="numpy")(_ideal_opl_impl)
     _kernel_serial = numba.njit(cache=_CACHE, error_model="numpy")(_kernel_impl)

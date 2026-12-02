@@ -1,0 +1,242 @@
+{
+  "id": "us8154801-ex1",
+  "name": "Five-times zoom (normalised to f = 1 at wide angle)",
+  "form": "zoom, five groups, four moving spacings",
+  "citation": "US 8,154,801 B2 (Sony, 2012), 'Zoom lens and imaging apparatus', Numerical Example 1, Tables 1-3.",
+  "url": "https://patents.google.com/patent/US8154801B2/en",
+  "index_line": "d (587.6 nm), as the patent states (in the summarised text)",
+  "zoom": {
+    "names": [
+      "wide",
+      "middle",
+      "tele"
+    ],
+    "spacings": {
+      "5": [
+        0.143,
+        1.219,
+        1.985
+      ],
+      "10": [
+        2.065,
+        0.989,
+        0.222
+      ],
+      "13": [
+        0.982,
+        0.657,
+        0.317
+      ],
+      "16": [
+        0.238,
+        0.564,
+        0.903
+      ]
+    },
+    "epd_mm": [
+      0.285632676,
+      0.604644809,
+      1.244091565
+    ],
+    "field_deg": [
+      33.614,
+      15.6515,
+      6.8725
+    ]
+  },
+  "printed_decimals": {
+    "r": 5,
+    "t": 6,
+    "nd": 5,
+    "zoom_t": 3
+  },
+  "notes": [
+    "Tables 1-3 were re-read from the verbatim Google Patents text and agree digit for digit with this file.",
+    "Aspheric coefficients (surfaces 12, 13, 16, 19; conic 0) are as summarised; surface 16's 10th-order coefficient repeats surface 13's exactly, which may be a summary error. No stated value checks them.",
+    "Surface 11 is the aperture stop. The image is at the printed back focus Bf = 0.127 behind the last filter.",
+    "Aperture and field are inputs at each position: EPD = f / Fno and half field = 2w / 2 from Table 3."
+  ],
+  "surfaces": [
+    {
+      "r": 13.95588,
+      "t": 0.158752,
+      "nd": 2.00272,
+      "vd": 19.3
+    },
+    {
+      "r": 4.82149,
+      "t": 0.360253,
+      "nd": 1.6968,
+      "vd": 55.5
+    },
+    {
+      "r": -25.2131,
+      "t": 0.023809
+    },
+    {
+      "r": 3.11428,
+      "t": 0.275458,
+      "nd": 1.883,
+      "vd": 40.8
+    },
+    {
+      "r": 9.05189,
+      "t": 0.143
+    },
+    {
+      "r": 76.85432,
+      "t": 0.095235,
+      "nd": 1.883,
+      "vd": 40.8
+    },
+    {
+      "r": 1.45584,
+      "t": 0.207823
+    },
+    {
+      "r": -2.21147,
+      "t": 0.095235,
+      "nd": 1.883,
+      "vd": 40.8
+    },
+    {
+      "r": 1.53847,
+      "t": 0.219328,
+      "nd": 1.94595,
+      "vd": 18.0
+    },
+    {
+      "r": 10.97435,
+      "t": 2.065
+    },
+    {
+      "r": null,
+      "t": 0.238088,
+      "stop": true,
+      "label": "stop"
+    },
+    {
+      "r": 1.64942,
+      "t": 0.285705,
+      "nd": 1.5247,
+      "vd": 56.2,
+      "even": [
+        0.0736326,
+        0.0878831,
+        0.196991,
+        -0.0120283
+      ]
+    },
+    {
+      "r": -27.59053,
+      "t": 0.982,
+      "even": [
+        0.125405,
+        0.120637,
+        0.196994,
+        0.0781919
+      ]
+    },
+    {
+      "r": 2.17075,
+      "t": 0.144926,
+      "nd": 1.92286,
+      "vd": 20.9
+    },
+    {
+      "r": 1.284,
+      "t": 0.283112,
+      "nd": 1.76802,
+      "vd": 49.2
+    },
+    {
+      "r": -3.53473,
+      "t": 0.238,
+      "even": [
+        0.0421951,
+        0.00162348,
+        -0.0194415,
+        0.0781919
+      ]
+    },
+    {
+      "r": -7.57461,
+      "t": 0.158725,
+      "nd": 1.58228,
+      "vd": 29.5
+    },
+    {
+      "r": 1.39306,
+      "t": 1.28822
+    },
+    {
+      "r": 3.39396,
+      "t": 0.396813,
+      "nd": 1.5247,
+      "vd": 56.2,
+      "even": [
+        0.0763866,
+        0.00540063,
+        0.0179827,
+        -0.0258151
+      ]
+    },
+    {
+      "r": -1.86059,
+      "t": 0.238088
+    },
+    {
+      "r": null,
+      "t": 0.068252,
+      "nd": 1.5168,
+      "vd": 64.2,
+      "label": "filter"
+    },
+    {
+      "r": null,
+      "t": 0.238088
+    },
+    {
+      "r": null,
+      "t": 0.120631,
+      "nd": 1.55232,
+      "vd": 63.4,
+      "label": "filter"
+    },
+    {
+      "r": null,
+      "t": 0.111108
+    },
+    {
+      "r": null,
+      "t": 0.079363,
+      "nd": 1.5168,
+      "vd": 64.2,
+      "label": "filter"
+    },
+    {
+      "r": null,
+      "t": 0.127
+    }
+  ],
+  "stated": {
+    "efl@tele": {
+      "printed": "5.000",
+      "unit": "mm"
+    }
+  },
+  "stated_unmatched": {
+    "efl@wide": {
+      "printed": "1.000",
+      "unit": "mm",
+      "computed": "1.00106",
+      "note": "Computed from the verbatim tables, the focal length misses the printed value by slightly more than the printed rounding allows (by about 5 % of the tolerance), while the telephoto end matches. The printed focal lengths may have been computed before the prescription was normalised or rounded; recorded, not checked."
+    },
+    "efl@middle": {
+      "printed": "2.213",
+      "unit": "mm",
+      "computed": "2.21499",
+      "note": "Computed from the verbatim tables, the focal length misses the printed value by slightly more than the printed rounding allows (by about 5 % of the tolerance), while the telephoto end matches. The printed focal lengths may have been computed before the prescription was normalised or rounded; recorded, not checked."
+    }
+  }
+}

@@ -21,7 +21,7 @@ labelled as regression data, so they are never mistaken for validation.
 
 | Suite | Tests | Where |
 |-------|-------|-------|
-| Backend (pytest) | about 1,450 | `backend/tests/`, one file per area |
+| Backend (pytest) | about 1,500 | `backend/tests/`, one file per area |
 | Frontend (Vitest) | about 170 | beside the components (`*.test.tsx`), plus `src/__tests__` and `src/*.test.ts` |
 
 CI fails if the backend's coverage of `optics/` drops below 80%. It is
@@ -77,7 +77,26 @@ python -m tools.corpus_snapshot us6519097-ex1  # one lens
 To add a lens, write its JSON file (see an existing one: `citation`,
 `url`, `surfaces`, `stated`, and `notes` for every judgement made in
 transcribing it), check that `test_corpus_published.py` passes, then
-generate its snapshot.
+generate its snapshot. The format also takes:
+
+- `"mirror": true` on a reflecting row (the medium carries on, so a
+  Mangin mirror reflecting inside its glass is two rows of glass around
+  a mirror row; spacings are negative between reflections);
+- `"zoom"`: the position names, the spacings that move (keyed by row),
+  and each position's entrance pupil and field. Each position gets its
+  own snapshot (`<id>-<position>`), and a stated value can name one
+  (`efl@tele`);
+- `"group_efl:A-B"`, `"total_track_air"` and the other quantities listed
+  in `tests.corpus.stated_quantity`.
+
+A value a patent prints that the engine does not reproduce, after the
+transcription has been re-read verbatim, goes in `"stated_unmatched"`
+with what the engine computes and a note on why. It is recorded, not
+checked: a test only keeps the record current. It never belongs in
+`"stated"` with a widened tolerance.
+
+`python -m tools.benchmark_optimize` times an optimization of the
+corpus's long aspheric lens with the compiled and the NumPy traces.
 
 ## What is validated, and against what
 
@@ -101,7 +120,7 @@ generate its snapshot.
 | Script console | Isolation, time limit, and refusal of non-loopback clients, Host headers and Origins | `test_scripting_reports` |
 | Compiled trace | The Numba kernel against the NumPy trace, ray by ray | `test_fasttrace` |
 | Ray aiming | Aimed rays, traced on their own, cross the real stop at the requested point: ordinary lenses, and the corpus fisheye and wide-angles out to 89 degrees | `test_fasttrace`, `test_wide_angle_aiming` |
-| Patent lenses | Focal length, back focus, exit pupil and lens length stated in five patents (telephoto, Gauss, fisheye, two wide-angles) | `test_corpus_published` |
+| Patent lenses | Focal length, back focus, exit pupil and lens length stated in eight patents (telephoto, Gauss, fisheye, two wide-angles, an eight-element aspheric lens, a zoom, a catadioptric) | `test_corpus_published` |
 | Desktop engine | User-data folder, the served interface, the free port and `KESTROVA_PORT` line, exiting when its input closes, the kernel cache folder | `test_desktop_backend`, `test_cad_layout` |
 
 Robustness tests (`test_edge_cases`, `test_numerical_stability`,

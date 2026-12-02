@@ -1,0 +1,240 @@
+{
+  "id": "us10330892-ex1",
+  "name": "Eight-element aspheric camera lens, f/1.4, f = 11.68 mm",
+  "form": "smartphone-type, eight plastic aspheric elements (19 surfaces)",
+  "citation": "US 10,330,892 B2 (Kantatsu, 2019), 'Imaging lens', Example 1, Table 1.",
+  "url": "https://patents.google.com/patent/US10330892B2/en",
+  "index_line": "d (588 nm), as the patent states",
+  "field_deg": 33.7,
+  "epd_mm": 8.342857143,
+  "printed_decimals": {
+    "r": 3,
+    "t": 3,
+    "nd": 4
+  },
+  "notes": [
+    "Transcribed from the verbatim Table 1 text on Google Patents (surface data and aspheric data).",
+    "The sag formula is Z = (H^2/R) / (1 + sqrt(1 - (k+1) H^2/R^2)) + A4 H^4 + ... + A16 H^16, so k is the ordinary conic constant.",
+    "Surface 17's A16 was cut off in the extracted text (read as 0, as the summary gives). No stated value checks the aspheric coefficients.",
+    "The image distance after the IR filter (0.503 mm) is as printed. Aperture and field are inputs: EPD = 11.68 / 1.4, half field 33.7 deg.",
+    "This is the corpus's long aspheric lens: 16 aspheric surfaces, the stop and a filter."
+  ],
+  "surfaces": [
+    {
+      "r": 9.753,
+      "t": 1.9,
+      "nd": 1.5443,
+      "vd": 55.86,
+      "even": [
+        0.0005072,
+        -4.305e-05,
+        2.86e-06,
+        -6.362e-08
+      ]
+    },
+    {
+      "r": -44.764,
+      "t": 0.097,
+      "even": [
+        0.0003442,
+        1.779e-05,
+        -1.518e-06,
+        2.437e-08
+      ]
+    },
+    {
+      "r": null,
+      "t": 0.03,
+      "stop": true,
+      "label": "stop"
+    },
+    {
+      "r": 6.39,
+      "t": 0.697,
+      "nd": 1.6503,
+      "vd": 21.54,
+      "even": [
+        -0.006434,
+        0.0004044,
+        -2.178e-05,
+        4.977e-07
+      ]
+    },
+    {
+      "r": 4.407,
+      "t": 1.119,
+      "even": [
+        -0.008339,
+        0.0004662,
+        -2.978e-05,
+        8.28e-07,
+        -1.185e-08
+      ]
+    },
+    {
+      "r": 14.111,
+      "t": 1.343,
+      "nd": 1.5348,
+      "vd": 55.66,
+      "even": [
+        -0.001196,
+        -3.742e-05,
+        3.49e-06,
+        -4.032e-07
+      ]
+    },
+    {
+      "r": 66.576,
+      "t": 1.559,
+      "even": [
+        -0.002194,
+        -7.404e-07,
+        -6.546e-07,
+        -1.138e-07
+      ]
+    },
+    {
+      "r": 73.582,
+      "t": 1.714,
+      "nd": 1.5348,
+      "vd": 55.66,
+      "even": [
+        -0.002873,
+        -1.631e-05,
+        2.138e-06
+      ]
+    },
+    {
+      "r": 67.528,
+      "t": 0.645,
+      "even": [
+        -0.002525,
+        -1.271e-05,
+        -2.625e-07
+      ]
+    },
+    {
+      "r": -21.307,
+      "t": 1.393,
+      "nd": 1.5443,
+      "vd": 55.86,
+      "even": [
+        -0.0003847,
+        8.615e-05,
+        -8.016e-06,
+        1.611e-07
+      ]
+    },
+    {
+      "r": -5.897,
+      "t": 0.022,
+      "k": -0.4857,
+      "even": [
+        9.51e-05,
+        0.0001348,
+        -8.071e-06,
+        1.792e-07
+      ]
+    },
+    {
+      "r": 12.113,
+      "t": 1.873,
+      "nd": 1.6503,
+      "vd": 21.54,
+      "even": [
+        -0.001359,
+        2.994e-05,
+        -1.198e-05,
+        8.77e-07,
+        -2.91e-08,
+        3.573e-10
+      ]
+    },
+    {
+      "r": 8.925,
+      "t": 0.935,
+      "even": [
+        -0.0003401,
+        -0.0001744,
+        1.033e-05,
+        -3.467e-07,
+        7.165e-09,
+        -8.677e-11,
+        4.75e-13
+      ]
+    },
+    {
+      "r": 10.383,
+      "t": 0.725,
+      "nd": 1.6503,
+      "vd": 21.54,
+      "even": [
+        -0.004966,
+        6.239e-05,
+        4.058e-06,
+        -1.593e-07,
+        2.27e-09,
+        -1.419e-11,
+        2.797e-14
+      ]
+    },
+    {
+      "r": 5.263,
+      "t": 0.381,
+      "k": -6.68,
+      "even": [
+        -0.003832,
+        0.0001186,
+        -2.411e-06,
+        4.486e-08,
+        -4.991e-10,
+        1.81e-12
+      ]
+    },
+    {
+      "r": 5.002,
+      "t": 0.918,
+      "nd": 1.5348,
+      "vd": 55.66,
+      "k": -12.15,
+      "even": [
+        -0.004134,
+        0.0001323,
+        -2.545e-06,
+        4.418e-08,
+        -4.917e-10,
+        2.044e-12
+      ]
+    },
+    {
+      "r": 4.227,
+      "t": 0.66,
+      "k": -7.779,
+      "even": [
+        -0.002513,
+        9.012e-05,
+        -2.544e-06,
+        4.82e-08,
+        -4.812e-10,
+        1.817e-12
+      ]
+    },
+    {
+      "r": null,
+      "t": 0.8,
+      "nd": 1.5168,
+      "vd": 64.2,
+      "label": "IR filter"
+    },
+    {
+      "r": null,
+      "t": 0.503
+    }
+  ],
+  "stated": {
+    "efl": {
+      "printed": "11.68",
+      "unit": "mm"
+    }
+  }
+}

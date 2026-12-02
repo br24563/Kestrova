@@ -224,6 +224,7 @@ SYSTEMS = {
     "diffractive": diffractive,
     "aspheric_mirror": aspheric_mirror,
     "phone_lens": phone_lens,
+    "strong_aspheres": lambda: strong_aspheres(),
 }
 
 
@@ -245,7 +246,10 @@ def test_kernel_matches_numpy(name, clip):
     assert 0 < ref.valid.sum()
     v = ref.valid
     np.testing.assert_allclose(fast.points[v], ref.points[v], rtol=0, atol=1e-12)
-    np.testing.assert_allclose(fast.directions[v], ref.directions[v], rtol=0, atol=1e-14)
+    # 1e-13: on the strongly aspheric lens, round-off in the sag (powers
+    # evaluated in a different order) of ~1e-16 m in position turns into
+    # ~1e-14 in direction through its steep surfaces
+    np.testing.assert_allclose(fast.directions[v], ref.directions[v], rtol=0, atol=1e-13)
     np.testing.assert_allclose(fast.opl[v], ref.opl[v], rtol=1e-14, atol=1e-15)
     np.testing.assert_allclose(fast.surface_opl[v], ref.surface_opl[v], rtol=1e-14, atol=1e-15)
     assert fast.n_image == ref.n_image
@@ -357,6 +361,7 @@ def test_kernel_source_matches_numpy_in_python(name, clip, monkeypatch):
     px, py = rng.uniform(-1.3, 1.3, 150), rng.uniform(-1.3, 1.3, 150)
     p0, d0, _ = rt.aim_rays(seq, fo, 0.0, 0.8, px, py)
     monkeypatch.setattr(ft, "_sag_grad", ft._sag_grad_impl)
+    monkeypatch.setattr(ft, "_bracket_root", ft._bracket_root_impl)
     monkeypatch.setattr(ft, "_ideal_opl", ft._ideal_opl_impl)
     monkeypatch.setattr(ft, "_signed_len", getattr(ft._signed_len, "py_func", ft._signed_len))
     with np.errstate(all="ignore"):
@@ -376,3 +381,44 @@ def test_kernel_source_matches_numpy_in_python(name, clip, monkeypatch):
     np.testing.assert_allclose(opl[v], ref.opl[v], rtol=1e-14, atol=1e-15)
     np.testing.assert_allclose(sopl[v], ref.surface_opl[v], rtol=1e-14, atol=1e-15)
     np.testing.assert_allclose(img[v], ref.image[v], rtol=0, atol=1e-12)
+
+
+def strong_aspheres():
+    """The corpus's eight-element aspheric lens (US 10,330,892 Ex. 1): at
+    its edge field, Newton's method from the base sphere diverges on the
+    rear surface of element 6, so these rays need the bracketing fallback."""
+    from tests.corpus import build_lens, corpus_entries
+
+    entry = next(e for e in corpus_entries() if e["id"] == "us10330892-ex1")
+    return ld.to_system(build_lens(entry))
+
+
+def test_bracketing_finds_the_first_crossing_newton_misses():
+    # the edge-field chief ray of the strongly aspheric lens: the
+    # intersection with surface 13 must be the ray's first crossing of the
+    # surface, checked by sampling z - sag along the ray independently
+    s = strong_aspheres()
+    seq = rt.build_sequence(s)
+    fo = rt.first_order(s, seq=seq)
+    from optics.fields import resolve_fields
+
+    tracing, fields = resolve_fields(s)
+    seq = rt.build_sequence(tracing)
+    fo = rt.first_order(tracing, seq=seq)
+    p0, d0, conv = rt.aim_rays(seq, fo, fields[2].hx, fields[2].hy, np.zeros(1), np.zeros(1))
+    assert conv.all()
+    with np.errstate(all="ignore"):
+        bundle = rt._trace_bundle(seq, p0, d0, False)
+    assert bundle.valid.all()
+    k = 12  # surface 13 of the lens file
+    surf = seq.surfaces[k]
+    start = (bundle.points[0, k] - surf.origin) @ surf.rotation
+    hit = (bundle.points[0, k + 1] - surf.origin) @ surf.rotation
+    direction = (hit - start) / np.linalg.norm(hit - start)
+    t_hit = np.linalg.norm(hit - start)
+    ts = np.linspace(0.0, t_hit, 2001)[:-1]
+    pts = start + ts[:, None] * direction
+    gap = pts[:, 2] - surf.shape.sag(pts[:, 0], pts[:, 1])
+    assert np.all(np.sign(gap) == np.sign(gap[0]))  # no earlier crossing
+    assert abs(hit[2] - surf.shape.sag(hit[:1], hit[1:2])[0]) < 1e-12
+
