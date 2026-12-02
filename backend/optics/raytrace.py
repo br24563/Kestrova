@@ -1395,6 +1395,7 @@ def _intersect(shape: Shape, p, d):
         dt = np.zeros_like(t0)
     t = t0 + dt
     # Newton refinement for the full sag.
+    step = np.zeros_like(t)
     for _ in range(30):
         pt = p + t[:, None] * d
         s = shape.sag(pt[:, 0], pt[:, 1])
@@ -1410,7 +1411,83 @@ def _intersect(shape: Shape, p, d):
     pt = p + t[:, None] * d
     s = shape.sag(pt[:, 0], pt[:, 1])
     ok &= np.isfinite(s) & (np.abs(pt[:, 2] - s) < 1e-9)
+    # Newton's method from the base conic can diverge on strongly aspheric
+    # surfaces (the base conic far from the surface where the ray meets
+    # it). Rays it did not converge for are found by bracketing instead;
+    # where it converged nothing changes.
+    for i in np.flatnonzero((~ok | (np.abs(step) >= 1e-15)) & np.isfinite(t0)):
+        pi, di = p[i], d[i]
+
+        def f(tt, pi=pi, di=di):
+            return (pi[2] + tt * di[2]) - float(
+                shape.sag(
+                    np.array([pi[0] + tt * di[0]]), np.array([pi[1] + tt * di[1]])
+                )[0]
+            )
+
+        s_q = float(shape.sag(np.array([q[i, 0]]), np.array([q[i, 1]]))[0])
+        ti = _bracket_root(
+            f, float(t0[i]), _bracket_span(s_q, float(t0[i]), float(di[2]))
+        )
+        for _ in range(BRACKET_POLISH_STEPS):  # Newton from the bracketed root
+            if not math.isfinite(ti):
+                break
+            hit = pi + ti * di
+            hx, hy = np.array([hit[0]]), np.array([hit[1]])
+            gx, gy = shape.grad(hx, hy)
+            dfi = di[2] - float(gx[0]) * di[0] - float(gy[0]) * di[1]
+            fi = hit[2] - float(shape.sag(hx, hy)[0])
+            if not (math.isfinite(fi) and abs(dfi) > 1e-300):
+                break
+            ti -= fi / dfi
+            if abs(fi / dfi) < 1e-15:
+                break
+        if math.isfinite(ti):
+            hit = pi + ti * di
+            sh = float(shape.sag(np.array([hit[0]]), np.array([hit[1]]))[0])
+            if math.isfinite(sh) and abs(hit[2] - sh) < 1e-9:
+                t[i], pt[i], ok[i] = ti, hit, True
     return t, pt, ok
+
+
+#: Samples along the ray and bisection steps of the bracketing fallback in
+#: ``_intersect`` (the compiled trace uses the same, step for step).
+BRACKET_SCAN_STEPS = 64
+BRACKET_BISECT_STEPS = 60
+BRACKET_POLISH_STEPS = 5
+
+
+def _bracket_span(s_q: float, t0: float, dz: float) -> float:
+    """Half-width of the interval searched about the vertex-plane crossing
+    t0: twice the sag where the ray crosses the vertex plane, along the ray."""
+    if math.isfinite(s_q) and abs(dz) > 1e-12:
+        return (2.0 * abs(s_q) + 1e-12) / abs(dz)
+    return abs(t0) + 1e-12
+
+
+def _bracket_root(f, t0: float, span: float) -> float:
+    """The first root of f(t) (z of the ray minus the sag) along the ray in
+    [max(0, t0 - span), t0 + span]: the first sign change among equal
+    steps, then bisection. NaN when there is none."""
+    ta = max(0.0, t0 - span)
+    h = (t0 + span - ta) / BRACKET_SCAN_STEPS
+    fa = f(ta)
+    for k in range(1, BRACKET_SCAN_STEPS + 1):
+        fk = f(ta + k * h)
+        if math.isfinite(fa) and math.isfinite(fk) and (fa < 0.0) != (fk < 0.0):
+            lo, hi, flo = ta + (k - 1) * h, ta + k * h, fa
+            for _ in range(BRACKET_BISECT_STEPS):
+                mid = 0.5 * (lo + hi)
+                fm = f(mid)
+                if not math.isfinite(fm):
+                    return math.nan
+                if (fm < 0.0) == (flo < 0.0):
+                    lo, flo = mid, fm
+                else:
+                    hi = mid
+            return 0.5 * (lo + hi)
+        fa = fk
+    return math.nan
 
 
 def _intersect_conic(c: float, k: float, p, d):

@@ -1,0 +1,155 @@
+{
+  "id": "us8767318-ex1",
+  "name": "Catadioptric (Mangin mirror) telephoto, f/4.5, 100 mm",
+  "form": "catadioptric: two Mangin mirrors and refractive groups",
+  "citation": "US 8,767,318 B2 (Sony, 2014), 'Catadioptric lens system and imaging apparatus', Numerical Example 1, Tables 1, 2 and 11.",
+  "url": "https://patents.google.com/patent/US8767318B2/en",
+  "index_line": "d (587.6 nm), as the patent states",
+  "field_deg": 3.18,
+  "epd_mm": 22.222222222,
+  "printed_decimals": {
+    "r": 4,
+    "t": 3,
+    "nd": 5
+  },
+  "notes": [
+    "Transcribed from the verbatim Tables 1, 2 and 11 text on Google Patents (focused at infinity: d14 = 0.492, d16 = 6.885).",
+    "Both mirrors are Mangin mirrors reflecting at their rear surfaces, surfaces 4 and 7, where the printed spacings change sign (the patent marks the elements M1 and M2, not the reflecting rows). Spacings are negative between the reflections, as printed; indices are positive.",
+    "The patent prints no stop and no central obscuration: the stop is placed at the first surface with EPD = 100 / 4.5, and the obscuration is not modelled (a sequential trace passes the axial rays). Neither affects the first-order checks.",
+    "The image is at the printed back focal length B.F. = 7.127 from surface 18.",
+    "Table 11's group focal lengths are in stated_unmatched: see the note there."
+  ],
+  "surfaces": [
+    {
+      "r": 117.345,
+      "t": 2.4,
+      "nd": 1.5168,
+      "vd": 64.2,
+      "stop": true
+    },
+    {
+      "r": -128.8938,
+      "t": 14.4
+    },
+    {
+      "r": -31.921,
+      "t": 2.0,
+      "nd": 1.5168,
+      "vd": 64.2,
+      "label": "M1 front"
+    },
+    {
+      "r": -54.0553,
+      "t": -2.0,
+      "mirror": true,
+      "label": "M1 rear (reflects)"
+    },
+    {
+      "r": -31.921,
+      "t": -11.92,
+      "label": "M1 front"
+    },
+    {
+      "r": -21.0777,
+      "t": -1.4,
+      "nd": 1.5168,
+      "vd": 64.2,
+      "label": "M2 front"
+    },
+    {
+      "r": -38.3231,
+      "t": 1.4,
+      "mirror": true,
+      "label": "M2 rear (reflects)"
+    },
+    {
+      "r": -21.0777,
+      "t": 11.92,
+      "label": "M2 front"
+    },
+    {
+      "r": -31.921,
+      "t": 2.0,
+      "nd": 1.5168,
+      "vd": 64.2,
+      "label": "M1 centre"
+    },
+    {
+      "r": -54.0553,
+      "t": 0.732
+    },
+    {
+      "r": -24.5314,
+      "t": 0.6,
+      "nd": 1.64769,
+      "vd": 33.8
+    },
+    {
+      "r": 14.3738,
+      "t": 1.875
+    },
+    {
+      "r": 20.8871,
+      "t": 1.503,
+      "nd": 1.7725,
+      "vd": 49.6
+    },
+    {
+      "r": -20.8871,
+      "t": 0.492
+    },
+    {
+      "r": -30.8104,
+      "t": 0.6,
+      "nd": 1.7725,
+      "vd": 49.6
+    },
+    {
+      "r": 17.9314,
+      "t": 6.885
+    },
+    {
+      "r": 16.0052,
+      "t": 1.114,
+      "nd": 1.92286,
+      "vd": 20.9
+    },
+    {
+      "r": 37.6873,
+      "t": 7.127
+    }
+  ],
+  "stated": {
+    "efl": {
+      "printed": "100.000",
+      "unit": "mm",
+      "note": "Table 11 (Table 2 prints 100.00)"
+    }
+  },
+  "stated_unmatched": {
+    "group_efl:1-14": {
+      "printed": "62.284",
+      "unit": "mm",
+      "note": "f1. The patent says group 2 is the single lens L21 (surfaces 15-16) and group 3 the single lens L31 (17-18), yet its printed f2 and f3 differ from those lenses' focal lengths computed from its own Table 1 (-14.594 and 29.420; a hand thick-lens calculation agrees) by 0.5 % and 1.1 %, far beyond rounding, while the overall focal length matches to 1e-4. Table 1 was re-read verbatim. The patent's group values evidently follow another convention, which it does not state; they are recorded, not checked.",
+      "computed": "62.266"
+    },
+    "group_efl:15-16": {
+      "printed": "-14.525",
+      "unit": "mm",
+      "note": "f2. The patent says group 2 is the single lens L21 (surfaces 15-16) and group 3 the single lens L31 (17-18), yet its printed f2 and f3 differ from those lenses' focal lengths computed from its own Table 1 (-14.594 and 29.420; a hand thick-lens calculation agrees) by 0.5 % and 1.1 %, far beyond rounding, while the overall focal length matches to 1e-4. Table 1 was re-read verbatim. The patent's group values evidently follow another convention, which it does not state; they are recorded, not checked.",
+      "computed": "-14.594"
+    },
+    "group_efl:17-18": {
+      "printed": "29.089",
+      "unit": "mm",
+      "note": "f3. The patent says group 2 is the single lens L21 (surfaces 15-16) and group 3 the single lens L31 (17-18), yet its printed f2 and f3 differ from those lenses' focal lengths computed from its own Table 1 (-14.594 and 29.420; a hand thick-lens calculation agrees) by 0.5 % and 1.1 %, far beyond rounding, while the overall focal length matches to 1e-4. Table 1 was re-read verbatim. The patent's group values evidently follow another convention, which it does not state; they are recorded, not checked.",
+      "computed": "29.420"
+    },
+    "group_efl:1-16": {
+      "printed": "138.170",
+      "unit": "mm",
+      "note": "f12, groups 1 and 2 together. The patent says group 2 is the single lens L21 (surfaces 15-16) and group 3 the single lens L31 (17-18), yet its printed f2 and f3 differ from those lenses' focal lengths computed from its own Table 1 (-14.594 and 29.420; a hand thick-lens calculation agrees) by 0.5 % and 1.1 %, far beyond rounding, while the overall focal length matches to 1e-4. Table 1 was re-read verbatim. The patent's group values evidently follow another convention, which it does not state; they are recorded, not checked.",
+      "computed": "137.607"
+    }
+  }
+}

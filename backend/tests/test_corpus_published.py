@@ -49,3 +49,21 @@ def test_rounding_tolerance_is_not_vacuous():
     for lens_id, name in CHECKS:
         entry = BY_ID[lens_id]
         assert tolerance(entry, name) < 0.1 * abs(printed_value(entry, name)), (lens_id, name)
+
+
+UNMATCHED = [(e["id"], name) for e in ENTRIES for name in e.get("stated_unmatched", {})]
+
+
+@pytest.mark.parametrize("lens_id,name", UNMATCHED)
+def test_unmatched_values_are_explained_and_their_record_is_current(lens_id, name):
+    # A value a patent prints that the engine does not reproduce is kept in
+    # "stated_unmatched" with the reason and what the engine computes. It
+    # is not a check of the patent, but the record must stay true.
+    record = BY_ID[lens_id]["stated_unmatched"][name]
+    assert len(record.get("note", "")) > 40, f"{lens_id} {name}: explain the mismatch"
+    computed = record["computed"]
+    decimals = len(computed.split(".")[1]) if "." in computed else 0
+    now = stated_quantity(BY_ID[lens_id], name)
+    assert abs(now - float(computed)) <= 0.5 * 10.0**-decimals + 1e-12, (
+        f"{lens_id} {name}: the engine now gives {now:.6g}, the record says {computed}"
+    )

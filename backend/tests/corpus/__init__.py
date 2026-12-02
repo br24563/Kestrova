@@ -34,7 +34,7 @@ import numpy as np
 
 from optics import lens_data as ld
 from optics import raytrace as rt
-from optics.lens_data import LensData, LensSurface, Solve
+from optics.lens_data import LensData, LensSurface, Solve, ZoomRow
 from optics.materials import model_glass_name
 from optics.models import AnalysisSettings, FieldPoint
 
@@ -90,7 +90,11 @@ def model_glass(n: float, vd: float, at: float = D_LINE) -> str:
 def _surface(row: dict, index_at: float = D_LINE) -> LensSurface:
     r = row.get("r")
     material = None
-    if row.get("nd") is not None:
+    if row.get("mirror"):
+        # reflects; the medium is unchanged, so a back-surface (Mangin)
+        # mirror inside glass keeps the glass
+        material = "MIRROR"
+    elif row.get("nd") is not None:
         material = model_glass(float(row["nd"]), float(row["vd"]), index_at)
     even = row.get("even", [])  # A4, A6, ... (mm units, as printed)
     odd = row.get("odd", [])  # A3, A5, ...
@@ -118,8 +122,23 @@ def build_lens(entry: dict) -> LensData:
     # the line the printed indices (and so the stated first-order values)
     # refer to; "nd" in a lens file holds the index at this line
     index_at = entry.get("index_at_nm", 587.5618) * 1e-9
-    half = math.radians(entry["field_deg"])
+    zoom = entry.get("zoom")
+    field_deg = zoom["field_deg"][0] if zoom else entry["field_deg"]
+    epd_mm = zoom["epd_mm"][0] if zoom else entry["epd_mm"]
+    half = math.radians(field_deg)
     fields = [FieldPoint(y=math.atan(f * math.tan(half))) for f in (0.0, 0.7071, 1.0)]
+    rows: list[ZoomRow] = []
+    if zoom:
+        for row_no, values in zoom["spacings"].items():
+            rows.append(
+                ZoomRow(surface=int(row_no) - 1, parameter="thickness", values=[v * MM for v in values])
+            )
+        rows.append(
+            ZoomRow(parameter="entrance_pupil_diameter", values=[v * MM for v in zoom["epd_mm"]])
+        )
+        rows.append(
+            ZoomRow(parameter="field_angle", values=[math.radians(v) for v in zoom["field_deg"]])
+        )
     lens = ld.resolve(
         LensData(
             name=entry["name"],
@@ -128,7 +147,9 @@ def build_lens(entry: dict) -> LensData:
             field_angle=half,
             fields=fields,
             field_type="angle",
-            entrance_pupil_diameter=entry["epd_mm"] * MM,
+            entrance_pupil_diameter=epd_mm * MM,
+            configuration_names=list(zoom["names"]) if zoom else [],
+            zoom=rows,
             wavelengths=wavelengths,
             analysis_settings=AnalysisSettings(wavelength=index_at),
         )
@@ -164,13 +185,41 @@ def stated_quantity(entry: dict, name: str, lens: Optional[LensData] = None) -> 
       paraxial exit pupil (negative when the pupil is in front of it);
     - ``back_focus_air``: last lens vertex to the paraxial image, plates
       counted as thickness / nd;
-    - ``lens_length``: first to last lens vertex.
+    - ``lens_length``: first to last lens vertex;
+    - ``total_track_air``: first surface to the image, plates counted as
+      thickness / nd;
+    - ``group_efl:A-B``: focal length of the rows A to B (counted from 1)
+      on their own, in air.
 
     The last lens vertex is ``last_lens_row``: its position in the lens
     file's surface list, counted from 1 (a stop row the patent leaves
     unnumbered makes this differ from the patent's surface number).
+
+    For a zoom lens, ``name@position`` is the quantity at that zoom
+    position (one of ``zoom.names``).
     """
     lens = lens if lens is not None else build_lens(entry)
+    if "@" in name:
+        name, position = name.split("@")
+        lens = ld.configured(lens, entry["zoom"]["names"].index(position))
+    if name.startswith("group_efl:"):
+        first, last = (int(x) for x in name.split(":")[1].split("-"))
+        group = lens.model_copy(deep=True)
+        group.surfaces = group.surfaces[first - 1 : last]
+        group.zoom, group.configuration_names = [], []
+        for sf in group.surfaces:
+            sf.is_stop = False
+        group.surfaces[0].is_stop = True
+        group.surfaces[-1].solves = {}
+        return rt.first_order(ld.to_system(group)).efl / MM
+    if name == "total_track_air":
+        rows = entry["surfaces"]
+        total = 0.0
+        for i, sf in enumerate(lens.surfaces):
+            n_glass = rows[i].get("nd")
+            plate = n_glass and not rows[i].get("r") and not rows[i + 1].get("r") if i + 1 < len(rows) else False
+            total += sf.thickness / (float(n_glass) if plate else 1.0)
+        return total / MM
     if name == "lens_length":
         n = entry["last_lens_row"]
         return sum(s.thickness for s in lens.surfaces[: n - 1]) / MM
@@ -227,6 +276,15 @@ def rounding_tolerance(entry: dict, name: str) -> float:
             if key == "nd":
                 bumped["surfaces"][i]["vd"] = row["vd"]
             total += abs(stated_quantity(bumped, name) - base)
+    zoom = entry.get("zoom")
+    if zoom:
+        decimals = {**DEFAULT_DECIMALS, **entry.get("printed_decimals", {})}
+        half = 0.5 * 10.0 ** -decimals.get("zoom_t", decimals["t"])
+        for row_no, values in zoom["spacings"].items():
+            for k in range(len(values)):
+                bumped = copy.deepcopy(entry)
+                bumped["zoom"]["spacings"][row_no][k] = values[k] + half
+                total += abs(stated_quantity(bumped, name) - base)
     return total
 
 
@@ -249,7 +307,14 @@ def all_lenses() -> list[tuple[str, LensData]]:
     """(id, lens) for every corpus lens and every reference sample."""
     from optics.reference_lenses import REFERENCE_LENSES
 
-    out = [(e["id"], build_lens(e)) for e in corpus_entries()]
+    out = []
+    for e in corpus_entries():
+        lens = build_lens(e)
+        if e.get("zoom"):
+            for k, position in enumerate(e["zoom"]["names"]):
+                out.append((f"{e['id']}-{position}", ld.configured(lens, k)))
+        else:
+            out.append((e["id"], lens))
     out += [(r.id, ld.resolve(r.build())) for r in REFERENCE_LENSES]
     return out
 

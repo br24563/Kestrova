@@ -49,7 +49,7 @@ deals with them.
 
 ## Plan
 
-### Phase 1: foundation
+### Phase 1: foundation (done, December 2026)
 
 - Extend the compiled kernel to every surface type. **Done.**
 - Retire the legacy modules and make `LensData` the only design model.
@@ -63,17 +63,20 @@ deals with them.
   2. Save projects as lens data. **Done:** projects keep the lens with
      its variables, solves, pickups, constraints and merit function.
 - Add a licence. **Done:** Apache-2.0 (LICENSE, NOTICE).
-- Build a regression corpus of 50 to 100 patent lenses with stored
-  first-order, exact-ray and MTF results. **Started:** the corpus
-  (`backend/tests/corpus`, see TESTING.md) has ten lenses: five patent
-  examples (telephoto, Gauss, fisheye, two wide-angles) checked against
-  their stated values, and the five reference samples, all with frozen
-  snapshots. Every corpus lens runs on the compiled kernel. Next: grow it
-  with phone-camera aspherics, a zoom, a catadioptric system and a long
-  (about 20-surface) aspheric lens.
+- Build a regression corpus with stored first-order, exact-ray and MTF
+  results. **Done** (and growing toward 50 to 100 lenses): eight patent
+  examples (telephoto, Gauss, fisheye, two wide-angles, an eight-element
+  19-surface aspheric camera lens, a five-times zoom at three positions,
+  a Mangin-mirror catadioptric) checked against their stated values, and
+  the five reference samples, all with frozen snapshots that CI checks
+  on four platforms. Every corpus lens runs on the compiled kernel.
 
 *Done when* a 20-surface aspheric lens optimizes at kernel speed and the
-corpus runs in CI.
+corpus runs in CI. **Met:** `python -m tools.benchmark_optimize`
+optimizes the 19-surface aspheric lens (16 radii, focal length held) in
+43 s with the compiled trace, against 7.6 hours with the NumPy trace
+(Windows desktop, December 2026). That lens also exposed a ray-surface
+intersection failure on strongly aspheric surfaces, now fixed.
 
 ### Phase 2: core design parity
 

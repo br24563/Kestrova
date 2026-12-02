@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (ray tracing)
+- Rays meet strongly aspheric surfaces where Newton's method from the
+  base conic diverged: such rays (and only those) are found by
+  bracketing the first crossing along the ray, then polished. The edge
+  field of an eight-element camera lens traced no rays before; it now
+  traces, and the lens optimizes. The compiled and NumPy traces do the
+  same, step for step.
+
+### Added (regression corpus)
+- Three more patent lenses: an eight-element 19-surface aspheric camera
+  lens (US 10,330,892), a five-times zoom at three positions
+  (US 8,154,801) and a Mangin-mirror catadioptric telephoto
+  (US 8,767,318). The corpus format takes mirrors, zoom positions, group
+  focal lengths and total track. Values a patent prints that the engine
+  does not reproduce are recorded with the reason rather than checked.
+- `python -m tools.benchmark_optimize`: an optimization of the long
+  aspheric lens with the compiled and NumPy traces (43 s against 7.6
+  hours).
+
 ## [0.5.0] - 2026-11-30
 
 The prescription is now the whole program: the Lens Data Editor, its
