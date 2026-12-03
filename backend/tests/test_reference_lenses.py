@@ -396,9 +396,67 @@ class TestOddAsphere:
         assert any("r^1 asphere term" in w for w in res.warnings)
         assert any("r^2 asphere term" in w for w in res.warnings)
 
-    def test_codev_writer_reports_dropped_odd_terms(self):
-        _, warnings = write_codev(_odd_lens())
-        assert any("odd asphere terms" in w for w in warnings)
+    def test_codev_writes_the_odd_polynomial_surface(self):
+        # Code V's SPS ODD (Lens System Setup Reference Manual, table of SCO
+        # coefficients): C1 = K, C(n+1) = AR_n, the coefficient of r^n in
+        # lens units. -3 m^-2 = -3e-6 mm^-2; 1e2 m^-3 = 1e-7 mm^-3;
+        # 4e3 m^-4 = 4e-9 mm^-4.
+        lens = _odd_lens()
+        lens.surfaces[0].variables = ["asphere_5"]
+        text, warnings = write_codev(lens)
+        assert warnings == []
+        sco = {
+            ln.split()[1]: float(ln.split()[2])
+            for ln in text.splitlines()
+            if ln.strip().startswith("SCO")
+        }
+        assert sco == pytest.approx({"C1": -0.5, "C4": -3e-6, "C5": 1e-7, "C6": 4e-9}, rel=1e-14)
+        assert "  SPS ODD 0.0" in text and "  SCC C6 0" in text
+        back = read_codev(text)
+        assert back.warnings == []
+        s = back.lens.surfaces[0]
+        assert s.surface_type == "odd_asphere" and s.variables == ["asphere_5"]
+        assert s.conic == pytest.approx(-0.5)
+        assert s.odd_coefficients == pytest.approx([-3.0, 4e3], rel=1e-14)
+        assert s.aspheric_coefficients == pytest.approx([1e2], rel=1e-14)
+
+    def test_codev_odd_surface_in_the_manuals_other_forms(self):
+        # an explicit surface and coefficient aliases (SCO Sk AR3 ...), as the
+        # manual also allows; r^1 is not a Kestrova term
+        text = """DIM M
+SO 0 1E20
+STO 20 4 NBK7_SCHOTT
+S -50 30
+SPS S1 ODD
+SCO S1 K -0.5
+SCO S1 AR3 -3E-6
+SCO S1 AR1 0.01
+SI 0 0
+"""
+        res = read_codev(text)
+        s = res.lens.surfaces[0]
+        assert s.surface_type == "odd_asphere"
+        assert s.conic == pytest.approx(-0.5)
+        assert s.odd_coefficients == pytest.approx([-3.0], rel=1e-14)
+        assert any("r^1 asphere term" in w for w in res.warnings)
+
+    def test_codev_odd_surface_with_a_normalization_radius(self):
+        # AR3 (r / 2 mm)^3 = (AR3 / 8) r^3, with a warning that says so
+        text = """SO 0 1E20
+STO 20 4 NBK7_SCHOTT
+SPS ODD 2.0
+SCO C4 8E-6
+S -50 30
+SI 0 0
+"""
+        res = read_codev(text)
+        assert res.lens.surfaces[0].odd_coefficients == pytest.approx([1.0], rel=1e-14)
+        assert any("normalization radius" in w for w in res.warnings)
+
+    def test_codev_mirror_flag_in_the_glass_position(self):
+        # Code V's own files write a mirror as S r t REFL
+        res = read_codev("SO 0 1E20\nSTO 0 10\nS -200 -100 REFL\nSI 0 0\n")
+        assert res.lens.surfaces[1].material == "MIRROR"
 
 
 # =============================================================================

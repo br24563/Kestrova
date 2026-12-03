@@ -12,6 +12,11 @@ dropped: on reading, commands this module does not interpret; on writing,
 solves and pickups that the format cannot express here (written as their
 current values).
 
+Numbers are written to 15 significant digits, so a lens written and read
+back changes by less than 1e-14 relative, and writing it again gives the
+same file. Every corpus lens survives a Code V file within the regression
+snapshots' round-off tolerances (tests/test_corpus_lensfiles.py).
+
 Code V commands read and written (lens units from DIM):
 
     LEN, TITLE, DIM M|C|I, WL, WTW, REF, EPD, YAN/XAN, YOB/XOB, YIM/XIM,
@@ -19,6 +24,24 @@ Code V commands read and written (lens units from DIM):
     CIR, REFL, PIM (paraxial image solve on the last thickness),
     CCY Sk 0 / THC Sk 0 (curvature / thickness variables),
     XDE/YDE/ZDE/ADE/BDE/CDE (decenters, on a dummy surface), GO.
+
+    Zoom: ZOO n (the number of positions), then one row per zoomed value,
+    ZOO <cmd> <qualifier> v1 .. vn, for RDY/THI/K/CIR/XDE..CDE Sk,
+    THI S0 (object distance), EPD, and YAN/XAN/YOB/XOB Fj; CCY/THC Sk Zi 0
+    flag a zoomed variable. Kestrova zooms a field table by one factor, so
+    per-field rows must scale the table together. Configuration names and
+    weights, which have no Code V command here, go in a comment line Code V
+    ignores: "! KESTROVA ZOOM-NAMES ..." and "! KESTROVA ZOOM-WEIGHTS ...".
+
+    Odd aspheres: Code V's odd polynomial, SPS ODD [nradius], with
+    SCO [Sk] Cj|alias value and SCC [Sk] Cj 0 (variables). Per Code V's
+    Lens System Setup Reference Manual, C1 (alias K) is the conic and
+    C(n+1) (alias ARn) the coefficient of r^n, n = 1 .. 30, in lens units;
+    a normalization radius of 0 or 1 means none. Kestrova writes 0 and,
+    reading any other radius R, takes the coefficients as AR_n / R^n.
+
+    A mirror is read from REFL on its own line or in the glass position
+    (S r t REFL, as Code V writes it).
 
     Glass: catalog names in Code V's convention (N-BK7 -> NBK7_SCHOTT) or a
     model glass written nd:vd.
@@ -47,7 +70,15 @@ import shlex
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from ..lens_data import FieldPoint, LensData, LensSurface, Solve, resolve
+from ..lens_data import (
+    FieldPoint,
+    LensData,
+    LensSurface,
+    Solve,
+    ZoomRow,
+    configured,
+    resolve,
+)
 from ..materials import (
     D_LINE,
     MATERIALS,
@@ -61,6 +92,14 @@ _CODEV_UNITS = {"M": 1e-3, "C": 1e-2, "I": 25.4e-3}
 _ZEMAX_UNITS = {"MM": 1e-3, "CM": 1e-2, "IN": 25.4e-3, "METER": 1.0, "M": 1.0}
 _INFINITY = 1e10
 _ASPHERE_LETTERS = "ABCDEFGHJ"  # Code V: A = r^4, B = r^6, ..., J = r^20
+
+
+def _num(v: float) -> str:
+    """A number to 15 significant digits, the most a double always keeps:
+    a file round-trip loses less than 1e-14 relative, and writing the lens
+    read back gives the same text (the unit conversions' round-off is far
+    below the last digit)."""
+    return format(float(v), ".15g").upper()
 
 
 @dataclass
@@ -116,6 +155,7 @@ def _finish(
     fields: list[FieldPoint],
     name: str,
     warnings: list[str],
+    extra: Optional[dict[str, Any]] = None,
 ) -> LensFileResult:
     if not surfaces:
         raise ValueError("No surfaces found in the file")
@@ -145,6 +185,7 @@ def _finish(
     if fields and (len(fields) > 1 or max_field > 0):
         kwargs["fields"] = fields
         kwargs["field_type"] = field_type
+    kwargs.update(extra or {})
     lens = LensData.model_validate(kwargs)
     return LensFileResult(lens, warnings)
 
@@ -168,7 +209,7 @@ def _solve_warnings(lens: LensData, keep: set[tuple[int, str]]) -> list[str]:
 def _codev_glass_name(name: str) -> str:
     model = parse_model_glass(name)
     if model is not None:
-        return f"{model[0]:.6f}:{model[1]:.4f}"
+        return f"{_num(model[0])}:{_num(model[1])}"
     m = MATERIALS.get(name)
     if m is None or m.manufacturer in ("Literature", "N/A"):
         return name.replace("-", "")
@@ -178,10 +219,135 @@ def _codev_glass_name(name: str) -> str:
 def _codev_glass_from_file(token: str) -> Optional[str]:
     if token.upper() == "AIR":
         return None
+    if token.upper() == "REFL":  # Code V's own files: S r t REFL
+        return "MIRROR"
     if re.fullmatch(r"\d+(\.\d*)?:\d+(\.\d*)?", token):
         nd, vd = (float(v) for v in token.split(":"))
         return model_glass_name(nd, vd)
     return resolve_glass(token)
+
+
+#: Surface parameters a Code V zoom row (ZOO <cmd> Sk ...) can carry, with
+#: the factor from lens units ("len") or degrees ("deg") to Kestrova's SI.
+_CODEV_ZOOM = {
+    "radius": ("RDY", "len"),
+    "thickness": ("THI", "len"),
+    "conic": ("K", ""),
+    "semi_diameter": ("CIR", "len"),
+    "decenter_x": ("XDE", "len"),
+    "decenter_y": ("YDE", "len"),
+    "decenter_z": ("ZDE", "len"),
+    "tilt_x": ("ADE", "deg"),
+    "tilt_y": ("BDE", "deg"),
+    "tilt_z": ("CDE", "deg"),
+}
+_CODEV_ZOOM_PARAM = {cmd: (name, kind) for name, (cmd, kind) in _CODEV_ZOOM.items()}
+#: Kestrova keeps configuration names and weights, which Code V has no
+#: command for here, in a comment line Code V ignores.
+_KESTROVA_NOTE = "! KESTROVA"
+
+
+def _zoom_fields(
+    configs: list[list[FieldPoint]], ftype: str, warnings: list[str]
+) -> tuple[list[FieldPoint], Optional[ZoomRow]]:
+    """
+    Field tables read per zoom position as Kestrova's one table plus a
+    field_angle / object_height zoom row. Kestrova zooms the whole table by
+    one factor (the tangent of the angle for angle fields), so positions
+    must scale the first position's table uniformly; otherwise position 1
+    is used, with a warning.
+    """
+    base = configs[0]
+    top = max((math.hypot(f.x, f.y) for f in base), default=0.0)
+    if ftype == "paraxial_image_height" or top == 0:
+        warnings.append(
+            "Zoomed fields of this kind are not supported; position 1 is used"
+        )
+        return base, None
+    scale = math.tan if ftype == "angle" else (lambda v: v)
+    j = max(range(len(base)), key=lambda k: math.hypot(base[k].x, base[k].y))
+    axis_ref = "x" if abs(base[j].x) > abs(base[j].y) else "y"
+    values = []
+    for fields in configs:
+        r = scale(getattr(fields[j], axis_ref)) / scale(getattr(base[j], axis_ref))
+        for f0, f in zip(base, fields):
+            for axis in ("x", "y"):
+                a, b = scale(getattr(f, axis)), r * scale(getattr(f0, axis))
+                if abs(a - b) > 1e-12 * max(abs(a), abs(b), 1e-300):
+                    warnings.append(
+                        "Zoomed fields that do not scale the whole table together "
+                        "are not supported; position 1 is used"
+                    )
+                    return base, None
+        values.append(math.atan(r * math.tan(top)) if ftype == "angle" else r * top)
+    name = "field_angle" if ftype == "angle" else "object_height"
+    return base, ZoomRow(parameter=name, values=values)
+
+
+def _odd_order(key: str) -> Optional[int]:
+    """The power of r an SPS ODD coefficient multiplies (Code V's table: C1
+    is K, the conic, returned as 0; C2 .. C31 are AR1 .. AR30, the
+    coefficients of r^1 .. r^30), or None for any other coefficient."""
+    key = key.upper()
+    if key in ("K", "C1"):
+        return 0
+    m = re.fullmatch(r"AR(\d+)", key) or re.fullmatch(r"C(\d+)", key)
+    if m is None:
+        return None
+    n = int(m.group(1)) - (1 if key.startswith("C") else 0)
+    return n if 1 <= n <= 30 else None
+
+
+def _special_target(args: list[str], surfaces: list) -> tuple[Optional[int], list[str]]:
+    """The surface an SPS / SCO / SCC command acts on (an explicit Sk, else
+    the current surface) and the rest of its arguments."""
+    if args and re.fullmatch(r"S\d+", args[0], re.IGNORECASE):
+        return int(args[0][1:]) - 1, args[1:]  # Code V counts the object as S0
+    return (len(surfaces) - 1 if surfaces else None), args
+
+
+def _apply_odd_surface(
+    i: int, s: LensSurface, spec: dict, unit: float, warnings: list[str]
+) -> None:
+    """Set a surface read as Code V's SPS ODD: z = conic + sum AR_n r^n
+    (n = 1 .. 30), with r divided by the normalization radius when it is
+    neither 0 nor 1."""
+    radius = spec["nradius"]
+    if radius not in (0.0, 1.0):
+        warnings.append(
+            f"Surface {i}: SPS ODD normalization radius {radius} read as "
+            "AR_n / NRADIUS^n (unnormalized coefficients)"
+        )
+    even: dict[int, float] = {}
+    odd: dict[int, float] = {}
+    for n, value in spec["terms"].items():
+        if n == 0:
+            s.conic = value
+            continue
+        if value == 0:
+            continue
+        a = value / unit ** (n - 1)
+        if radius not in (0.0, 1.0):
+            a /= radius**n
+        if n in (1, 2):
+            warnings.append(f"Surface {i}: the r^{n} asphere term is not supported")
+        elif n % 2 == 0 and n <= 20:
+            even[n] = a
+        elif n % 2 == 1 and n <= 19:
+            odd[n] = a
+        else:
+            warnings.append(f"Surface {i}: the r^{n} asphere term is not supported")
+    s.aspheric_coefficients = [
+        even.get(n, 0.0) for n in range(4, max(even, default=2) + 1, 2)
+    ]
+    s.odd_coefficients = [odd.get(n, 0.0) for n in range(3, max(odd, default=1) + 1, 2)]
+    s.surface_type = "odd_asphere" if odd else ("even_asphere" if even else "standard")
+    for n in spec["variables"]:
+        name = "conic" if n == 0 else f"asphere_{n}"
+        if n == 0 or n in even or n in odd:
+            s.variables.append(name)
+        else:
+            warnings.append(f"Surface {i}: variable SPS ODD term r^{n} not supported")
 
 
 def read_codev(text: str) -> LensFileResult:
@@ -206,6 +372,12 @@ def read_codev(text: str) -> LensFileResult:
     decenter: dict[str, float] = {}
     image_solve = False
     variables: list[tuple[str, int]] = []
+    n_zoom = 1
+    zoom_data: list[tuple[str, str, list[str]]] = []
+    zoom_variables: set[tuple[str, int]] = set()
+    zoom_names: list[str] = []
+    zoom_weights: Optional[list[float]] = None
+    special: dict[int, dict] = {}  # SPS ODD surfaces: nradius, terms, variables
 
     def flush_decenter():
         """Turn decenters given on the current (dummy) surface into a
@@ -235,6 +407,13 @@ def read_codev(text: str) -> LensFileResult:
         return surfaces[i - 1].material if i > 0 else None
 
     for raw in text.splitlines():
+        if raw.strip().upper().startswith(_KESTROVA_NOTE):
+            note = shlex.split(raw.strip()[len(_KESTROVA_NOTE) :])
+            if note and note[0].upper() == "ZOOM-NAMES":
+                zoom_names = note[1:]
+            elif note and note[0].upper() == "ZOOM-WEIGHTS":
+                zoom_weights = [float(v) for v in note[1:]]
+            continue
         line = raw.split("!")[0].strip()
         for stmt in (st.strip() for st in line.split(";")):
             if not stmt:
@@ -242,6 +421,16 @@ def read_codev(text: str) -> LensFileResult:
             tok = shlex.split(stmt)
             cmd, args = tok[0].upper(), tok[1:]
             if cmd in ("LEN", "GO"):
+                continue
+            if cmd == "ZOO":
+                if len(args) == 1 and args[0].isdigit():
+                    n_zoom = int(args[0])
+                elif args:
+                    # a qualifier (Sk, Fj, ...) starts with a letter, a value not
+                    qual = args[1] if len(args) > 1 and args[1][0].isalpha() else ""
+                    zoom_data.append(
+                        (args[0].upper(), qual.upper(), args[2:] if qual else args[1:])
+                    )
                 continue
             if cmd == "TITLE":
                 name = " ".join(args)
@@ -302,12 +491,45 @@ def read_codev(text: str) -> LensFileResult:
                 coeffs[k] = float(args[0]) / unit ** (2 * k + 3)
                 surfaces[-1].aspheric_coefficients = coeffs
                 surfaces[-1].surface_type = "even_asphere"
+            elif cmd in ("SPS", "SCO", "SCC"):
+                i, rest = _special_target(args, surfaces)
+                if cmd == "SPS" and i is not None and rest and rest[0].upper() == "ODD":
+                    special[i] = {
+                        "nradius": float(rest[1]) if len(rest) > 1 else 0.0,
+                        "terms": {},
+                        "variables": [],
+                    }
+                elif cmd != "SPS" and i in special and len(rest) >= 2:
+                    key = rest[0].upper()
+                    n = _odd_order(key)
+                    if cmd == "SCO" and key in ("C33", "NRADIUS"):
+                        special[i]["nradius"] = float(rest[1])
+                    elif n is None:
+                        warnings.append(
+                            f"Surface {i}: SPS ODD coefficient {key} not interpreted"
+                        )
+                    elif cmd == "SCO":
+                        special[i]["terms"][n] = float(rest[1])
+                    elif float(rest[1]) == 0:
+                        special[i]["variables"].append(n)
+                else:
+                    label = cmd + (
+                        " " + rest[0].upper() if cmd == "SPS" and rest else ""
+                    )
+                    skipped[label] = skipped.get(label, 0) + 1
             elif cmd == "CIR" and surfaces:
                 surfaces[-1].semi_diameter = float(args[0]) * unit
             elif cmd == "REFL" and surfaces:
                 surfaces[-1].material = "MIRROR"
             elif cmd == "PIM":
                 image_solve = True
+            elif (
+                cmd in ("CCY", "THC")
+                and len(args) >= 3
+                and args[1].upper().startswith("Z")
+            ):
+                if float(args[2]) == 0:  # a zoomed variable (one per position)
+                    zoom_variables.add((cmd, int(args[0].upper().lstrip("S"))))
             elif cmd in ("CCY", "THC") and len(args) >= 2:
                 if float(args[1]) == 0:
                     variables.append((cmd, int(args[0].upper().lstrip("S"))))
@@ -320,6 +542,9 @@ def read_codev(text: str) -> LensFileResult:
         raise ValueError("Sequence file has no object surface (SO)")
     if not seen_image:
         raise ValueError("Sequence file has no image surface (SI)")
+    for i, spec in sorted(special.items()):
+        if 0 <= i < len(surfaces):
+            _apply_odd_surface(i, surfaces[i], spec, unit, warnings)
     for cmd, n in sorted(skipped.items()):
         warnings.append(f"Code V command {cmd} not interpreted ({n}x)")
     for cmd, k in variables:
@@ -354,6 +579,29 @@ def read_codev(text: str) -> LensFileResult:
             if key in vig and k < len(vig[key]):
                 setattr(f, attr, vig[key][k])
         fields.append(f)
+    extra: dict[str, Any] = {}
+    if n_zoom > 1:
+        rows, object_distance, epd, fields = _codev_zoom_rows(
+            n_zoom,
+            zoom_data,
+            zoom_variables,
+            surfaces,
+            unit,
+            object_distance,
+            epd,
+            ftype,
+            fields,
+            warnings,
+        )
+        names = zoom_names if len(zoom_names) == n_zoom else []
+        extra = {
+            "configuration_names": names or [f"Z{k + 1}" for k in range(n_zoom)],
+            "zoom": rows,
+        }
+        if zoom_weights is not None and len(zoom_weights) == n_zoom:
+            extra["configuration_weights"] = zoom_weights
+    elif zoom_data:
+        warnings.append("ZOO data without a number of zoom positions (ZOO n) ignored")
     return _finish(
         surfaces,
         object_distance,
@@ -365,7 +613,95 @@ def read_codev(text: str) -> LensFileResult:
         fields,
         name,
         warnings,
+        extra,
     )
+
+
+def _codev_zoom_rows(
+    n: int,
+    zoom_data: list[tuple[str, str, list[str]]],
+    zoom_variables: set[tuple[str, int]],
+    surfaces: list[LensSurface],
+    unit: float,
+    object_distance: Optional[float],
+    epd: Optional[float],
+    ftype: str,
+    fields: list[FieldPoint],
+    warnings: list[str],
+) -> tuple[list[ZoomRow], Optional[float], Optional[float], list[FieldPoint]]:
+    """Kestrova's zoom table from Code V's ZOO rows. Each surface row also
+    sets the surface's own value to position 1's, as Code V shows it."""
+    rows: list[ZoomRow] = []
+    per_field: dict[tuple[str, int], list[float]] = {}
+    for cmd, qual, raw_vals in zoom_data:
+        if len(raw_vals) < n:
+            warnings.append(
+                f"ZOO {cmd} {qual}: fewer values than zoom positions; ignored"
+            )
+            continue
+        vals = [float(v) for v in raw_vals[:n]]
+        if cmd == "THI" and qual == "S0":
+            dists = [None if abs(v) >= _INFINITY else v * unit for v in vals]
+            rows.append(ZoomRow(parameter="object_distance", values=dists))
+            object_distance = dists[0]
+        elif cmd == "EPD" and not qual:
+            rows.append(
+                ZoomRow(
+                    parameter="entrance_pupil_diameter", values=[v * unit for v in vals]
+                )
+            )
+            epd = vals[0] * unit
+        elif cmd in ("YAN", "XAN", "YOB", "XOB") and re.fullmatch(r"F\d+", qual):
+            per_field[(cmd[0], int(qual[1:]) - 1)] = vals
+        elif cmd in _CODEV_ZOOM_PARAM and re.fullmatch(r"S\d+", qual):
+            i = int(qual[1:]) - 1
+            if not 0 <= i < len(surfaces):
+                warnings.append(f"ZOO {cmd} {qual}: no such surface")
+                continue
+            param, kind = _CODEV_ZOOM_PARAM[cmd]
+            if kind == "len":
+                vals = [v * unit for v in vals]
+            elif kind == "deg":
+                vals = [math.radians(v) for v in vals]
+            setattr(surfaces[i], param, vals[0])
+            var = {"radius": "CCY", "thickness": "THC"}.get(param)
+            rows.append(
+                ZoomRow(
+                    surface=i,
+                    parameter=param,
+                    values=list[Optional[float]](vals),
+                    variable=(var, i + 1) in zoom_variables,
+                )
+            )
+        else:
+            warnings.append(
+                f"Code V zoom row ZOO {cmd} {qual} not interpreted".rstrip()
+            )
+    if per_field and (ftype == "angle") != (object_distance is None):
+        warnings.append(
+            "Zoomed fields are supported as angles with the object at infinity or "
+            "object heights with a finite object; position 1 is used"
+        )
+    elif per_field:
+        to_si = math.radians if ftype == "angle" else (lambda v: v * unit)
+        configs = []
+        for k in range(n):
+            table = []
+            for j, f in enumerate(fields):
+                xs, ys = per_field.get(("X", j)), per_field.get(("Y", j))
+                table.append(
+                    f.model_copy(
+                        update={
+                            "x": to_si(xs[k]) if xs else f.x,
+                            "y": to_si(ys[k]) if ys else f.y,
+                        }
+                    )
+                )
+            configs.append(table)
+        fields, row = _zoom_fields(configs, ftype, warnings)
+        if row is not None:
+            rows.append(row)
+    return rows, object_distance, epd, fields
 
 
 _TYPE_NAMES = {
@@ -392,6 +728,90 @@ def _unwritten(i: int, s, fmt: str, supported: tuple, warnings: list) -> None:
         )
 
 
+def _field_table(lens: LensData) -> tuple[str, list[FieldPoint]]:
+    """The field type and table a file gets (the default 0, 0.7, 1 table
+    when the lens has none)."""
+    ftype = lens.field_type or (
+        "angle" if lens.object_distance is None else "object_height"
+    )
+    fields = lens.fields
+    if fields is None:
+        top = lens.field_angle if lens.object_distance is None else lens.object_height
+        fields = (
+            [FieldPoint(y=0.0), FieldPoint(y=0.7 * top), FieldPoint(y=top)]
+            if top
+            else [FieldPoint()]
+        )
+    return ftype, fields
+
+
+def _codev_zoom(
+    lens: LensData, conv_field, ycmd: str, xcmd: str, warnings: list[str]
+) -> tuple[list[str], list[str]]:
+    """Code V ZOO rows for the zoom table, and its zoomed variables."""
+    n = lens.num_configurations
+    mm = 1e3
+    lines: list[str] = []
+    variables: list[str] = []
+    for row in lens.zoom:
+        if row.surface is None:
+            if row.parameter == "object_distance":
+                lines.append(
+                    "ZOO THI S0 "
+                    + " ".join(
+                        "1.0E+20" if v is None else _num(v * mm) for v in row.values
+                    )
+                )
+            elif row.parameter == "entrance_pupil_diameter":
+                lines.append(
+                    "ZOO EPD "
+                    + " ".join(_num(v * mm) for v in row.values if v is not None)
+                )
+            continue  # zoomed fields: written per field below
+        spec = _CODEV_ZOOM.get(row.parameter)
+        if spec is None:
+            warnings.append(
+                f"Surface {row.surface}: zoomed {row.parameter} is not written to "
+                "Code V files (configuration 1's value is)"
+            )
+            continue
+        cmd, kind = spec
+        conv = {"len": lambda v: v * mm, "deg": math.degrees}.get(kind, float)
+        lines.append(
+            f"ZOO {cmd} S{row.surface + 1} "
+            + " ".join(_num(conv(v)) for v in row.values if v is not None)
+        )
+        if row.variable:
+            var = {"radius": "CCY", "thickness": "THC"}.get(row.parameter)
+            if var is None:
+                warnings.append(
+                    f"Surface {row.surface}: zoomed variable {row.parameter} has no "
+                    "Code V equivalent here"
+                )
+            else:
+                variables += [f"{var} S{row.surface + 1} Z{k + 1} 0" for k in range(n)]
+    per_config = [_field_table(configured(lens, k)) for k in range(n)]
+    tables = [fields for _, fields in per_config]
+    if any(ftype != per_config[0][0] for ftype, _ in per_config):
+        warnings.append(
+            "The field type changes between configurations (angles at infinity, "
+            "object heights at a finite distance); configuration 1's fields are "
+            "written for every configuration"
+        )
+    elif any(t != tables[0] for t in tables[1:]):
+        for j in range(len(tables[0])):
+            if any(t[j].x for t in tables):
+                lines.append(
+                    f"ZOO {xcmd} F{j + 1} "
+                    + " ".join(_num(conv_field(t[j].x)) for t in tables)
+                )
+            lines.append(
+                f"ZOO {ycmd} F{j + 1} "
+                + " ".join(_num(conv_field(t[j].y)) for t in tables)
+            )
+    return lines, variables
+
+
 def _configuration_warning(lens: LensData) -> list[str]:
     if lens.num_configurations > 1:
         return [
@@ -402,8 +822,14 @@ def _configuration_warning(lens: LensData) -> list[str]:
 
 
 def write_codev(lens: LensData) -> tuple[str, list[str]]:
-    """A Code V sequence file of the lens (millimetres) and the warnings."""
-    warnings: list[str] = _configuration_warning(lens)
+    """A Code V sequence file of the lens (millimetres) and the warnings.
+    A zoom lens is written with its zoom table (ZOO rows); the surfaces
+    and system data carry configuration 1's values."""
+    warnings: list[str] = []
+    n_zoom = lens.num_configurations
+    zoomed = lens
+    if n_zoom > 1:
+        lens = configured(lens, 0).model_copy(update={"name": zoomed.name})
     resolved = resolve(lens, fill_apertures=False)
     mm = 1e3
     wl = lens.wavelengths
@@ -411,24 +837,24 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
         "LEN NEW",
         f"TITLE '{lens.name or 'Kestrova design'}'",
         "DIM M",
-        "WL " + " ".join(f"{w * 1e9:.4f}" for w in wl),
     ]
+    if n_zoom > 1:
+        lines.append(f"ZOO {n_zoom}")
+        lines.append(
+            f"{_KESTROVA_NOTE} ZOOM-NAMES {shlex.join(zoomed.configuration_names)}"
+        )
+        if zoomed.configuration_weights is not None:
+            lines.append(
+                f"{_KESTROVA_NOTE} ZOOM-WEIGHTS "
+                + " ".join(_num(w) for w in zoomed.configuration_weights)
+            )
+    lines.append("WL " + " ".join(_num(w * 1e9) for w in wl))
     if lens.wavelength_weights:
-        lines.append("WTW " + " ".join(f"{w:g}" for w in lens.wavelength_weights))
+        lines.append("WTW " + " ".join(_num(w) for w in lens.wavelength_weights))
     lines.append(f"REF {_default_wavelength_index(lens) + 1}")
     if lens.entrance_pupil_diameter is not None:
-        lines.append(f"EPD {lens.entrance_pupil_diameter * mm:.6f}")
-    fields = lens.fields
-    ftype = lens.field_type or (
-        "angle" if lens.object_distance is None else "object_height"
-    )
-    if fields is None:
-        top = lens.field_angle if lens.object_distance is None else lens.object_height
-        fields = (
-            [FieldPoint(y=0.0), FieldPoint(y=0.7 * top), FieldPoint(y=top)]
-            if top
-            else [FieldPoint()]
-        )
+        lines.append(f"EPD {_num(lens.entrance_pupil_diameter * mm)}")
+    ftype, fields = _field_table(lens)
 
     def conv(v: float) -> float:
         return math.degrees(v) if ftype == "angle" else v * mm
@@ -438,22 +864,23 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
     else:
         ycmd, xcmd = ("YOB", "XOB") if ftype == "object_height" else ("YIM", "XIM")
     if any(f.x for f in fields):
-        lines.append(xcmd + " " + " ".join(f"{conv(f.x):.6f}" for f in fields))
-    lines.append(ycmd + " " + " ".join(f"{conv(f.y):.6f}" for f in fields))
+        lines.append(xcmd + " " + " ".join(_num(conv(f.x)) for f in fields))
+    lines.append(ycmd + " " + " ".join(_num(conv(f.y)) for f in fields))
     if any(f.weight != 1 for f in fields):
-        lines.append("WTF " + " ".join(f"{f.weight:g}" for f in fields))
+        lines.append("WTF " + " ".join(_num(f.weight) for f in fields))
     for key in ("vuy", "vly", "vux", "vlx"):
         vals = [getattr(f, key) for f in fields]
         if any(vals):
-            lines.append(key.upper() + " " + " ".join(f"{v:g}" for v in vals))
+            lines.append(key.upper() + " " + " ".join(_num(v) for v in vals))
     lines.append(
         "SO 0.0 1.0E+20"
         if lens.object_distance is None
-        else f"SO 0.0 {lens.object_distance * mm:.6f}"
+        else f"SO 0.0 {_num(lens.object_distance * mm)}"
     )
     keep: set[tuple[int, str]] = set()
     variables = []
     n = len(resolved.surfaces)
+    zoomed_params = {(row.surface, row.parameter) for row in zoomed.zoom}
     for i, (s, src) in enumerate(zip(resolved.surfaces, lens.surfaces)):
         if s.surface_type == "paraxial":
             raise ValueError(
@@ -463,37 +890,51 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
         if s.surface_type == "component":
             raise ValueError(f"Surface {i}: a component surface cannot be written")
         if s.surface_type == "coordinate_break":
-            lines.append(f"S 0.0 {s.thickness * mm:.6f}")
+            lines.append(f"S 0.0 {_num(s.thickness * mm)}")
             for key, attr, scale in (
                 ("XDE", "decenter_x", mm),
                 ("YDE", "decenter_y", mm),
                 ("ZDE", "decenter_z", mm),
             ):
-                if getattr(s, attr):
-                    lines.append(f"  {key} {getattr(s, attr) * scale:.6f}")
+                if getattr(s, attr) or (i, attr) in zoomed_params:
+                    lines.append(f"  {key} {_num(getattr(s, attr) * scale)}")
             for key, attr in (("ADE", "tilt_x"), ("BDE", "tilt_y"), ("CDE", "tilt_z")):
-                if getattr(s, attr):
-                    lines.append(f"  {key} {math.degrees(getattr(s, attr)):.8f}")
+                if getattr(s, attr) or (i, attr) in zoomed_params:
+                    lines.append(f"  {key} {_num(math.degrees(getattr(s, attr)))}")
             continue
         _unwritten(i, s, "Code V", (), warnings)
         glass = _glass_for_file(s.material, warnings)
         cmd = "STO" if s.is_stop else "S"
         g = "" if glass in (None, "MIRROR") else " " + _codev_glass_name(glass)
-        lines.append(f"{cmd} {s.radius * mm:.6f} {s.thickness * mm:.6f}{g}")
+        lines.append(f"{cmd} {_num(s.radius * mm)} {_num(s.thickness * mm)}{g}")
         if glass == "MIRROR":
             lines.append("  REFL")
-        aspheric = s.surface_type in ("even_asphere", "odd_asphere") and any(
-            s.aspheric_coefficients
+        odd = s.surface_type == "odd_asphere" and any(s.odd_coefficients)
+        aspheric = (
+            not odd
+            and s.surface_type in ("even_asphere", "odd_asphere")
+            and any(s.aspheric_coefficients)
         )
-        if s.surface_type == "odd_asphere" and any(s.odd_coefficients):
-            warnings.append(
-                f"Surface {i}: odd asphere terms (r^3, r^5, ...) are not written "
-                "to Code V files"
-            )
+        if odd:
+            # Code V's odd polynomial: SCO C1 is K, C(n+1) is AR_n (r^n), in
+            # lens units; a normalization radius of 0 means none
+            lines.append("  SPS ODD 0.0")
+            terms = {0: s.conic}
+            terms.update(zip(range(4, 22, 2), s.aspheric_coefficients))
+            terms.update(zip(range(3, 21, 2), s.odd_coefficients))
+            for order, a in sorted(terms.items()):
+                if a:
+                    lines.append(
+                        f"  SCO C{order + 1} {_num(a * (1e-3) ** max(order - 1, 0))}"
+                    )
+            for v in src.variables:
+                if v == "conic" or v.startswith("asphere_"):
+                    order = 0 if v == "conic" else int(v.split("_")[1])
+                    lines.append(f"  SCC C{order + 1} 0")
         if aspheric:
             lines.append("  ASP")
-        if s.conic:
-            lines.append(f"  K {s.conic:.10g}")
+        if s.conic and not odd:
+            lines.append(f"  K {_num(s.conic)}")
         if aspheric:
             coeffs = s.aspheric_coefficients
             if len(coeffs) > len(_ASPHERE_LETTERS):
@@ -501,10 +942,10 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
             for k, a in enumerate(coeffs[: len(_ASPHERE_LETTERS)]):
                 if a:
                     lines.append(
-                        f"  {_ASPHERE_LETTERS[k]} {a * (1e-3) ** (2 * k + 3):.10E}"
+                        f"  {_ASPHERE_LETTERS[k]} {_num(a * (1e-3) ** (2 * k + 3))}"
                     )
         if src.semi_diameter is not None and not src.semi_diameter_auto:
-            lines.append(f"  CIR {src.semi_diameter * mm:.6f}")
+            lines.append(f"  CIR {_num(src.semi_diameter * mm)}")
         solve = src.solves.get("thickness")
         if (
             i == n - 1
@@ -517,11 +958,17 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
         for v in src.variables:
             if v in ("radius", "thickness"):
                 variables.append(f"{'CCY' if v == 'radius' else 'THC'} S{i + 1} 0")
+            elif odd and (v == "conic" or v.startswith("asphere_")):
+                continue  # written above as SCC
             else:
                 warnings.append(
                     f"Surface {i}: variable {v} has no Code V equivalent here"
                 )
     lines.append("SI 0.0 0.0")
+    if n_zoom > 1:
+        zoom_lines, zoom_variables = _codev_zoom(zoomed, conv, ycmd, xcmd, warnings)
+        lines += zoom_lines
+        variables += zoom_variables
     lines += variables
     lines.append("GO")
     warnings += _solve_warnings(lens, keep)
@@ -766,7 +1213,7 @@ def _write_zemax_glass(material, lines: list, warnings: list) -> None:
         model = parse_model_glass(glass)
         if model is not None:
             lines.append(
-                f"  GLAS ___BLANK 1 0 {model[0]:.6f} {model[1]:.4f} 0 0 0 0 0 0"
+                f"  GLAS ___BLANK 1 0 {_num(model[0])} {_num(model[1])} 0 0 0 0 0 0"
             )
         else:
             lines.append(f"  GLAS {glass} 0 0 1.5 40 0 0 0 0 0 0")
@@ -784,38 +1231,26 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
         "UNIT MM X W X CM MR CPMM",
     ]
     if lens.entrance_pupil_diameter is not None:
-        lines.append(f"ENPD {lens.entrance_pupil_diameter * mm:.6f}")
+        lines.append(f"ENPD {_num(lens.entrance_pupil_diameter * mm)}")
     weights = lens.wavelength_weights or [1.0] * len(lens.wavelengths)
     for k, (w, wt) in enumerate(zip(lens.wavelengths, weights), start=1):
-        lines.append(f"WAVM {k} {w * 1e6:.8f} {wt:g}")
+        lines.append(f"WAVM {k} {_num(w * 1e6)} {_num(wt)}")
     lines.append(f"PWAV {_default_wavelength_index(lens) + 1}")
-    fields = lens.fields
-    ftype = lens.field_type or (
-        "angle" if lens.object_distance is None else "object_height"
-    )
-    if fields is None:
-        top = lens.field_angle if lens.object_distance is None else lens.object_height
-        fields = (
-            [FieldPoint(y=0.0), FieldPoint(y=0.7 * top), FieldPoint(y=top)]
-            if top
-            else [FieldPoint()]
-        )
+    ftype, fields = _field_table(lens)
     code = {"angle": 0, "object_height": 1, "paraxial_image_height": 2}[ftype]
     conv = math.degrees if ftype == "angle" else (lambda v: v * mm)
     lines.append(f"FTYP {code} 0 {len(fields)} {len(lens.wavelengths)} 0 0 0")
-    lines.append("XFLN " + " ".join(f"{conv(f.x):.8f}" for f in fields))
-    lines.append("YFLN " + " ".join(f"{conv(f.y):.8f}" for f in fields))
-    lines.append("FWGN " + " ".join(f"{f.weight:g}" for f in fields))
+    lines.append("XFLN " + " ".join(_num(conv(f.x)) for f in fields))
+    lines.append("YFLN " + " ".join(_num(conv(f.y)) for f in fields))
+    lines.append("FWGN " + " ".join(_num(f.weight) for f in fields))
     zx = [_vignetting_to_zemax(f.vux, f.vlx) for f in fields]
     zy = [_vignetting_to_zemax(f.vuy, f.vly) for f in fields]
-    lines.append("VDXN " + " ".join(f"{d:g}" for d, _ in zx))
-    lines.append("VDYN " + " ".join(f"{d:g}" for d, _ in zy))
-    lines.append("VCXN " + " ".join(f"{c:g}" for _, c in zx))
-    lines.append("VCYN " + " ".join(f"{c:g}" for _, c in zy))
+    lines.append("VDXN " + " ".join(_num(d) for d, _ in zx))
+    lines.append("VDYN " + " ".join(_num(d) for d, _ in zy))
+    lines.append("VCXN " + " ".join(_num(c) for _, c in zx))
+    lines.append("VCYN " + " ".join(_num(c) for _, c in zy))
     obj_t = (
-        "INFINITY"
-        if lens.object_distance is None
-        else f"{lens.object_distance * mm:.8f}"
+        "INFINITY" if lens.object_distance is None else _num(lens.object_distance * mm)
     )
     lines += ["SURF 0", "  TYPE STANDARD", "  CURV 0.0", f"  DISZ {obj_t}"]
     for i, (s, src) in enumerate(zip(resolved.surfaces, lens.surfaces), start=1):
@@ -835,19 +1270,19 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
                 1.0 if s.break_order != "decenter_then_tilt" else 0.0,
             ]
             for k, v in enumerate(params, start=1):
-                lines.append(f"  PARM {k} {v:.10g}")
+                lines.append(f"  PARM {k} {_num(v)}")
             if s.decenter_z:
                 warnings.append(
                     f"Surface {i - 1}: a z decenter is written as thickness only"
                 )
-            lines.append(f"  DISZ {(s.thickness + s.decenter_z) * mm:.8f}")
+            lines.append(f"  DISZ {_num((s.thickness + s.decenter_z) * mm)}")
             continue
         if s.surface_type == "component":
             raise ValueError(f"Surface {i - 1}: a component surface cannot be written")
         if s.surface_type == "paraxial":
             lines += [
                 "  TYPE PARAXIAL",
-                f"  PARM 1 {(s.focal_length or 0.0) * mm:.10g}",
+                f"  PARM 1 {_num((s.focal_length or 0.0) * mm)}",
             ]
         elif s.surface_type == "toroid":
             # Zemax's toroid: the y-z curve (CURV, CONI) swept about an axis
@@ -855,10 +1290,10 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
             _unwritten(i - 1, s, "Zemax", ("toroid",), warnings)
             lines.append("  TYPE TOROIDAL")
             curv = 1.0 / (s.radius * mm) if s.radius else 0.0
-            lines.append(f"  CURV {curv:.15g}")
+            lines.append(f"  CURV {_num(curv)}")
             if s.conic:
-                lines.append(f"  CONI {s.conic:.10g}")
-            lines.append(f"  PARM 1 {s.radius_x * mm:.15g}")
+                lines.append(f"  CONI {_num(s.conic)}")
+            lines.append(f"  PARM 1 {_num(s.radius_x * mm)}")
             _write_zemax_glass(s.material, lines, warnings)
         else:
             _unwritten(i - 1, s, "Zemax", ("toroid",), warnings)
@@ -871,9 +1306,9 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
             else:
                 lines.append("  TYPE EVENASPH" if aspheric else "  TYPE STANDARD")
             curv = 1.0 / (s.radius * mm) if s.radius else 0.0
-            lines.append(f"  CURV {curv:.15g}")
+            lines.append(f"  CURV {_num(curv)}")
             if s.conic:
-                lines.append(f"  CONI {s.conic:.10g}")
+                lines.append(f"  CONI {_num(s.conic)}")
             if odd:
                 # Zemax's odd asphere: PARM k is the r^k coefficient, k = 1 .. 8
                 terms = {
@@ -888,15 +1323,15 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
                 for order in range(3, 9):
                     if terms.get(order):
                         lines.append(
-                            f"  PARM {order} {terms[order] * (1e-3) ** (order - 1):.10E}"
+                            f"  PARM {order} {_num(terms[order] * (1e-3) ** (order - 1))}"
                         )
             elif aspheric:
                 for k, a in enumerate(s.aspheric_coefficients[:9], start=2):
-                    lines.append(f"  PARM {k} {a * (1e-3) ** (2 * k - 1):.10E}")
+                    lines.append(f"  PARM {k} {_num(a * (1e-3) ** (2 * k - 1))}")
             _write_zemax_glass(s.material, lines, warnings)
         if src.semi_diameter is not None and not src.semi_diameter_auto:
-            lines.append(f"  DIAM {src.semi_diameter * mm:.8f}")
-        lines.append(f"  DISZ {s.thickness * mm:.8f}")
+            lines.append(f"  DIAM {_num(src.semi_diameter * mm)}")
+        lines.append(f"  DISZ {_num(s.thickness * mm)}")
         for var in src.variables:
             warnings.append(f"Surface {i - 1}: variable {var} written as a fixed value")
     lines += [

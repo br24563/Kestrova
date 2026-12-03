@@ -403,3 +403,78 @@ def snapshot(lens: LensData) -> dict:
 
 def snapshot_path(lens_id: str) -> Path:
     return SNAPSHOT_DIR / f"{lens_id}.json"
+
+
+def whole_lenses() -> list[tuple[str, LensData, list[str]]]:
+    """(id, lens, snapshot ids) for every corpus lens and reference sample,
+    a zoom lens whole: its snapshot ids are one per configuration."""
+    from optics.reference_lenses import REFERENCE_LENSES
+
+    out = []
+    for e in corpus_entries():
+        names = e["zoom"]["names"] if e.get("zoom") else []
+        ids = [f"{e['id']}-{p}" for p in names] or [e["id"]]
+        out.append((e["id"], build_lens(e), ids))
+    out += [(r.id, r.build(), [r.id]) for r in REFERENCE_LENSES]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Comparing results with a snapshot
+#
+# The tolerances absorb round-off differences between platforms and NumPy
+# versions (and between the compiled and NumPy ray traces), nothing more;
+# see tests/test_corpus_regression.py for how they were set.
+# ---------------------------------------------------------------------------
+
+REGENERATE = "regenerate with `python -m tools.corpus_snapshot` if the change was intended"
+
+
+def _same(lens_id, what, frozen, now, rtol, atol):
+    import numpy as np
+
+    if frozen is None or now is None:
+        assert frozen is None and now is None, f"{lens_id} {what}: {frozen} -> {now}; {REGENERATE}"
+        return
+    np.testing.assert_allclose(
+        now, frozen, rtol=rtol, atol=atol, err_msg=f"{lens_id} {what} moved; {REGENERATE}"
+    )
+
+
+def check_first_order(lens_id: str, frozen: dict, now: dict) -> None:
+    assert frozen["first_order"].keys() == now["first_order"].keys()
+    for name, value in frozen["first_order"].items():
+        _same(lens_id, name, value, now["first_order"][name], 1e-9, 1e-12)
+
+
+def check_real_rays(lens_id: str, frozen: dict, now: dict) -> None:
+    assert frozen["pupil_points"] == [list(p) for p in now["pupil_points"]]
+    for fi, (fz, fn) in enumerate(zip(frozen["rays"], now["rays"])):
+        for wi, (wz, wn) in enumerate(zip(fz, fn)):
+            for pi, (a, b) in enumerate(zip(wz, wn)):
+                # 1e-11 m on image coordinates: round-off, not optics
+                _same(lens_id, f"ray field {fi} wl {wi} pupil {pi}", a, b, 1e-9, 1e-11)
+
+
+def check_field_spots(lens_id: str, frozen: dict, now: dict) -> None:
+    assert len(frozen["fields"]) == len(now["fields"])
+    for fi, (a, b) in enumerate(zip(frozen["fields"], now["fields"])):
+        _same(lens_id, f"chief ray field {fi}", a["chief"], b["chief"], 1e-9, 1e-11)
+        _same(lens_id, f"RMS spot field {fi}", a["rms_spot"], b["rms_spot"], 5e-6, 1e-12)
+        _same(lens_id, f"distortion field {fi}", a["distortion"], b["distortion"], 1e-7, 1e-10)
+        _same(lens_id, f"vignetting field {fi}", a["vignetted"], b["vignetted"], 0, 1e-9)
+
+
+def check_mtf(lens_id: str, frozen: dict, now: dict) -> None:
+    for fi, (a, b) in enumerate(zip(frozen["mtf"], now["mtf"])):
+        if a is None or b is None:
+            assert a is None and b is None, f"{lens_id} MTF field {fi}; {REGENERATE}"
+            continue
+        _same(lens_id, f"tangential MTF field {fi}", a["tangential"], b["tangential"], 0, 1e-6)
+        _same(lens_id, f"sagittal MTF field {fi}", a["sagittal"], b["sagittal"], 0, 1e-6)
+
+
+def check_snapshot(lens_id: str, frozen: dict, now: dict) -> None:
+    """Every snapshot comparison at once."""
+    for check in (check_first_order, check_real_rays, check_field_spots, check_mtf):
+        check(lens_id, frozen, now)

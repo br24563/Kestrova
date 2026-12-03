@@ -285,7 +285,8 @@ solve refocuses each zoom position).
 The optimizer minimises the weighted sum of every configuration's merit.
 Zoom rows flagged variable give one variable per configuration;
 constraints hold in one configuration or in all of them. Tolerancing runs
-on one configuration at a time. Lens files carry configuration 1 only.
+on one configuration at a time. Code V files carry the whole zoom table
+(`ZOO` rows); Zemax files carry configuration 1 only.
 
 Checked in `tests/test_configurations.py` against closed forms: a two-lens
 zoom's EFL f1 f2 / (f1 + f2 - d) and BFL in every configuration, and the

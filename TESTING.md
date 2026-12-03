@@ -95,6 +95,10 @@ with what the engine computes and a note on why. It is recorded, not
 checked: a test only keeps the record current. It never belongs in
 `"stated"` with a widened tolerance.
 
+`test_corpus_lensfiles.py` writes every corpus lens and reference
+sample to a Code V file (a zoom lens whole), reads it back and checks
+each configuration against its snapshot, with no warnings either way.
+
 `python -m tools.benchmark_optimize` times an optimization of the
 corpus's long aspheric lens with the compiled and the NumPy traces.
 
@@ -114,7 +118,7 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | Polarization and coatings | Fresnel equations, the quarter-wave AR layer, ideal mirror phases | `test_polarization_trace`, `test_coatings` |
 | Environment and ghosts | The Edlén / Birch-Downs air index, a singlet's thermal focal shift, a plate's ghost focus 2t/n before the image | `test_environment_ghost_beam` |
 | Gaussian beams | S. A. Self's thin-lens waist formulas | `test_environment_ghost_beam` |
-| Files | Code V and Zemax round trips keep the first-order values and Seidel sums; files in inches against hand conversion | `test_lensfile` |
+| Files | Code V and Zemax round trips keep the first-order values and Seidel sums; files in inches against hand conversion; every corpus lens through a Code V file against its snapshot, zoom lenses with their zoom table | `test_lensfile`, `test_corpus_lensfiles`, `test_configurations` |
 | CAD | Element volumes against the closed form (cylinder plus spherical segments); STEP shells closed (every edge used once in each sense); IGES fixed-format records; when OpenCascade is installed, the files read back as valid solids with the right volumes | `test_cad_layout` |
 | Drawings and reports | Edge thickness from the sphere sag, ISO 10110 CX/CC sense, tolerance codes | `test_scripting_reports` |
 | Script console | Isolation, time limit, and refusal of non-loopback clients, Host headers and Origins | `test_scripting_reports` |

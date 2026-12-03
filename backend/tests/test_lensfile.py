@@ -253,7 +253,17 @@ SURF 3
     def test_asphere_units_in_the_file(self):
         text, _ = LF.write_codev(doublet())
         # 1.2e-3 m^-3 = 1.2e-12 mm^-3
-        assert "A 1.2000000000E-12" in text
+        line = next(ln for ln in text.splitlines() if ln.strip().startswith("A "))
+        assert float(line.split()[1]) == pytest.approx(1.2e-12, rel=1e-15)
+
+    def test_numbers_are_written_at_full_precision(self):
+        lens = doublet()
+        lens.surfaces[1].radius = 0.0613101234567891
+        lens.fields[2].y = math.radians(5 / 60)  # 5 arcminutes, as Hubble's field
+        for write, read in ((LF.write_codev, LF.read_codev), (LF.write_zemax, LF.read_zemax)):
+            back = read(write(lens)[0]).lens
+            assert back.surfaces[1].radius == pytest.approx(lens.surfaces[1].radius, rel=1e-14)
+            assert back.fields[2].y == pytest.approx(lens.fields[2].y, rel=1e-14)
 
 
 class TestErrors:

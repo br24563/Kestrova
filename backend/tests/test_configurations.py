@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from optics import raytrace as rt
-from optics.io.lensfile import write_codev, write_zemax
+from optics.io.lensfile import read_codev, write_codev, write_zemax
 from optics.lens_data import (
     Constraint,
     LensData,
@@ -234,13 +234,99 @@ class TestRealLens:
         assert isinstance(one.fields[0], FieldPoint)
 
 
-def test_lens_files_write_configuration_1_with_a_warning():
+def test_zemax_files_write_configuration_1_with_a_warning():
     lens = two_group([0.02, 0.03], image_solve=False)
     _, warnings = write_zemax(lens)
     assert any("Only configuration 1 of 2" in w for w in warnings)
-    real = TestRealLens().focus_lens()
-    _, warnings = write_codev(real)
-    assert any("Only configuration 1 of 2" in w for w in warnings)
+
+
+class TestCodeVZoom:
+    """Code V files carry the zoom table: ZOO n, then ZOO <cmd> <qualifier>
+    with one value per position; THC/CCY Sk Zi 0 flag zoomed variables."""
+
+    def test_focus_lens_round_trips_every_configuration(self):
+        # focused at 10 m and 1 m, the same 20 degree field as object heights
+        lens = TestRealLens().focus_lens()
+        h = math.tan(math.radians(20))
+        lens.object_distance = 10.0
+        lens.zoom[0].values = [10.0, 1.0]
+        lens.zoom[1].values = [10 * h, h]
+        lens.zoom[2].variable = True
+        lens.configuration_weights = [2.0, 1.0]
+        text, warnings = write_codev(lens)
+        assert warnings == []
+        assert "ZOO 2" in text and "ZOO THI S0 10000 1000" in text
+        assert "THC S6 Z1 0" in text and "THC S6 Z2 0" in text
+        result = read_codev(text)
+        assert result.warnings == []
+        back = result.lens
+        assert back.configuration_names == ["Infinity", "1 m"]
+        assert back.configuration_weights == [2.0, 1.0]
+        assert next(r for r in back.zoom if r.surface == 5).variable
+        for k in range(2):
+            a = rt.first_order(configuration_system(lens, k))
+            b = rt.first_order(configuration_system(back, k))
+            assert b.efl == pytest.approx(a.efl, rel=1e-12)
+            assert b.image_z == pytest.approx(a.image_z, rel=1e-12, abs=1e-15)
+            assert b.magnification == pytest.approx(a.magnification, rel=1e-12, abs=1e-15)
+
+    def test_hand_written_zoom_file(self):
+        text = """DIM M
+ZOO 2
+WL 587.56
+EPD 10 ; YAN 0 10
+SO 0 1E20
+STO 50 4 NBK7_SCHOTT
+S -50 20
+SI 0 0
+ZOO THI S2 20 30
+ZOO EPD 10 12
+ZOO YAN F2 10 5
+GO
+"""
+        result = read_codev(text)
+        assert result.warnings == []
+        lens = result.lens
+        assert lens.configuration_names == ["Z1", "Z2"]
+        assert lens.surfaces[1].thickness == pytest.approx(0.020)
+        two = configured(lens, 1)
+        assert two.surfaces[1].thickness == pytest.approx(0.030)
+        assert two.entrance_pupil_diameter == pytest.approx(0.012)
+        assert two.fields[1].y == pytest.approx(math.radians(5), rel=1e-12)
+
+    def test_fields_that_do_not_scale_together_warn(self):
+        text = """ZOO 2
+YAN 0 7 10
+SO 0 1E20
+STO 50 4 NBK7_SCHOTT
+S -50 20
+SI 0 0
+ZOO YAN F2 7 3
+ZOO YAN F3 10 5
+"""
+        result = read_codev(text)
+        assert any("scale the whole table" in w for w in result.warnings)
+        assert result.lens.zoom == []
+
+    def test_zoom_rows_it_cannot_read_warn_and_do_not_crash(self):
+        text = """ZOO 2
+YAN 0 10
+SO 0 1E20
+STO 50 4 NBK7_SCHOTT
+S -50 20
+SI 0 0
+ZOO THI SI 1 2
+ZOO WTW W1 1 2
+ZOO RDY S9 1 2
+"""
+        result = read_codev(text)
+        assert len(result.warnings) == 3
+        assert result.lens.zoom == []
+
+    def test_a_field_type_that_changes_with_the_configuration_warns(self):
+        # angles at infinity, object heights at 1 m: Code V has one field type
+        _, warnings = write_codev(TestRealLens().focus_lens())
+        assert any("field type changes" in w for w in warnings)
 
 
 def test_configuration_api():
