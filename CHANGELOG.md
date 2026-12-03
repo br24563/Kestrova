@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (lens files)
+- Code V files carry the zoom table: `ZOO n` and one `ZOO` row per zoomed
+  radius, thickness, conic, aperture, decenter, object distance, pupil or
+  field, and `THC`/`CCY Sk Zi 0` for zoomed variables. Configuration names
+  and weights travel in a comment line Code V ignores.
+- Odd aspheres in Code V files, as Code V's odd polynomial (`SPS ODD`
+  with `SCO` coefficients and `SCC` variables), numbered per Code V's
+  reference manual. They were dropped with a warning.
+- Every corpus lens and reference sample is written to a Code V file, read
+  back and checked against its regression snapshot
+  (`test_corpus_lensfiles`), with no warnings either way.
+
+### Fixed (lens files)
+- Mirrors in Code V's own files (`S r t REFL`, the flag in the glass
+  position) failed to import.
+- Code V and Zemax files are written at full precision (15 significant
+  digits). Numbers were rounded to 6 decimals, which moved results by up
+  to 7 parts in 10,000 (Hubble's 5-arcminute field was written as
+  0.083334 degrees).
+
 ### Fixed (ray tracing)
 - Rays meet strongly aspheric surfaces where Newton's method from the
   base conic diverged: such rays (and only those) are found by

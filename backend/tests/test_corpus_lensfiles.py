@@ -1,0 +1,40 @@
+"""
+Every corpus lens and reference sample through a Code V sequence file and
+back (Phase 2's lens-file criterion, ROADMAP.md).
+
+The lens read back must give the frozen snapshot's results to the same
+round-off tolerances as the regression tests: numbers are written at full
+precision, and a zoom lens goes through whole, with its zoom table and
+configuration names, and odd aspheres as Code V's odd polynomial (SPS
+ODD). Writing and reading must not warn.
+"""
+
+import json
+import warnings
+
+import pytest
+
+from optics.io.lensfile import read_codev, write_codev
+from optics.lens_data import configured
+from tests.corpus import check_snapshot, snapshot, snapshot_path, whole_lenses
+
+LENSES = whole_lenses()
+
+
+@pytest.mark.parametrize("lens_id", [i for i, _, _ in LENSES])
+def test_lens_survives_a_code_v_file(lens_id):
+    _, lens, snapshot_ids = next(entry for entry in LENSES if entry[0] == lens_id)
+    text, written = write_codev(lens)
+    assert written == []
+    result = read_codev(text)
+    assert result.warnings == []
+    back = result.lens
+    assert back.num_configurations == lens.num_configurations
+    assert back.configuration_names == lens.configuration_names
+    for k, snapshot_id in enumerate(snapshot_ids):
+        one = configured(back, k) if back.num_configurations > 1 else back
+        frozen = json.loads(snapshot_path(snapshot_id).read_text(encoding="utf-8"))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            now = snapshot(one)
+        check_snapshot(snapshot_id, frozen, now)

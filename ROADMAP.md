@@ -30,7 +30,7 @@ documentation before relying on them.
 | Physical optics | Polarization trace, coatings, paraxial Gaussian beam, scalar PSF | Vector PSF, diffraction beam propagation, partial coherence, fiber coupling | Large |
 | Stray light, thermal | Exact double-bounce ghosts, temperature and pressure | Adds narcissus, illumination | Small to medium |
 | Manufacturing | ISO 10110 drawings, STEP/IGES, report | Test-plate fitting, cost, weight, cam, interferogram data | Medium |
-| Interchange | `.seq` reader handles about 25 commands; configuration 1 only | n/a | Medium |
+| Interchange | `.seq` reads and writes about 35 commands and the zoom table at full precision; `.zmx` writes configuration 1 only | n/a | Medium |
 | Automation | Python API; console starts a fresh process per run | Macro language, command line, COM | Small |
 | Validation | 5 reference lenses plus closed forms | Decades of industrial use | Largest |
 
@@ -96,7 +96,16 @@ intersection failure on strongly aspheric surfaces, now fixed.
 - **Analyses:** footprint, line spread function, distortion grid,
   Zernike fit across the field, fifth-order aberrations.
 - **Lens files:** read and write the zoom table, and widen the `.seq`
-  and `.zmx` coverage.
+  and `.zmx` coverage. **Started:** `.seq` files carry the zoom table,
+  odd aspheres (Code V's SPS ODD, from its reference manual) and every
+  number at full precision, and every corpus lens round-trips with no
+  warnings and results within the snapshots' round-off tolerances
+  (`test_corpus_lensfiles`), which meets the criterion below. Left:
+  reading Code V's own files. Of the 160 sample lenses Code V 2025.03
+  ships, 154 do not read yet: 117 use Code V's glass codes (`611.572`),
+  about 28 older catalog names (`BK7_SCHOTT`) or private glasses, and a
+  few aperture qualifiers (`CIR EDG`, `OBS`). Also the zoom table, image
+  solve and terms beyond r^8 in `.zmx`.
 
 *Done when* the corpus lenses round-trip through `.seq` with no
 warnings.
