@@ -1,7 +1,7 @@
 fastapi>=0.162.5
 uvicorn>=0.29.0
 python-multipart>=0.0.33
-numpy>=1.26.0
+numpy>=2.5.5
 # optional: compiled ray trace (optics/_fasttrace.py); NumPy is used without it.
 # No prebuilt llvmlite exists for Intel Macs, so it is skipped there.
 numba>=0.68.1; sys_platform != "darwin" or platform_machine != "x86_64"
