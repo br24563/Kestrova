@@ -24,7 +24,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import numpy as np
 
@@ -153,7 +153,7 @@ def merit_report(lens: LensData) -> dict:
                 {**o.model_dump(), "value": v, "contribution": c, "index": index}
             )
         tols = desensitize_tolerances(Lk)
-        desens = None
+        desens: Optional[dict[str, Any]] = None
         if tols:
             dr = _desensitize_residuals(Lk, tols)
             weight = lens.merit.desensitize.weight  # type: ignore[union-attr]
