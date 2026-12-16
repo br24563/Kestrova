@@ -567,6 +567,11 @@ Export to various formats.
 
 **Supported formats:** `zmx`, `seq`, `svg`, `bom`, `sag`, `iso10110`
 
+`zmx` and `seq` convert the component system to its prescription and use
+the writers of `/api/lens/export`, adding `warnings` (what the format
+cannot carry) to the response. A system the format cannot express, such
+as an ideal lens in `seq`, is a 400.
+
 ### AI assistant
 
 #### POST /api/ai/interpret

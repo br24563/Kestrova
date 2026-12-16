@@ -10,6 +10,12 @@ All notable changes to this project will be documented in this file.
   saved before open unchanged; a project from a newer Kestrova is refused
   with a message instead of being read with parts dropped.
 
+### Changed (lens files)
+- `/api/export` writes `.seq` and `.zmx` with the same writers as
+  `/api/lens/export` and returns their `warnings`. The legacy writers and
+  readers `optics.io.export_seq`, `export_zmx`, `import_seq` and
+  `import_zmx` are removed; use `optics.io.lensfile`.
+
 ### Removed
 - Non-sequential tracing, which was not connected to the lens: the
   `optics.nsc` tracer, `optics.nonsequential` (stray-light paths and PST

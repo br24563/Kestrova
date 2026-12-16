@@ -1922,13 +1922,33 @@ async def export_design(request: ExportRequest):
     - sag: Sag table
     - iso10110: ISO 10110 optical drawing
 
+    zmx and seq convert the system to its prescription and write it with
+    the same writers as /api/lens/export (optics.io.lensfile), so one
+    design gives one file whichever endpoint writes it.
+
     Args:
         request: Contains the system and desired format.
 
     Returns:
-        Exported file content as string.
+        Exported file content as string, with ``warnings`` for zmx and seq
+        (what the format cannot carry).
     """
-    from optics.io import export_zmx, export_seq
+    if request.format in ("zmx", "seq"):
+        from optics.io.lensfile import write_codev, write_zemax
+
+        try:
+            lens = _ld.from_system(request.system)
+            write = write_codev if request.format == "seq" else write_zemax
+            content, warnings = write(lens)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return {
+            "format": request.format,
+            "content": content,
+            "filename": f"design.{request.format}",
+            "warnings": warnings,
+        }
+
     from optics.io.drawings import (
         generate_lens_drawing,
         generate_iso10110_drawing,
@@ -1945,11 +1965,7 @@ async def export_design(request: ExportRequest):
         ) as f:
             filepath = f.name
 
-        if request.format == "zmx":
-            export_zmx(request.system, filepath)
-        elif request.format == "seq":
-            export_seq(request.system, filepath)
-        elif request.format == "svg":
+        if request.format == "svg":
             generate_lens_drawing(request.system, filepath, format="svg")
         elif request.format == "bom":
             generate_bom(request.system, filepath, format="text")
