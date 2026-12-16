@@ -1612,8 +1612,11 @@ async def save_system(request: SaveSystemRequest):
     Returns:
         Metadata for the saved system.
     """
+    from optics.io import project
+
     system_json = request.system.model_dump_json()
-    lens_json = request.lens.model_dump_json() if request.lens else None
+    # the lens is stored as a versioned project document (PROJECT_FORMAT.md)
+    lens_json = project.dumps(request.lens) if request.lens else None
     system_id = db_save_system(request.name, system_json, lens_json=lens_json)
     saved = db_get_system(system_id)
     return SystemMetadata(
@@ -1638,9 +1641,19 @@ async def load_system(system_id: int):
     Raises:
         HTTPException: If the system id does not exist.
     """
+    from optics.io import project
+
     saved = db_get_system(system_id)
     if saved is None:
         raise HTTPException(status_code=404, detail=f"System {system_id} not found.")
+    if saved["lens_json"] is not None:
+        # stored as a project document of any version up to the current
+        # one; returned as the lens itself, upgraded
+        try:
+            lens = project.loads(saved["lens_json"])
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        saved = {**saved, "lens_json": lens.model_dump_json()}
     return SavedSystemResponse(**saved)
 
 

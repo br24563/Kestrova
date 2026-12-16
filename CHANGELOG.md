@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed (project files)
+- Projects are stored as a versioned document (`format_version`, a
+  committed JSON Schema per version; see PROJECT_FORMAT.md). Projects
+  saved before open unchanged; a project from a newer Kestrova is refused
+  with a message instead of being read with parts dropped.
+
 ### Removed
 - Non-sequential tracing, which was not connected to the lens: the
   `optics.nsc` tracer, `optics.nonsequential` (stray-light paths and PST

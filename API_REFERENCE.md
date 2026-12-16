@@ -620,14 +620,19 @@ List saved projects.
 
 Save a project: `{ "name", "system", "lens" }`. `lens` (optional) is the
 editor's `LensData`, kept with its variables, solves, pickups,
-constraints and merit function. Saving under an existing name replaces
-that project (and its lens, which is cleared when none is sent).
+constraints and merit function. The lens is stored as a versioned
+project document ([PROJECT_FORMAT.md](./PROJECT_FORMAT.md)). Saving under
+an existing name replaces that project (and its lens, which is cleared
+when none is sent).
 
 #### GET /api/systems/{id}
 
 Load a project: `{ "id", "name", "system_json", "lens_json",
-"created_at", "updated_at" }`. `lens_json` is null for a project saved
-without a lens, including every project saved before lenses were kept.
+"created_at", "updated_at" }`. `lens_json` is the lens itself (not the
+envelope), upgraded from whatever project format it was saved in. It is
+null for a project saved without a lens, including every project saved
+before lenses were kept. A project saved by a newer Kestrova gives 400
+with a message asking for an update.
 
 #### DELETE /api/systems/{id}
 
