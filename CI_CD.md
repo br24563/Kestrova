@@ -19,6 +19,11 @@ Runs on pushes and pull requests to `master` (and `main`).
   - `flake8` (syntax errors and undefined names);
   - `black --check` on `optics/ ai/ api/`;
   - `mypy optics/`.
+
+  The three tools are pinned in the workflow (flake8 7.5.0, black
+  26.12.0, mypy 2.5.0), so a new release cannot fail CI on its own. To
+  move to a newer version, run it locally, fix what it reports, and raise
+  the pin in the workflow and in DEVELOPMENT.md in the same commit.
 - **Frontend:** ESLint and Prettier.
 
 ## Desktop builds (`.github/workflows/desktop.yml`)

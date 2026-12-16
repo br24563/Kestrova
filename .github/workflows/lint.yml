@@ -18,9 +18,12 @@ jobs:
       with:
         python-version: '3.12'
 
+    # Pinned: a new release of a lint tool can fail CI with no code change
+    # (mypy 2.5.0 did, December 2026). Raise a pin in its own commit, after
+    # running the new version locally; DEVELOPMENT.md has the same line.
     - name: Install linting tools
       run: |
-        pip install flake8 black mypy
+        pip install flake8==7.5.0 black==26.12.0 mypy==2.5.0
 
     - name: Run flake8
       run: |
