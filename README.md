@@ -15,9 +15,13 @@ Electron desktop app. It works the way Code V and Zemax do:
 - physical optics;
 - interchange with Code V and Zemax files and with CAD.
 
-Every result is checked against an independent reference (published
-designs, closed forms or other programs), never against the engine
-itself.
+Results are checked against independent references where the test suite
+has one: closed forms, values printed in eight patents, and ray-optics on
+one reference triplet. Some checks compare the engine with itself:
+regression snapshots, FFT against Hopkins MTF, and tolerancing against
+an exact Monte Carlo run. Validation against independent references
+across many designs is the next milestone; see [ROADMAP.md](./ROADMAP.md)
+and [TESTING.md](./TESTING.md).
 
 ## Quick start
 

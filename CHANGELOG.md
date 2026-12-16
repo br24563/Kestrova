@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Docs
+- README and TESTING.md state what the tests check against, and which
+  checks compare the engine with itself; README lists what `.seq` and
+  `.zmx` reading covers. ROADMAP.md is rewritten around the 1.0 plan.
+
 ### Added (lens files)
 - Code V files carry the zoom table: `ZOO n` and one `ZOO` row per zoomed
   radius, thickness, conic, aperture, decenter, object distance, pupil or
