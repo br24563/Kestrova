@@ -1483,16 +1483,13 @@ async def lens_import(file: UploadFile = File(...)):
     """
     from optics.io.lensfile import read_lens_file
 
+    from optics.io.lensfile import decode_lens_file
+
     raw = await file.read()
     try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        try:
-            text = raw.decode("utf-16")  # OpticStudio may save UTF-16
-        except UnicodeDecodeError:
-            raise HTTPException(
-                status_code=400, detail="The file is not a text lens file"
-            )
+        text = decode_lens_file(raw)  # OpticStudio saves UTF-16
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     try:
         result = read_lens_file(text, file.filename or "")
         return {"lens": result.lens, "warnings": result.warnings}

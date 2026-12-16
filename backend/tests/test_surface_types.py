@@ -931,11 +931,27 @@ class TestLensFiles:
             # the base conic is kept
             assert read(text).lens.surfaces[0].radius == pytest.approx(0.06)
 
-    def test_unwritten_apertures_are_reported(self):
-        from optics.io.lensfile import write_codev, write_zemax
+    def test_apertures_in_lens_files(self):
+        """A central obscuration of a circular clear aperture is carried by
+        both formats (Code V CIR OBS, Zemax CLAP min); what they cannot
+        carry is reported."""
+        from optics.io.lensfile import read_codev, read_zemax, write_codev, write_zemax
 
         lens = baffle_lens(obscuration_semi=0.003)
         lens.surfaces[2] = LensSurface(radius=-0.2, thickness=0.1, semi_diameter=0.0102)
+        for write, read in ((write_codev, read_codev), (write_zemax, read_zemax)):
+            text, warnings = write(lens)
+            assert not any("obscuration" in w for w in warnings)
+            back = read(text).lens.surfaces[1]
+            assert back.obscuration_semi == pytest.approx(0.003, rel=1e-14)
+
+        # Zemax's obscuration rides on a fixed circular aperture
+        lens.surfaces[1].semi_diameter = None
+        assert any("obscuration" in w for w in write_zemax(lens)[1])
+
+        rect = baffle_lens(
+            aperture_shape="rectangular", aperture_half_x=0.005, aperture_half_y=0.004
+        )
+        rect.surfaces[2] = LensSurface(radius=-0.2, thickness=0.1, semi_diameter=0.0102)
         for write in (write_codev, write_zemax):
-            _, warnings = write(lens)
-            assert any("obscuration" in w for w in warnings)
+            assert any("rectangular aperture" in w for w in write(rect)[1])

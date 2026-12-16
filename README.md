@@ -111,8 +111,14 @@ to start from.
 
 ### Output
 
-- **Code V `.seq` and Zemax `.zmx`:** open and save. Anything a format
-  cannot hold is listed.
+- **Code V `.seq` and Zemax `.zmx`:** save, and open files that use
+  what Kestrova reads: about 35 `.seq` commands with the zoom table and
+  odd aspheres, and six `.zmx` surface types (standard, even and odd
+  asphere, toroid, paraxial, coordinate break) in the UTF-16 files
+  OpticStudio saves. `.zmx` does not carry zoom configurations or
+  thickness solves yet. Files that use more fail with a message or list
+  what was not carried over; nothing is dropped silently. The full list
+  is in `backend/optics/io/lensfile.py`.
 - **CAD:** STEP solids and IGES surfaces of every element and mirror.
   Spheres are exact; aspheres become B-spline surfaces within 10 nm of
   the true shape.

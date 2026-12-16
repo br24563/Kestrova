@@ -32,6 +32,33 @@ All notable changes to this project will be documented in this file.
   `.zmx` reading covers. ROADMAP.md is rewritten around the 1.0 plan.
 
 ### Added (lens files)
+- Zemax files saved by OpticStudio open correctly:
+  - UTF-16 files open in the script API too, not only through the app;
+  - only the field and wavelength slots FTYP says are in use are read
+    (OpticStudio stores 24 wavelength slots, so 21 extra wavelengths were
+    read);
+  - field type 3 (real image height) is read as paraxial image heights,
+    with a warning; it was read as angles;
+  - apertures follow OpticStudio, which clips rays at CLAP/FLAP apertures
+    and not at semi-diameters: a semi-diameter without an aperture reads
+    as automatic (every one was fixed), and CLAP's minimum radius as an
+    obscuration;
+  - an object-space NA aperture (OBNA), several configurations,
+    coatings, hidden surfaces and a non-default environment are reported,
+    and the keywords not interpreted are listed on one line.
+- Zemax files written by Kestrova give each clear aperture a circular
+  aperture (`CLAP`), carrying a central obscuration, so OpticStudio clips
+  rays where Kestrova does; odd aspheres are written as `TYPE ODDASPHE`.
+  Every corpus lens goes through a Zemax file in the tests.
+- Code V material names: SPECIAL catalog materials (crystals, plastics,
+  water) read as Kestrova's own, discontinued Schott and Ohara glasses as
+  their lead-free successors, fictitious glass codes (`611.572`) and
+  six-digit catalog codes, each with a warning where the data differ.
+  Glasses from a private catalog (PRV) are rejected with a message.
+- Code V apertures with a surface or qualifier: `CIR Sk r`, and
+  `CIR [Sk] OBS r` as the surface's central obscuration, which Code V
+  files now also carry when written. `CIR EDG` (an edge aperture) and
+  other qualifiers are listed in the warnings; they made reading fail.
 - Code V files carry the zoom table: `ZOO n` and one `ZOO` row per zoomed
   radius, thickness, conic, aperture, decenter, object distance, pupil or
   field, and `THC`/`CCY Sk Zi 0` for zoomed variables. Configuration names

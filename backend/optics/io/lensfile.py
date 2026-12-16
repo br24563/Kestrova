@@ -21,7 +21,9 @@ Code V commands read and written (lens units from DIM):
 
     LEN, TITLE, DIM M|C|I, WL, WTW, REF, EPD, YAN/XAN, YOB/XOB, YIM/XIM,
     WTF, VUY/VLY/VUX/VLX, SO, S, STO, SI, ASP, K, A..J (r^4 .. r^20),
-    CIR, REFL, PIM (paraxial image solve on the last thickness),
+    CIR [Sk] r (clear aperture), CIR [Sk] OBS r (central obscuration;
+    CIR EDG and other qualifiers are listed, not read), REFL,
+    PIM (paraxial image solve on the last thickness),
     CCY Sk 0 / THC Sk 0 (curvature / thickness variables),
     XDE/YDE/ZDE/ADE/BDE/CDE (decenters, on a dummy surface), GO.
 
@@ -48,10 +50,21 @@ Code V commands read and written (lens units from DIM):
 
 Zemax keywords read and written:
 
-    NAME, UNIT, ENPD, WAVM n w weight, PWAV, FTYP, XFLN, YFLN, FWGN,
-    VDXN/VDYN/VCXN/VCYN, SURF, TYPE STANDARD|EVENASPH|PARAXIAL|COORDBRK,
-    COMM, CURV, CONI, PARM, DISZ, GLAS (catalog name, or ___BLANK with nd and
-    Vd for a model glass), DIAM, STOP.
+    NAME, UNIT, ENPD, WAVM n w weight, PWAV, FTYP (type, then the counts of
+    field and wavelength slots in use), XFLN, YFLN, FWGN,
+    VDXN/VDYN/VCXN/VCYN, SURF, TYPE STANDARD|EVENASPH|ODDASPHE|TOROIDAL|
+    PARAXIAL|COORDBRK, COMM, CURV, CONI, PARM, DISZ, GLAS (catalog name, or
+    ___BLANK with nd and Vd for a model glass), DIAM value [0 automatic |
+    1 fixed], CLAP min max (circular aperture), FLAP (floating aperture),
+    STOP.
+
+    Read only, to report or check defaults: OBNA, ENVD, GFAC, MNUM, COAT,
+    HIDE. Layouts follow a file OpticStudio 2025 saved (UTF-16; see
+    decode_lens_file). OpticStudio clips rays at CLAP/FLAP apertures, not at
+    semi-diameters, so a semi-diameter without one reads as automatic.
+    Multi-configuration rows, thickness solves and odd-asphere terms beyond
+    r^8 are not written (no OpticStudio file to check their syntax against):
+    a zoom lens is written at configuration 1, a solve as its value.
 
     Zemax vignetting (decenter VD, compression VC) maps exactly to Code V's
     factors: VD = (vl - vu) / 2, VC = (vu + vl) / 2.
@@ -216,15 +229,112 @@ def _codev_glass_name(name: str) -> str:
     return f"{name.replace('-', '')}_{m.manufacturer.upper()}"
 
 
-def _codev_glass_from_file(token: str) -> Optional[str]:
+#: Code V's SPECIAL catalog names for crystals, plastics and liquids, and
+#: the same material in Kestrova's catalog (Kestrova's own literature data,
+#: so the dispersion fit can differ from Code V's).
+_CODEV_SPECIAL = {
+    "ACRYLIC": "PMMA",
+    "BAF": "BaF2",
+    "CAFL": "CaF2",
+    "GAAS": "GaAs",
+    "GERM": "Ge",
+    "GERMLW": "Ge",
+    "GERMMW": "Ge",
+    "LIF": "LiF",
+    "PCARB": "Polycarbonate",
+    "PSTYR": "Polystyrene",
+    "SAPHIR": "Sapphire",
+    "SILICA": "FusedSilica",
+    "SILICN": "Si",
+    "SILICON": "Si",
+    "WATER": "Water",
+    "ZNS": "ZnS",
+    "ZNSE": "ZnSe",
+}
+#: Successor prefixes of reformulated (lead- and arsenic-free) glasses by
+#: vendor: Schott's BK7 became N-BK7, Ohara's BSM18 became S-BSM18.
+_SUCCESSOR_PREFIX = {"SCHOTT": "N-", "OHARA": "S-"}
+
+
+def _catalog_glass(name: str, warnings: list[str]) -> str:
+    """A glass name from a lens file in Kestrova's catalog: the glass
+    itself, else (with a warning) Code V's SPECIAL material or the lead-free
+    successor of a discontinued Schott or Ohara glass."""
+    try:
+        return resolve_glass(name)
+    except ValueError:
+        pass
+    base, _, vendor = name.upper().partition("_")
+    if vendor in ("", "SPECIAL") and base in _CODEV_SPECIAL:
+        material = _CODEV_SPECIAL[base]
+        warnings.append(f"Material {name} read as Kestrova's {material}")
+        return material
+    for vend, prefix in _SUCCESSOR_PREFIX.items():
+        if vendor in ("", vend):
+            # the exact successor name from that vendor (hyphen kept: Ohara's
+            # S-F4 is not Schott's SF4)
+            wanted = (prefix + base.replace("-", "")).upper()
+            found = [
+                k
+                for k, mat in MATERIALS.items()
+                if k.upper() == wanted and mat.manufacturer.upper() == vend
+            ]
+            if len(found) != 1:
+                continue
+            successor = found[0]
+            warnings.append(
+                f"Glass {name} is not in the catalog; read as {successor}, its "
+                "lead-free successor (the indices differ slightly)"
+            )
+            return successor
+    raise ValueError(f"Glass '{name}' is not in the material catalog")
+
+
+def _codev_glass_from_file(
+    token: str, warnings: list[str], private: set[str]
+) -> Optional[str]:
+    """A Code V glass name (Lens System Setup Reference Manual, About Glass
+    Names): AIR, REFL, a catalog name, nd:vd, a fictitious glass code
+    xxx.yyy (nd = 1.xxx, V = yyy / 10), or a 6-digit code of a catalog
+    glass. Fictitious glasses become Kestrova model glasses with the same
+    nd and V (Code V's own fictitious dispersion model can differ away from
+    the d line)."""
     if token.upper() == "AIR":
         return None
     if token.upper() == "REFL":  # Code V's own files: S r t REFL
         return "MIRROR"
+    if token.upper() in private:
+        raise ValueError(
+            f"Glass '{token}' is a private catalog material (PRV), which is not "
+            "supported yet"
+        )
     if re.fullmatch(r"\d+(\.\d*)?:\d+(\.\d*)?", token):
         nd, vd = (float(v) for v in token.split(":"))
         return model_glass_name(nd, vd)
-    return resolve_glass(token)
+    m = re.fullmatch(r"(\d+)\.(\d+)", token)
+    if m:
+        return model_glass_name(
+            1.0 + float("0." + m.group(1)), 100.0 * float("0." + m.group(2))
+        )
+    if re.fullmatch(r"\d{6}", token):
+        nd_code, vd_code = int(token[:3]), int(token[3:])
+        matches = [
+            k
+            for k, mat in MATERIALS.items()
+            if mat.manufacturer not in ("Literature", "N/A")
+            and mat.nd is not None
+            and mat.vd is not None
+            and round((mat.nd - 1.0) * 1000) == nd_code
+            and round(mat.vd * 10) == vd_code
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        warnings.append(
+            f"Glass code {token} matches {len(matches)} catalog glasses; read as a "
+            "model glass with that nd and V"
+        )
+        return model_glass_name(1.0 + nd_code / 1000, vd_code / 10)
+    return _catalog_glass(token, warnings)
 
 
 #: Surface parameters a Code V zoom row (ZOO <cmd> Sk ...) can carry, with
@@ -306,6 +416,34 @@ def _special_target(args: list[str], surfaces: list) -> tuple[Optional[int], lis
     return (len(surfaces) - 1 if surfaces else None), args
 
 
+def _codev_aperture(
+    args: list[str], surfaces: list[LensSurface], unit: float, warnings: list[str]
+) -> None:
+    """CIR [Sk] [qualifier] radius: with no qualifier the clear
+    semi-aperture, with OBS a central obscuration of that radius. Others,
+    such as EDG (an edge aperture, which Kestrova has no field for), are
+    listed in the warnings and leave the surface unchanged."""
+    i, rest = _special_target(args, surfaces)
+    qual = rest[0].upper() if rest and rest[0][:1].isalpha() else ""
+    values = rest[1:] if qual else rest
+    command = " ".join(["CIR"] + args)
+    if i is None or not 0 <= i < len(surfaces):
+        warnings.append(f"{command}: no such surface; ignored")
+    elif not values:
+        warnings.append(f"Surface {i}: {command} has no radius; ignored")
+    elif not qual:
+        surfaces[i].semi_diameter = float(values[0]) * unit
+    elif qual == "OBS":
+        surfaces[i].obscuration_semi = float(values[0]) * unit
+    elif qual == "EDG":
+        warnings.append(
+            f"Surface {i}: edge aperture CIR EDG {values[0]} not carried (Kestrova "
+            "has no edge aperture); the clear aperture is unchanged"
+        )
+    else:
+        warnings.append(f"Surface {i}: aperture CIR {qual} not interpreted; ignored")
+
+
 def _apply_odd_surface(
     i: int, s: LensSurface, spec: dict, unit: float, warnings: list[str]
 ) -> None:
@@ -367,7 +505,6 @@ def read_codev(text: str) -> LensFileResult:
     vig: dict[str, list[float]] = {}
     object_distance: Optional[float] = 0.0
     seen_object = False
-    seen_image = False
     surfaces: list[LensSurface] = []
     decenter: dict[str, float] = {}
     image_solve = False
@@ -378,6 +515,9 @@ def read_codev(text: str) -> LensFileResult:
     zoom_names: list[str] = []
     zoom_weights: Optional[list[float]] = None
     special: dict[int, dict] = {}  # SPS ODD surfaces: nradius, terms, variables
+    private: set[str] = set()  # glasses defined in a private catalog (PRV)
+    radius_mode = True  # RDM Y (radii) unless the file sets RDM N (curvatures)
+    in_private = False
 
     def flush_decenter():
         """Turn decenters given on the current (dummy) surface into a
@@ -415,12 +555,21 @@ def read_codev(text: str) -> LensFileResult:
                 zoom_weights = [float(v) for v in note[1:]]
             continue
         line = raw.split("!")[0].strip()
+        if in_private:  # PRV ... END: a private catalog, names in quotes
+            if line.upper().startswith("END"):
+                in_private = False
+            elif line.startswith("'"):
+                private.add(line[1:].split("'")[0].upper())
+            continue
+        if line.upper().split()[:1] == ["PRV"]:
+            in_private = True
+            continue
         for stmt in (st.strip() for st in line.split(";")):
             if not stmt:
                 continue
             tok = shlex.split(stmt)
             cmd, args = tok[0].upper(), tok[1:]
-            if cmd in ("LEN", "GO"):
+            if cmd in ("LEN", "LENS", "GO"):
                 continue
             if cmd == "ZOO":
                 if len(args) == 1 and args[0].isdigit():
@@ -458,18 +607,45 @@ def read_codev(text: str) -> LensFileResult:
                 fweights = [float(a) for a in args]
             elif cmd in ("VUY", "VLY", "VUX", "VLX"):
                 vig[cmd] = [float(a) for a in args]
-            elif cmd == "SO":
+            elif cmd == "RDM":
+                radius_mode = not (args and args[0].upper().startswith("N"))
+            elif cmd in ("SO", "S0"):
                 seen_object = True
                 t = float(args[1]) if len(args) > 1 else _INFINITY
                 object_distance = None if abs(t) >= _INFINITY else t * unit
-            elif cmd in ("S", "STO", "SI"):
+            elif cmd == "STO" and (not args or re.fullmatch(r"S\d+", args[0], re.I)):
+                # STO [Sk]: the current (or the given) surface is the stop
+                k = int(args[0][1:]) - 1 if args else len(surfaces) - 1
+                if 0 <= k < len(surfaces):
+                    for j, other in enumerate(surfaces):
+                        other.is_stop = j == k
+                else:
+                    warnings.append(f"STO {' '.join(args)}: no such surface")
+            elif cmd in ("S", "STO", "SI") or re.fullmatch(r"S\d+", cmd):
+                # S [r t [glass]]; Sk with k the next surface; Kestrova's
+                # earlier files also wrote STO r t [glass]
                 flush_decenter()
                 if cmd == "SI":
-                    seen_image = True
+                    if args and float(args[0]) != 0:
+                        warnings.append(
+                            "The image surface is curved; Kestrova's image is flat"
+                        )
+                    continue
+                if cmd not in ("S", "STO") and int(cmd[1:]) != len(surfaces) + 1:
+                    warnings.append(
+                        f"{cmd}: only the next surface can be entered by number; "
+                        "ignored"
+                    )
                     continue
                 r = float(args[0]) if args else 0.0
+                if not radius_mode:  # curvature mode (RDM N): r is a curvature
+                    r = 1.0 / r if r else 0.0
                 t = float(args[1]) if len(args) > 1 else 0.0
-                glass = _codev_glass_from_file(args[2]) if len(args) > 2 else None
+                glass = (
+                    _codev_glass_from_file(args[2], warnings, private)
+                    if len(args) > 2
+                    else None
+                )
                 surfaces.append(
                     LensSurface(
                         label=f"S{len(surfaces) + 1}",
@@ -518,7 +694,7 @@ def read_codev(text: str) -> LensFileResult:
                     )
                     skipped[label] = skipped.get(label, 0) + 1
             elif cmd == "CIR" and surfaces:
-                surfaces[-1].semi_diameter = float(args[0]) * unit
+                _codev_aperture(args, surfaces, unit, warnings)
             elif cmd == "REFL" and surfaces:
                 surfaces[-1].material = "MIRROR"
             elif cmd == "PIM":
@@ -539,9 +715,11 @@ def read_codev(text: str) -> LensFileResult:
                 skipped[cmd] = skipped.get(cmd, 0) + 1
     flush_decenter()
     if not seen_object:
-        raise ValueError("Sequence file has no object surface (SO)")
-    if not seen_image:
-        raise ValueError("Sequence file has no image surface (SI)")
+        # Code V starts every lens with an object surface; its files often
+        # leave it out when the object is at infinity
+        warnings.append("No object surface (SO) in the file: the object is at infinity")
+        object_distance = None
+    # no SI: Code V always has an image surface; its files leave a flat one out
     for i, spec in sorted(special.items()):
         if 0 <= i < len(surfaces):
             _apply_odd_surface(i, surfaces[i], spec, unit, warnings)
@@ -634,6 +812,12 @@ def _codev_zoom_rows(
     rows: list[ZoomRow] = []
     per_field: dict[tuple[str, int], list[float]] = {}
     for cmd, qual, raw_vals in zoom_data:
+        if raw_vals and raw_vals[0][:1].isalpha():  # ZOO CIR Sk EDG ...
+            warnings.append(
+                f"Code V zoom row ZOO {cmd} {qual} {raw_vals[0].upper()} not "
+                "interpreted"
+            )
+            continue
         if len(raw_vals) < n:
             warnings.append(
                 f"ZOO {cmd} {qual}: fewer values than zoom positions; ignored"
@@ -713,15 +897,18 @@ _TYPE_NAMES = {
 }
 
 
-def _unwritten(i: int, s, fmt: str, supported: tuple, warnings: list) -> None:
+def _unwritten(
+    i: int, s, fmt: str, supported: tuple, warnings: list, obscuration: bool = False
+) -> None:
     """Warn about a surface type or clear aperture the format does not get:
-    the surface is written as its base conic and a circular aperture."""
+    the surface is written as its base conic and a circular aperture
+    (keeping a central obscuration when the format takes one)."""
     if s.surface_type in _TYPE_NAMES and s.surface_type not in supported:
         warnings.append(
             f"Surface {i}: {_TYPE_NAMES[s.surface_type]} terms are not written to "
             f"{fmt} files (written as its base conic)"
         )
-    if s.obscuration_semi or s.aperture_shape != "circular":
+    if s.aperture_shape != "circular" or (s.obscuration_semi and not obscuration):
         warnings.append(
             f"Surface {i}: the obscuration / {s.aperture_shape} aperture is not "
             f"written to {fmt} files"
@@ -835,6 +1022,7 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
     wl = lens.wavelengths
     lines = [
         "LEN NEW",
+        "RDM Y",
         f"TITLE '{lens.name or 'Kestrova design'}'",
         "DIM M",
     ]
@@ -891,6 +1079,8 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
             raise ValueError(f"Surface {i}: a component surface cannot be written")
         if s.surface_type == "coordinate_break":
             lines.append(f"S 0.0 {_num(s.thickness * mm)}")
+            if s.is_stop:
+                lines.append("  STO")
             for key, attr, scale in (
                 ("XDE", "decenter_x", mm),
                 ("YDE", "decenter_y", mm),
@@ -902,11 +1092,12 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
                 if getattr(s, attr) or (i, attr) in zoomed_params:
                     lines.append(f"  {key} {_num(math.degrees(getattr(s, attr)))}")
             continue
-        _unwritten(i, s, "Code V", (), warnings)
+        _unwritten(i, s, "Code V", (), warnings, obscuration=True)
         glass = _glass_for_file(s.material, warnings)
-        cmd = "STO" if s.is_stop else "S"
         g = "" if glass in (None, "MIRROR") else " " + _codev_glass_name(glass)
-        lines.append(f"{cmd} {_num(s.radius * mm)} {_num(s.thickness * mm)}{g}")
+        lines.append(f"S {_num(s.radius * mm)} {_num(s.thickness * mm)}{g}")
+        if s.is_stop:
+            lines.append("  STO")
         if glass == "MIRROR":
             lines.append("  REFL")
         odd = s.surface_type == "odd_asphere" and any(s.odd_coefficients)
@@ -946,6 +1137,8 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
                     )
         if src.semi_diameter is not None and not src.semi_diameter_auto:
             lines.append(f"  CIR {_num(src.semi_diameter * mm)}")
+        if src.obscuration_semi and src.aperture_shape == "circular":
+            lines.append(f"  CIR OBS {_num(src.obscuration_semi * mm)}")
         solve = src.solves.get("thickness")
         if (
             i == n - 1
@@ -980,13 +1173,51 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
 # =============================================================================
 
 
-def _zemax_glass_from_file(args: list[str]) -> Optional[str]:
+def _zemax_glass_from_file(args: list[str], warnings: list[str]) -> Optional[str]:
     name = args[0]
     if name.upper() == "MIRROR":
         return "MIRROR"
     if name == "___BLANK":
         return model_glass_name(float(args[3]), float(args[4]))
-    return resolve_glass(name)
+    return _catalog_glass(name, warnings)
+
+
+#: Zemax keywords with nothing for Kestrova's prescription (file and
+#: display settings).
+_ZEMAX_QUIET = {"VERS", "MODE", "NOTE", "GCAT", "BLNK", "MOFF", "RAIM"}
+
+
+def _zemax_aperture(rs: dict, s: LensSurface, unit: float, no_epd: bool) -> None:
+    """The clear aperture of a surface read from a Zemax file. OpticStudio
+    clips rays only at a surface aperture: CLAP min max (a circular
+    aperture, min > 0 obscuring the centre) or FLAP (floating at the
+    semi-diameter). A semi-diameter alone, fixed or automatic, is drawn but
+    does not clip, so it reads as automatic, except at the stop when no
+    entrance pupil is given (the stop's size is then the aperture) and in
+    Kestrova's earlier files, which wrote the clear aperture as DIAM alone."""
+    if rs["clap"] is not None:
+        low, high = rs["clap"]
+        s.semi_diameter = high * unit
+        if low > 0:
+            s.obscuration_semi = low * unit
+    elif rs["diam"] is not None and (
+        rs["flap"] or rs["diam_legacy"] or (rs["stop"] and no_epd)
+    ):
+        s.semi_diameter = rs["diam"] * unit
+
+
+def decode_lens_file(raw: bytes) -> str:
+    """The text of a lens file: UTF-16 with a byte-order mark (as
+    OpticStudio saves), UTF-8, else Windows-1252 (older OpticStudio)."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+    if "\x00" in text:
+        raise ValueError("The file is not a text lens file")
+    return text
 
 
 def read_zemax(text: str) -> LensFileResult:
@@ -999,6 +1230,8 @@ def read_zemax(text: str) -> LensFileResult:
     primary = 1
     epd = None
     ftype = "angle"
+    n_fields: Optional[int] = None  # FTYP's counts: the slots in use
+    n_waves: Optional[int] = None
     fx: list[float] = []
     fy: list[float] = []
     fw: list[float] = []
@@ -1020,6 +1253,12 @@ def read_zemax(text: str) -> LensFileResult:
                 "disz": 0.0,
                 "glass": None,
                 "diam": None,
+                "diam_fixed": False,
+                "diam_legacy": False,
+                "clap": None,
+                "flap": False,
+                "coat": None,
+                "hidden": False,
                 "stop": False,
                 "comm": "",
             }
@@ -1034,6 +1273,12 @@ def read_zemax(text: str) -> LensFileResult:
             "DIAM",
             "STOP",
             "COMM",
+            "CLAP",
+            "FLAP",
+            "COAT",
+            "HIDE",
+            "MEMA",
+            "OEMA",
         ):
             if key == "TYPE":
                 current["type"] = args[0].upper()
@@ -1048,9 +1293,23 @@ def read_zemax(text: str) -> LensFileResult:
                     math.inf if args[0].upper() == "INFINITY" else float(args[0])
                 )
             elif key == "GLAS":
-                current["glass"] = _zemax_glass_from_file(args)
+                current["glass"] = _zemax_glass_from_file(args, warnings)
             elif key == "DIAM":
+                # DIAM value [0 automatic | 1 fixed] ...; Kestrova's own
+                # earlier files wrote the value alone, as a clear aperture
                 current["diam"] = float(args[0])
+                current["diam_fixed"] = len(args) > 1 and args[1] == "1"
+                current["diam_legacy"] = len(args) == 1
+            elif key == "CLAP":  # circular aperture: min max
+                current["clap"] = (float(args[0]), float(args[1]))
+            elif key == "FLAP":  # floating aperture at the semi-diameter
+                current["flap"] = True
+            elif key == "COAT":
+                current["coat"] = " ".join(args)
+            elif key == "HIDE":
+                current["hidden"] = any(a not in ("0", "0.0") for a in args)
+            elif key in ("MEMA", "OEMA"):
+                pass  # mechanical semi-aperture and its margin: drawing only
             elif key == "STOP":
                 current["stop"] = True
             elif key == "COMM":
@@ -1069,19 +1328,53 @@ def read_zemax(text: str) -> LensFileResult:
         elif key == "PWAV":
             primary = int(args[0])
         elif key == "FTYP":
-            ftype = {0: "angle", 1: "object_height", 2: "paraxial_image_height"}.get(
-                int(args[0]), "angle"
-            )
-            if int(args[0]) > 2:
+            # FTYP type ? fields wavelengths ...: the counts say how many of
+            # the field and wavelength slots are in use
+            code = int(args[0])
+            ftype = {
+                0: "angle",
+                1: "object_height",
+                2: "paraxial_image_height",
+                3: "paraxial_image_height",
+            }.get(code, "angle")
+            if code == 3:
                 warnings.append(
-                    f"Zemax field type {args[0]} is not supported; read as angles"
+                    "Zemax field type 3 (real image height) read as paraxial "
+                    "image heights: Kestrova has no real-image-height fields"
+                )
+            elif code > 3:
+                warnings.append(
+                    f"Zemax field type {code} is not supported; read as angles"
+                )
+            if len(args) > 3:
+                n_fields, n_waves = int(args[2]), int(args[3])
+        elif key == "OBNA":
+            warnings.append(
+                f"The aperture is given as object-space NA {args[0]} (OBNA), "
+                "which Kestrova does not have yet: the stop's semi-diameter "
+                "sets the aperture"
+            )
+        elif key == "ENVD":
+            if [float(a) for a in args[:2]] != [20.0, 1.0]:
+                warnings.append(
+                    f"Environment ENVD {' '.join(args[:2])} (temperature, "
+                    "pressure) not read: the lens is read at 20 C and 1 atm"
+                )
+        elif key == "GFAC":
+            if args and float(args[0]) != 0:
+                warnings.append("Pupil apodization (GFAC) not read")
+        elif key == "MNUM":
+            if args and int(args[0]) > 1:
+                warnings.append(
+                    f"The file has {args[0]} configurations; only the base "
+                    "prescription is read"
                 )
         elif key in ("XFLN", "YFLN", "FWGN"):
             vals = [float(a) for a in args]
             {"XFLN": fx, "YFLN": fy, "FWGN": fw}[key][:] = vals
         elif key in vd:
             vd[key] = [float(a) for a in args]
-        elif key in ("VERS", "MODE", "NOTE", "GCAT"):
+        elif key in _ZEMAX_QUIET:
             continue
         else:
             skipped[key] = skipped.get(key, 0) + 1
@@ -1089,8 +1382,11 @@ def read_zemax(text: str) -> LensFileResult:
         raise ValueError("Lens file has no object surface (SURF 0)")
     if len(raw_surfaces) < 2:
         raise ValueError("Lens file has no image surface")
-    for key, n in sorted(skipped.items()):
-        warnings.append(f"Zemax keyword {key} not interpreted ({n}x)")
+    if skipped:
+        warnings.append(
+            "Zemax keywords not interpreted: "
+            + ", ".join(f"{k} ({n}x)" for k, n in sorted(skipped.items()))
+        )
     obj = raw_surfaces[0]
     object_distance = (
         None
@@ -1126,7 +1422,7 @@ def read_zemax(text: str) -> LensFileResult:
                 warnings.append(
                     f"Surface {rs['index']}: toroid aspheric terms are not supported"
                 )
-        elif rs["type"] == "ODDASPH":
+        elif rs["type"] in ("ODDASPHE", "ODDASPH"):
             s.radius = 1.0 / (rs["curv"] / unit) if rs["curv"] else 0.0
             s.conic = rs["coni"]
             s.material = rs["glass"]
@@ -1167,14 +1463,24 @@ def read_zemax(text: str) -> LensFileResult:
             raise ValueError(
                 f"Surface {rs['index']}: type {rs['type']} is not supported"
             )
-        if rs["diam"] is not None and s.surface_type != "coordinate_break":
-            s.semi_diameter = rs["diam"] * unit
+        if s.surface_type != "coordinate_break":
+            _zemax_aperture(rs, s, unit, epd is None)
+        i = rs["index"] - 1
+        if rs["coat"]:
+            warnings.append(f"Surface {i}: coating COAT {rs['coat']} not carried")
+        if rs["hidden"]:
+            warnings.append(
+                f"Surface {i}: HIDE flags are set (hidden or ignored in "
+                "OpticStudio); read as a normal surface"
+            )
         surfaces.append(s)
-    order = sorted(waves)
+    order = sorted(waves)[:n_waves]
     wavelengths = [waves[k][0] for k in order]
     weights = [waves[k][1] for k in order]
     reference = order.index(primary) if primary in order else 0
     n = max(len(fx), len(fy))
+    if n_fields is not None:
+        n = min(n, n_fields)
     fields = []
     for k in range(n):
         x = fx[k] if k < len(fx) else 0.0
@@ -1254,6 +1560,7 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
     )
     lines += ["SURF 0", "  TYPE STANDARD", "  CURV 0.0", f"  DISZ {obj_t}"]
     for i, (s, src) in enumerate(zip(resolved.surfaces, lens.surfaces), start=1):
+        fixed_sd = src.semi_diameter is not None and not src.semi_diameter_auto
         lines.append(f"SURF {i}")
         if s.label:
             lines.append(f"  COMM {s.label}")
@@ -1287,7 +1594,7 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
         elif s.surface_type == "toroid":
             # Zemax's toroid: the y-z curve (CURV, CONI) swept about an axis
             # parallel to y at the radius of rotation (PARM 1, 0 = flat in x)
-            _unwritten(i - 1, s, "Zemax", ("toroid",), warnings)
+            _unwritten(i - 1, s, "Zemax", ("toroid",), warnings, obscuration=fixed_sd)
             lines.append("  TYPE TOROIDAL")
             curv = 1.0 / (s.radius * mm) if s.radius else 0.0
             lines.append(f"  CURV {_num(curv)}")
@@ -1296,13 +1603,13 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
             lines.append(f"  PARM 1 {_num(s.radius_x * mm)}")
             _write_zemax_glass(s.material, lines, warnings)
         else:
-            _unwritten(i - 1, s, "Zemax", ("toroid",), warnings)
+            _unwritten(i - 1, s, "Zemax", ("toroid",), warnings, obscuration=fixed_sd)
             odd = s.surface_type == "odd_asphere" and any(s.odd_coefficients)
             aspheric = s.surface_type in ("even_asphere", "odd_asphere") and any(
                 s.aspheric_coefficients
             )
             if odd:
-                lines.append("  TYPE ODDASPH")
+                lines.append("  TYPE ODDASPHE")
             else:
                 lines.append("  TYPE EVENASPH" if aspheric else "  TYPE STANDARD")
             curv = 1.0 / (s.radius * mm) if s.radius else 0.0
@@ -1330,7 +1637,12 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
                     lines.append(f"  PARM {k} {_num(a * (1e-3) ** (2 * k - 1))}")
             _write_zemax_glass(s.material, lines, warnings)
         if src.semi_diameter is not None and not src.semi_diameter_auto:
-            lines.append(f"  DIAM {_num(src.semi_diameter * mm)}")
+            # a fixed semi-diameter and a circular aperture, which is what
+            # clips rays in OpticStudio (min: a central obscuration)
+            sd = _num(src.semi_diameter * mm)
+            lines.append(f'  DIAM {sd} 1 0 0 1 ""')
+            obsc = src.obscuration_semi if src.aperture_shape == "circular" else None
+            lines.append(f"  CLAP {_num((obsc or 0.0) * mm)} {sd} 0")
         lines.append(f"  DISZ {_num(s.thickness * mm)}")
         for var in src.variables:
             warnings.append(f"Surface {i - 1}: variable {var} written as a fixed value")

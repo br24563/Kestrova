@@ -57,10 +57,11 @@ def sample(lens_id: str) -> "Lens":
 def open_lens(path: str | Path) -> "Lens":
     """Read a Code V .seq, Zemax .zmx or Kestrova .json lens file."""
     path = Path(path)
-    text = path.read_text(encoding="utf-8", errors="replace")
     if path.suffix.lower() == ".json":
-        return from_dict(json.loads(text))
-    from optics.io.lensfile import read_lens_file
+        return from_dict(json.loads(path.read_text(encoding="utf-8")))
+    from optics.io.lensfile import decode_lens_file, read_lens_file
+
+    text = decode_lens_file(path.read_bytes())
 
     result = read_lens_file(text, path.name)
     lens = Lens(result.lens)
