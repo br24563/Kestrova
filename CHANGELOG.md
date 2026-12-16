@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+- Non-sequential tracing, which was not connected to the lens: the
+  `optics.nsc` tracer, `optics.nonsequential` (stray-light paths and PST
+  on component systems), the non-sequential `optics.components` (fold
+  mirror, prism, splitter), and the endpoints `/api/nsc/trace`,
+  `/api/nsc/examples`, `/api/analyze/straylight` and `/api/analyze/pst`.
+  The code is kept at the git tag `archive/non-sequential`. Ghost
+  analysis is unaffected.
+- The CAD meshes moved from `optics.nsc.cad` to `optics.cad`.
+
 ### Docs
 - README and TESTING.md state what the tests check against, and which
   checks compare the engine with itself; README lists what `.seq` and

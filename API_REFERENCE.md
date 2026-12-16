@@ -551,14 +551,6 @@ Chromatic aberration analysis.
 }
 ```
 
-#### POST /api/analyze/straylight
-
-Stray light path analysis.
-
-#### POST /api/analyze/pst
-
-Point Source Transmittance vs angle.
-
 ### Export
 
 #### POST /api/export
@@ -668,16 +660,12 @@ Delete a project.
 - `POST /api/validate`: a system → its warnings (overlapping components,
   an object after the first lens, ...).
 
-#### Meshes, non-sequential tracing and radiometry
+#### Meshes and radiometry
 
 - `GET /api/cad/formats`; `POST /api/cad/export` `{ "system", "format":
   "stl" | "obj" | "ply", "binary": true }`: meshes of a component
   system. The lens's STEP and IGES solids come from `/api/lens/export`.
-  `POST /api/cad/import` (file upload) reads STL, OBJ, STEP and IGES
-  geometry for non-sequential work.
-- `GET /api/nsc/examples`; `POST /api/nsc/trace` `{ "sources", "objects",
-  "detectors", "max_order": 10, "min_intensity": 1e-6 }`: non-sequential
-  ray tracing with splitting and scattering.
+  `POST /api/cad/import` (file upload) reads STL and OBJ meshes.
 - `GET /api/radiometry/brdf`: the reference BRDF surfaces, each set by
   its total integrated scatter.
 

@@ -10,7 +10,7 @@ import struct
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from optics.nsc.cad import (
+from optics.cad import (
     Mesh, Triangle, Vertex,
     import_stl, import_obj, import_cad_file,
     get_supported_formats
@@ -27,7 +27,7 @@ class TestVertex:
         assert v.z == 3.0
     
     def test_to_vector(self):
-        from optics.nsc.system import Vector3
+        from optics.cad.geometry import Vector3
         v = Vertex(1.0, 2.0, 3.0)
         vec = v.to_vector()
         assert isinstance(vec, Vector3)
@@ -48,7 +48,7 @@ class TestTriangle:
         assert tri.normal.z > 0
     
     def test_ray_intersection(self):
-        from optics.nsc.system import Ray, Vector3
+        from optics.cad.geometry import Ray, Vector3
         
         tri = Triangle(
             v0=Vertex(0, 0, 10),
@@ -67,7 +67,7 @@ class TestTriangle:
         assert t == pytest.approx(10.0, abs=0.01)
     
     def test_ray_miss(self):
-        from optics.nsc.system import Ray, Vector3
+        from optics.cad.geometry import Ray, Vector3
         
         tri = Triangle(
             v0=Vertex(0, 0, 10),
@@ -111,7 +111,7 @@ class TestMesh:
         )
         mesh.add_triangle(tri)
         
-        from optics.nsc.system import Ray, Vector3
+        from optics.cad.geometry import Ray, Vector3
         ray = Ray(
             origin=Vector3(0, 0, 0),
             direction=Vector3(0, 0, 1)
