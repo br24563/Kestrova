@@ -1,0 +1,203 @@
+{
+  "id": "us5808804-ex1",
+  "name": "CRT projection lens, f/1.11, 67.22 mm",
+  "form": "projection lens (plastic even aspheres, finite conjugate)",
+  "citation": "US 5,808,804 (U.S. Precision Lens, Moskovich, 1998), 'Projection television lens system', Example 1 (Table 1), focus position 1.",
+  "url": "https://patents.google.com/patent/US5808804A/en",
+  "index_line": "e (546.1 nm), the example's OTF wavelength",
+  "index_at_nm": 546.074,
+  "wavelengths_nm": [
+    546.074
+  ],
+  "object_distance_mm": 782.946,
+  "object_height_mm": 766.0,
+  "epd_mm": 60.558,
+  "notes": [
+    "Transcribed from the verbatim Table 1 text on Google Patents, listed from the screen (object) to the CRT phosphor (image). The I coefficient of surface 7 is printed '6.42941-22' and read as 6.4294E-22. Surfaces 1-4 and 7-11 are even polynomial aspheres (D to I: r^4 to r^14, k = 0); the patent's sag formula is an image, so the standard form is assumed.",
+    "Materials. BACD18 is Hoya's (Kestrova's catalog index at the e line, 1.64129); element 3, its only glass element, reproduces its stated focal length 78.941 with it. The patent prints no indices for STYRENE and ACRYLIC, and catalog literature values miss its element focal lengths by 0.25 %: their e-line indices are instead fitted to two stated element focal lengths, element 1 (styrene, 165.60) for 1.59494 and element 5 (acrylic, 138.64) for 1.49377. Those two values are inputs, not checks. The coupling fluid 433500 and faceplate 566500 follow the patent's rule: Ne = 1.433 and 1.566.",
+    "The stop lies 9.80 after surface 5, inside element 3. Surface 14 (radius -350), the faceplate's inner surface, refracts from the faceplate into the image space, as the patent's lens programs treat the image surface; with it the stated focal length and magnification are reproduced. The last spacing is the paraxial image solve: 0.939 before surface 14, which agrees with the printed focal shift 0.945 less the printed IMD 0.00713 but is not checked (two printed values combined by interpretation).",
+    "Object distance (OBD 782.946) and object height (766.00) are focus position 1's. The aperture is an input: EPD = 67.22 / 1.11."
+  ],
+  "surfaces": [
+    {
+      "r": 74.1674,
+      "t": 8.0,
+      "nd": 1.59494,
+      "vd": 30.9,
+      "even": [
+        -2.9789e-06,
+        -2.4325e-10,
+        -3.0877e-13,
+        2.9847e-16,
+        -4.753e-20,
+        3.1078e-23
+      ]
+    },
+    {
+      "r": 287.9539,
+      "t": 4.33253,
+      "even": [
+        -1.0164e-06,
+        2.6434e-09,
+        -3.04e-13,
+        3.9136e-16,
+        -1.0798e-18,
+        4.2216e-22
+      ]
+    },
+    {
+      "r": -251.5806,
+      "t": 6.0,
+      "nd": 1.49377,
+      "vd": 57.4,
+      "even": [
+        2.3741e-06,
+        9.2964e-10,
+        -4.6692e-13,
+        -7.1667e-16,
+        -5.3326e-19,
+        3.1392e-22
+      ]
+    },
+    {
+      "r": 92.5487,
+      "t": 0.5,
+      "even": [
+        1.5056e-06,
+        -3.4513e-09,
+        1.0655e-12,
+        -2.842e-16,
+        -1.9546e-19,
+        2.1177e-22
+      ]
+    },
+    {
+      "r": 97.4261,
+      "t": 9.8,
+      "nd": 1.64129,
+      "vd": 55.5
+    },
+    {
+      "r": null,
+      "t": 9.02008,
+      "nd": 1.64129,
+      "vd": 55.5,
+      "stop": true,
+      "label": "stop"
+    },
+    {
+      "r": -97.4261,
+      "t": 0.5
+    },
+    {
+      "r": 70.9771,
+      "t": 7.0,
+      "nd": 1.49377,
+      "vd": 57.4,
+      "even": [
+        -4.3229e-06,
+        4.3275e-09,
+        -5.0739e-12,
+        4.1364e-16,
+        5.2528e-19,
+        6.4294e-22
+      ]
+    },
+    {
+      "r": 80.1772,
+      "t": 6.41882,
+      "even": [
+        -4.0759e-06,
+        5.238e-10,
+        -1.5152e-12,
+        -1.7269e-15,
+        1.1311e-18,
+        7.7614e-22
+      ]
+    },
+    {
+      "r": 619.8514,
+      "t": 10.0,
+      "nd": 1.49377,
+      "vd": 57.4,
+      "even": [
+        -1.5854e-07,
+        4.3268e-11,
+        8.2367e-12,
+        -1.5075e-14,
+        1.209e-17,
+        -3.5135e-21
+      ]
+    },
+    {
+      "r": -76.5444,
+      "t": 27.799,
+      "even": [
+        1.2892e-06,
+        2.0668e-09,
+        -2.2493e-12,
+        8.5919e-15,
+        -7.9322e-18,
+        2.2602e-21
+      ]
+    },
+    {
+      "r": -41.643,
+      "t": 4.0,
+      "nd": 1.49377,
+      "vd": 57.4,
+      "even": [
+        -7.9466e-06,
+        1.8644e-08,
+        -3.6845e-11,
+        4.1109e-14,
+        -2.3688e-17,
+        5.1803e-21
+      ]
+    },
+    {
+      "r": -41.3,
+      "t": 7.0,
+      "nd": 1.433,
+      "vd": 50.0
+    },
+    {
+      "r": null,
+      "t": 14.6,
+      "nd": 1.566,
+      "vd": 50.0
+    },
+    {
+      "r": -350.0,
+      "t": null,
+      "label": "faceplate inner surface (phosphor)"
+    }
+  ],
+  "printed_decimals": {
+    "r": 4,
+    "t": 5,
+    "nd": 5
+  },
+  "stated": {
+    "efl": {
+      "printed": "67.2199",
+      "unit": "mm"
+    },
+    "magnification": {
+      "printed": "0.0939",
+      "unit": ""
+    },
+    "group_efl:3-4": {
+      "printed": "-136.24",
+      "unit": "mm"
+    },
+    "group_efl:5-7": {
+      "printed": "78.941",
+      "unit": "mm"
+    },
+    "group_efl:8-9": {
+      "printed": "1001.0",
+      "unit": "mm"
+    }
+  }
+}

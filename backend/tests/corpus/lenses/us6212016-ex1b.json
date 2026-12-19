@@ -1,0 +1,68 @@
+{
+  "id": "us6212016-ex1b",
+  "name": "Telescope objective, rear group 20B, f/6.7, 100.04 mm",
+  "form": "telescope objective (air-spaced doublet front group)",
+  "citation": "US 6,212,016 B1 (Asahi Optical, Abe, 2001), 'Telescopic objective lens system', First Embodiment, Table 2 (rear sub-group 20B).",
+  "url": "https://patents.google.com/patent/US6212016B1/en",
+  "index_line": "d (587.6 nm), as the patent states (Nd)",
+  "field_deg": 2.5,
+  "epd_mm": 14.931343284,
+  "notes": [
+    "Transcribed from the verbatim Table 2 text on Google Patents. Surfaces 1 to 4 (the air-spaced front doublet) are common to Tables 1 and 2; the rear pair and the spacing before it differ (us6212016-ex1a).",
+    "The image distance is not printed in the table: the last spacing is the paraxial image solve, checked against the printed fB. No stop is stated: the first surface is the stop.",
+    "Aperture and field are inputs, not checks: EPD = 100.04 / 6.7, half field 2.5 deg (W, 'the incident angle')."
+  ],
+  "surfaces": [
+    {
+      "r": 49.284,
+      "t": 2.0,
+      "nd": 1.51633,
+      "vd": 64.1,
+      "stop": true
+    },
+    {
+      "r": -109.887,
+      "t": 0.1
+    },
+    {
+      "r": -99.927,
+      "t": 1.5,
+      "nd": 1.62004,
+      "vd": 36.3
+    },
+    {
+      "r": 251.14,
+      "t": 73.85
+    },
+    {
+      "r": 22.545,
+      "t": 1.4,
+      "nd": 1.62299,
+      "vd": 58.2
+    },
+    {
+      "r": -34.807,
+      "t": 0.46
+    },
+    {
+      "r": -28.556,
+      "t": 0.7,
+      "nd": 1.53172,
+      "vd": 48.9
+    },
+    {
+      "r": 23.859,
+      "t": null
+    }
+  ],
+  "stated": {
+    "efl": {
+      "printed": "100.04",
+      "unit": "mm"
+    },
+    "image_distance": {
+      "printed": "45.02",
+      "unit": "mm"
+    }
+  }
+}

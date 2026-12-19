@@ -1,0 +1,30 @@
+{
+  "id": "us4190324-ex1",
+  "name": "Apochromatic triplet objective, f/12, f = 100",
+  "form": "apochromatic triplet",
+  "citation": "US 4,190,324 (Asahi Optical, Arai, 1980), 'Achromatic objective lens', the definitive example.",
+  "url": "https://patents.google.com/patent/US4190324A/en",
+  "index_line": "d (587.6 nm), as the patent states (n_d)",
+  "field_deg": 1.0,
+  "epd_mm": 8.333333333,
+  "notes": [
+    "Transcribed from the definitive example on Google Patents; the same table appears in the claims. The partial dispersions P* and P** are not used: the model glasses carry only nd and vd, and no stated value checked here depends on them.",
+    "The image distance is not printed: the last spacing is the paraxial image solve. No stop is stated: the first surface is the stop; the values checked here are paraxial and do not depend on it.",
+    "Aperture and field are inputs, not checks: EPD = 100 / 12 from F No. 1:12, half field 1 deg (viewing angle about +-1 deg).",
+    "f2 is the second element's focal length (printed -f2 = 20.966) and f1/f3 the ratio of the first and third elements' focal lengths."
+  ],
+  "surfaces": [
+    {"r": 55.2096, "t": 1.000, "nd": 1.51633, "vd": 64.15, "stop": true},
+    {"r": -28.8000, "t": 0.049},
+    {"r": -28.5730, "t": 0.417, "nd": 1.61340, "vd": 43.84},
+    {"r": 23.5163, "t": 0.097},
+    {"r": 22.6201, "t": 1.000, "nd": 1.53256, "vd": 45.91},
+    {"r": -79.7936, "t": null}
+  ],
+  "printed_decimals": {"r": 4, "t": 3},
+  "stated": {
+    "efl": {"printed": "100.0", "unit": "mm"},
+    "group_efl:3-4": {"printed": "-20.966", "unit": "mm"},
+    "group_efl_ratio:1-2/5-6": {"printed": "1.108", "unit": ""}
+  }
+}

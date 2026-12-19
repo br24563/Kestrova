@@ -117,16 +117,24 @@ def _surface(row: dict, index_at: float = D_LINE) -> LensSurface:
 
 
 def build_lens(entry: dict) -> LensData:
-    """The lens of a corpus entry (object at infinity, angle fields)."""
+    """The lens of a corpus entry: an object at infinity with angle fields
+    (``field_deg``), or, with ``object_distance_mm``, a finite object with
+    object-height fields (``object_height_mm``, the full field)."""
     wavelengths = [w * 1e-9 for w in entry.get("wavelengths_nm", [486.1327, 587.5618, 656.2725])]
     # the line the printed indices (and so the stated first-order values)
     # refer to; "nd" in a lens file holds the index at this line
     index_at = entry.get("index_at_nm", 587.5618) * 1e-9
     zoom = entry.get("zoom")
-    field_deg = zoom["field_deg"][0] if zoom else entry["field_deg"]
     epd_mm = zoom["epd_mm"][0] if zoom else entry["epd_mm"]
-    half = math.radians(field_deg)
-    fields = [FieldPoint(y=math.atan(f * math.tan(half))) for f in (0.0, 0.7071, 1.0)]
+    finite = entry.get("object_distance_mm") is not None
+    if finite:
+        height = entry["object_height_mm"] * MM
+        half = 0.0
+        fields = [FieldPoint(y=f * height) for f in (0.0, 0.7071, 1.0)]
+    else:
+        field_deg = zoom["field_deg"][0] if zoom else entry["field_deg"]
+        half = math.radians(field_deg)
+        fields = [FieldPoint(y=math.atan(f * math.tan(half))) for f in (0.0, 0.7071, 1.0)]
     rows: list[ZoomRow] = []
     if zoom:
         for row_no, values in zoom["spacings"].items():
@@ -143,10 +151,11 @@ def build_lens(entry: dict) -> LensData:
         LensData(
             name=entry["name"],
             surfaces=[_surface(r, index_at) for r in entry["surfaces"]],
-            object_distance=None,
+            object_distance=entry["object_distance_mm"] * MM if finite else None,
+            object_height=height if finite else 0.0,
             field_angle=half,
             fields=fields,
-            field_type="angle",
+            field_type="object_height" if finite else "angle",
             entrance_pupil_diameter=epd_mm * MM,
             configuration_names=list(zoom["names"]) if zoom else [],
             zoom=rows,
@@ -189,7 +198,19 @@ def stated_quantity(entry: dict, name: str, lens: Optional[LensData] = None) -> 
     - ``total_track_air``: first surface to the image, plates counted as
       thickness / nd;
     - ``group_efl:A-B``: focal length of the rows A to B (counted from 1)
-      on their own, in air.
+      on their own, in air;
+    - ``group_power_ratio:A-B``: that group's power in units of the whole
+      lens's (efl / group efl), as patents print a power phi as "1.55/f";
+    - ``image_distance``: last surface to the paraxial image (the last
+      spacing solved, when the patent prints the image distance as a check);
+    - ``magnification``: the size of the transverse magnification;
+    - ``petzval_sum``: sum over surfaces of c (1/n - 1/n') in 1/mm, which
+      is S_IV / H^2 (Welford); it depends on neither stop nor field;
+      ``petzval_sum_f``: the same times the focal length (as patents print
+      it for a lens scaled to f = 100); ``petzval_radius_f``: the Petzval
+      surface's radius in units of the focal length, |1 / (sum x efl)|;
+    - ``group_efl_ratio:A-B/C-D``: the focal length of rows A to B over
+      that of rows C to D.
 
     The last lens vertex is ``last_lens_row``: its position in the lens
     file's surface list, counted from 1 (a stop row the patent leaves
@@ -202,6 +223,18 @@ def stated_quantity(entry: dict, name: str, lens: Optional[LensData] = None) -> 
     if "@" in name:
         name, position = name.split("@")
         lens = ld.configured(lens, entry["zoom"]["names"].index(position))
+    if name.startswith("group_efl_ratio:"):
+        top, bottom = name.split(":")[1].split("/")
+        return stated_quantity(entry, "group_efl:" + top, lens) / stated_quantity(
+            entry, "group_efl:" + bottom, lens
+        )
+    if name == "petzval_radius_f":
+        return abs(1.0 / stated_quantity(entry, "petzval_sum_f", lens))
+    if name == "petzval_sum_f":
+        return stated_quantity(entry, "petzval_sum", lens) * stated_quantity(entry, "efl", lens)
+    if name.startswith("group_power_ratio:"):
+        group = stated_quantity(entry, "group_efl:" + name.split(":")[1], lens)
+        return stated_quantity(entry, "efl", lens) / group
     if name.startswith("group_efl:"):
         first, last = (int(x) for x in name.split(":")[1].split("-"))
         group = lens.model_copy(deep=True)
@@ -234,6 +267,14 @@ def stated_quantity(entry: dict, name: str, lens: Optional[LensData] = None) -> 
     fo = rt.first_order(ld.to_system(lens))
     if name == "efl":
         return fo.efl / MM
+    if name == "image_distance":
+        last_z = lens.first_surface_position + sum(s.thickness for s in lens.surfaces[:-1])
+        return (fo.image_z - last_z) / MM
+    if name == "magnification":
+        return abs(fo.magnification)
+    if name == "petzval_sum":
+        sums = rt.seidel_sums(ld.to_system(lens))
+        return sums.S4 / fo.lagrange_invariant**2 * MM
     if name == "exit_pupil_from_image":
         return (fo.exit_pupil_z - fo.image_z) / MM
     raise KeyError(f"Unknown stated quantity '{name}'")

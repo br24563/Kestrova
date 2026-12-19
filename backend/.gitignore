@@ -18,3 +18,4 @@ htmlcov/
 .ruff_cache/
 *.egg
 optical_systems.db
+.venv-references/

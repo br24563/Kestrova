@@ -52,6 +52,7 @@ ZEMAX_LIMITS = {
     "us7280289-ex1": ("odd asphere terms beyond r^8 dropped", True),
     "phone-camera-us7535658": ("odd asphere terms beyond r^8 dropped", True),
     "us8154801-ex1": ("Only configuration 1 of 3 is written", False),
+    "us6181484-ex1": ("Only configuration 1 of 2 is written", False),
 }
 ZEMAX_SOLVE = "thickness solve written as its current value"
 
