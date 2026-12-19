@@ -96,8 +96,16 @@ generate its snapshot. The format also takes:
   and each position's entrance pupil and field. Each position gets its
   own snapshot (`<id>-<position>`), and a stated value can name one
   (`efl@tele`);
-- `"group_efl:A-B"`, `"total_track_air"` and the other quantities listed
+- `"object_distance_mm"` and `"object_height_mm"` for a finite object
+  (object-height fields) instead of `"field_deg"`;
+- `"index_at_nm"` and `"wavelengths_nm"` when the printed indices are at
+  another line than d;
+- `"group_efl:A-B"`, `"group_power_ratio:A-B"`, `"image_distance"`,
+  `"petzval_sum_f"`, `"total_track_air"` and the other quantities listed
   in `tests.corpus.stated_quantity`.
+
+`tests/corpus/CANDIDATES.md` lists the expired patents considered for
+the corpus and why some were left out.
 
 A value a patent prints that the engine does not reproduce, after the
 transcription has been re-read verbatim, goes in `"stated_unmatched"`
@@ -106,8 +114,36 @@ checked: a test only keeps the record current. It never belongs in
 `"stated"` with a widened tolerance.
 
 `test_corpus_lensfiles.py` writes every corpus lens and reference
-sample to a Code V file (a zoom lens whole), reads it back and checks
-each configuration against its snapshot, with no warnings either way.
+sample to a Code V file (a zoom lens whole) and a Zemax file, reads it
+back and checks each configuration against its snapshot, with no
+warnings either way (a Zemax file may lose only what its test lists).
+
+## Other programs
+
+`test_reference_programs.py` compares Kestrova with ray-optics and
+Optiland on every corpus lens and reference sample: first-order values to
+1e-8 relative and real rays to 1e-6 mm, at the d line. The programs run
+outside the test suite, in their own environment, and their results are
+committed in `tests/references/programs`; regenerate them after changing
+a corpus lens or the lens-file writers:
+
+```bash
+cd backend
+python -m tools.reference_inputs                   # Kestrova's env
+.venv-references/Scripts/python tools/reference_programs.py
+```
+
+(see `tools/reference_programs.py` for setting up `.venv-references`).
+A test fails when the committed inputs no longer match what Kestrova
+writes, or when the results were computed from other inputs.
+
+## Validation report
+
+`python -m tools.validation_report` writes VALIDATION.md at the
+repository root: every stated patent value and every reference-program
+comparison with the numbers, the closed-form checks, and what is not
+validated yet. Regenerate it with the corpus or the reference results,
+and for each release.
 
 `python -m tools.benchmark_optimize` times an optimization of the
 corpus's long aspheric lens with the compiled and the NumPy traces.
@@ -134,7 +170,9 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | Script console | Isolation, time limit, and refusal of non-loopback clients, Host headers and Origins | `test_scripting_reports` |
 | Compiled trace | The Numba kernel against the NumPy trace, ray by ray | `test_fasttrace` |
 | Ray aiming | Aimed rays, traced on their own, cross the real stop at the requested point: ordinary lenses, and the corpus fisheye and wide-angles out to 89 degrees | `test_fasttrace`, `test_wide_angle_aiming` |
-| Patent lenses | Focal length, back focus, exit pupil and lens length stated in eight patents (telephoto, Gauss, fisheye, two wide-angles, an eight-element aspheric lens, a zoom, a catadioptric) | `test_corpus_published` |
+| Patent lenses | Focal lengths, back focus, image distance, magnification, element and group focal lengths, Petzval sums, exit pupil and lens length stated in 18 expired patents (telephoto, Gauss, fisheye, wide-angles, retrofocus, Tessar, Cooke triplet, apochromat, telescope objective, microscope objective, eyepiece, F-theta, CRT projection with plastic aspheres, aspheric camera lenses, two zooms, a catadioptric) | `test_corpus_published` |
+| Closed forms of prescriptions | Welford's thin-lens Seidel sums over bending and conjugates; a plate's exact real-ray focus shift and Seidel sums; an ellipsoidal mirror imaging focus to focus | `test_closed_forms` |
+| Other programs | ray-optics and Optiland on every corpus lens and sample: first order to 1e-8, real rays to 1e-6 mm, at the d line | `test_reference_programs` |
 | Desktop engine | User-data folder, the served interface, the free port and `KESTROVA_PORT` line, exiting when its input closes, the kernel cache folder | `test_desktop_backend`, `test_cad_layout` |
 
 Robustness tests (`test_edge_cases`, `test_numerical_stability`,

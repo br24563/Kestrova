@@ -1,0 +1,226 @@
+"""
+Write VALIDATION.md, the validation report (ROADMAP.md, Phase A, A10).
+
+    python -m tools.validation_report      (from backend/)
+
+It is generated from the same data the tests check, so it shows what the
+test suite holds, with the numbers: every value a patent states against
+what Kestrova computes (tests/test_corpus_published.py), and Kestrova
+against ray-optics and Optiland (tests/test_reference_programs.py). The
+closed-form checks (tests/test_closed_forms.py and the older closed-form
+files) are listed by what they cover. Regenerate it after any change to the
+corpus or the reference results, and for each release.
+"""
+
+from __future__ import annotations
+
+import math
+import warnings
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "VALIDATION.md"
+
+
+def _fmt(v: float) -> str:
+    if v == 0 or not math.isfinite(v):
+        return f"{v:g}"
+    digits = max(0, 6 - int(math.floor(math.log10(abs(v)))) - 1)
+    return f"{v:.{min(digits, 8)}f}"
+
+
+def published_section() -> list[str]:
+    from tests.corpus import corpus_entries, printed_value, stated_quantity, tolerance
+
+    lines = [
+        "## Published designs",
+        "",
+        "Each lens is transcribed from a patent (expired, so public domain) and "
+        "checked against every value the patent states. A check passes when "
+        "Kestrova's value lies within half the stated value's last printed "
+        "digit plus how far the rounding of the printed prescription can move "
+        "it. Aperture and field are inputs, never checks; each lens file's notes "
+        "say what was assumed (tests/corpus/lenses).",
+        "",
+        "| Lens | Form | Quantity | Patent | Kestrova | Difference | Tolerance | |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    n_pass = n_all = 0
+    for e in corpus_entries():
+        for i, name in enumerate(e["stated"]):
+            computed = stated_quantity(e, name)
+            printed = printed_value(e, name)
+            tol = tolerance(e, name)
+            ok = abs(computed - printed) <= tol
+            n_all += 1
+            n_pass += ok
+            lines.append(
+                f"| {e['id'] if i == 0 else ''} | {e['form'] if i == 0 else ''} | "
+                f"{name} | {e['stated'][name]['printed']} | {_fmt(computed)} | "
+                f"{computed - printed:+.2g} | {tol:.2g} | {'pass' if ok else 'FAIL'} |"
+            )
+    lines += ["", f"{n_pass} of {n_all} stated values agree.", ""]
+    unmatched = [
+        (e, k, v)
+        for e in corpus_entries()
+        for k, v in e.get("stated_unmatched", {}).items()
+    ]
+    if unmatched:
+        lines += [
+            "Values a patent prints that Kestrova does not reproduce, with the reason:",
+            "",
+        ]
+        for e, k, v in unmatched:
+            lines.append(
+                f"- {e['id']}, {k}: printed {v['printed']}, computed {v['computed']}. {v['note']}"
+            )
+        lines.append("")
+    return lines
+
+
+def reference_section() -> list[str]:
+    from tests.test_reference_programs import (
+        FIRST_ORDER_REL,
+        KNOWN,
+        RAY_MM,
+        RESULTS,
+        kestrova,
+    )
+
+    lines = [
+        "## Kestrova against ray-optics and Optiland",
+        "",
+        "Every corpus lens and reference sample, written by Kestrova as a Code V "
+        "file for ray-optics (BSD-3-Clause) and a Zemax file for Optiland (MIT), "
+        "at the d line with each glass a model glass of Kestrova's d-line index. "
+        "Compared: effective focal length, image distance and paraxial image "
+        "height (threshold "
+        f"{FIRST_ORDER_REL:g} relative), and where rays crossing the real stop at "
+        "(px, py) times its paraxial radius meet the image surface (threshold "
+        f"{RAY_MM:g} mm). How the rays are aimed is in tools/reference_programs.py.",
+        "",
+        "| Lens | Program | Version | First order, worst | Rays compared | Rays, worst (mm) | |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    errors = []
+    for lens_id in sorted(RESULTS):
+        data = RESULTS[lens_id]
+        mine = None
+        for program, ref in data["programs"].items():
+            if "error" in ref:
+                errors.append(
+                    f"- {lens_id}, {program} {ref['version']}: {ref['error']}"
+                )
+                lines.append(
+                    f"| {lens_id} | {program} | {ref['version']} | | | | cannot read |"
+                )
+                continue
+            if mine is None:
+                mine = kestrova(lens_id, data["pupil_points"])
+            fo = max(
+                abs(mine["first_order"][k] - v) / abs(v)
+                for k, v in ref["first_order"].items()
+                if v
+            )
+            worst, n, theirs_missing, mine_missing = 0.0, 0, 0, 0
+            for a_row, b_row in zip(mine["rays"], ref["rays"]):
+                for a, b in zip(a_row, b_row):
+                    if b is None:  # the program could not trace it: skipped
+                        theirs_missing += 1
+                        continue
+                    if a is None:  # traced by the program, not by Kestrova
+                        mine_missing += 1
+                        continue
+                    worst = max(worst, abs(a[0] - b[0]), abs(a[1] - b[1]))
+                    n += 1
+            ok = fo <= FIRST_ORDER_REL and worst <= RAY_MM and not mine_missing
+            note = f"{n}"
+            if mine_missing:
+                note += f", {mine_missing} not traced by Kestrova"
+            if theirs_missing:
+                note += f", {theirs_missing} not traced by {program}"
+            verdict = (
+                "pass" if ok else ("known" if (lens_id, program) in KNOWN else "FAIL")
+            )
+            lines.append(
+                f"| {lens_id} | {program} | {ref['version']} | {fo:.1e} | {note} | "
+                f"{worst:.1e} | {verdict} |"
+            )
+    lines.append("")
+    reasons = sorted(set(KNOWN.values()))
+    if reasons:
+        lines += [
+            "Known differences (marked 'known' above; the test expects them to fail until fixed):",
+            "",
+        ]
+        for reason in reasons:
+            cases = sorted(
+                f"{lens} ({program})"
+                for (lens, program), r in KNOWN.items()
+                if r == reason
+            )
+            lines.append(f"- {reason} Affects: {', '.join(cases)}.")
+        lines.append("")
+    if errors:
+        lines += [
+            "What a program could not read (these lenses are checked by the other program, or not at all):",
+            "",
+        ]
+        lines += errors + [""]
+    return lines
+
+
+CLOSED_FORMS = [
+    "## Closed forms",
+    "",
+    "Expected values written out in the tests from textbook formulas or exact geometry:",
+    "",
+    "- Thin-lens Seidel sums S_I to S_V against Welford's closed forms, over five "
+    "bendings and three conjugates; a plane-parallel plate's exact real-ray focus "
+    "shift and Seidel sums; an ellipsoidal mirror imaging focus to focus without "
+    "aberration (tests/test_closed_forms.py).",
+    "- Thick-lens focal length and back focus (lensmaker), conjugates of a relay, an "
+    "ideal lens and an on-axis paraboloid without aberration, exact defocus "
+    "wavefront, Airy radius, encircled energy and the diffraction MTF of a perfect "
+    "lens (tests/test_scientific_validation.py).",
+    "- Paraxial imaging, two-lens focal lengths, Snell's law and total internal "
+    "reflection, Airy and MTF cutoff, catalog indices and Abbe numbers, ABCD "
+    "matrices (tests/test_validation_suite.py); Seidel spherical aberration of a "
+    "mirror (h^2/4R), the Petzval sum, and third-order scaling laws "
+    "(tests/test_seidel.py).",
+    "",
+]
+
+NOT_YET = [
+    "## Not validated yet",
+    "",
+    "- Colour: the reference programs are compared at the d line only, because each "
+    "models dispersion from nd and V its own way.",
+    "- Diffraction MTF, PSF and wavefront on real designs, and tolerancing, are "
+    "checked against closed forms and Kestrova's own consistency checks "
+    "(TESTING.md), not yet against another program.",
+    "- Tilted and decentered systems: the off-axis three-mirror anastigmat of "
+    "US 4,265,510 needs decenter-and-return surfaces (ROADMAP.md, B1).",
+    "- Fields of 90 degrees or more (ROADMAP.md, B1).",
+    "",
+]
+
+
+def main() -> None:
+    warnings.simplefilter("ignore")
+    lines = [
+        "# Validation report",
+        "",
+        f"Generated by `python -m tools.validation_report` on {date.today().isoformat()} "
+        "(ROADMAP.md, Phase A). The tests named here hold every number below; "
+        "this file is their summary.",
+        "",
+    ]
+    lines += published_section() + reference_section() + CLOSED_FORMS + NOT_YET
+    OUT.write_text("\n".join(lines), encoding="utf-8")
+    print(f"wrote {OUT}")
+
+
+if __name__ == "__main__":
+    main()
