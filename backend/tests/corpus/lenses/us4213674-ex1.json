@@ -1,0 +1,32 @@
+{
+  "id": "us4213674-ex1",
+  "name": "Tessar, f/2.8, f = 1",
+  "form": "Tessar",
+  "citation": "US 4,213,674 (Canon, Momiyama, 1980), 'Tessar form photographic lens', Embodiment 1.",
+  "url": "https://patents.google.com/patent/US4213674A/en",
+  "index_line": "d (587.6 nm) assumed: the patent does not name the line",
+  "field_deg": 26.0,
+  "epd_mm": 0.357142857,
+  "notes": [
+    "Transcribed from the Embodiment 1 table on Google Patents (repeated verbatim in claim 4). The '=' of N2 = 1.72825 is missing in the text. The patent's printed sum D = 0.37617 and TL = 1.165 agree with the transcription.",
+    "The lens is normalised to f = 1 (lengths in units of f; read here as millimetres).",
+    "The patent puts the diaphragm behind the third group without a distance: the stop row is placed right after the last surface. It does not affect the stated values checked here, which are paraxial.",
+    "Aperture and field are inputs, not checks: EPD = 1 / 2.8, half field 26 deg from 2w = 52 deg.",
+    "The patent's per-surface aberration table (I, II, III, P, V) states no stop position, field or convention, so only its stop- and field-independent Petzval sum is checked."
+  ],
+  "surfaces": [
+    {"r": 0.37900, "t": 0.10760, "nd": 1.77250, "vd": 49.6},
+    {"r": 0.98440, "t": 0.07974},
+    {"r": -1.02330, "t": 0.02239, "nd": 1.72825, "vd": 28.5},
+    {"r": 0.34765, "t": 0.03144},
+    {"r": 1.77096, "t": 0.02239, "nd": 1.50137, "vd": 56.4},
+    {"r": 0.37510, "t": 0.11261, "nd": 1.78590, "vd": 44.2},
+    {"r": -0.64400, "t": 0.0},
+    {"r": null, "t": null, "stop": true, "label": "diaphragm"}
+  ],
+  "printed_decimals": {"r": 5, "t": 5},
+  "stated": {
+    "image_distance": {"printed": "0.78886", "unit": "f"},
+    "petzval_sum": {"printed": "0.2381", "unit": "1/f"}
+  }
+}

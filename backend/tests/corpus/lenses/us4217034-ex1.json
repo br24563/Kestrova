@@ -1,0 +1,41 @@
+{
+  "id": "us4217034-ex1",
+  "name": "Retrofocus wide angle, f/2.5, 85 deg, F = 100",
+  "form": "retrofocus",
+  "citation": "US 4,217,034 (Asahi Optical, Sugiyama, 1980), 'Retrofocus type wide angle photographic lens', Example 1.",
+  "url": "https://patents.google.com/patent/US4217034A/en",
+  "index_line": "d (587.6 nm) assumed: the patent does not name the line",
+  "field_deg": 42.5,
+  "epd_mm": 40.0,
+  "notes": [
+    "Transcribed from the verbatim Example 1 text on Google Patents. The text labels the L4 thickness 'd8 = 34.93' in d7's place; it is d7. The spacings sum to 174.88 against the printed sum d = 174.87, a rounding difference.",
+    "The stop lies between L4 and L5 without a printed distance: it is placed at the start of that air space (r8 to r9, 11.87). The values checked here are paraxial and do not depend on it.",
+    "Aperture and field are inputs, not checks: EPD = 100 / 2.5, half field 42.5 deg from the 85 deg angle of view.",
+    "The printed Petzval sum is for the lens scaled to F = 100: it is checked as the Petzval sum times the focal length."
+  ],
+  "surfaces": [
+    {"r": 276.34, "t": 13.26, "nd": 1.51633, "vd": 64.1},
+    {"r": 1748.71, "t": 0.41},
+    {"r": 93.95, "t": 7.19, "nd": 1.51112, "vd": 60.5},
+    {"r": 42.38, "t": 22.69},
+    {"r": 201.92, "t": 4.90, "nd": 1.51454, "vd": 54.7},
+    {"r": 42.00, "t": 14.98},
+    {"r": 116.47, "t": 34.93, "nd": 1.74077, "vd": 27.8},
+    {"r": -208.58, "t": 0.0},
+    {"r": null, "t": 11.87, "stop": true, "label": "stop"},
+    {"r": -1869.36, "t": 16.04, "nd": 1.58913, "vd": 61.1},
+    {"r": -66.96, "t": 0.57},
+    {"r": -118.34, "t": 10.88, "nd": 1.80518, "vd": 25.4},
+    {"r": 139.95, "t": 9.64},
+    {"r": -360.80, "t": 14.03, "nd": 1.51633, "vd": 64.1},
+    {"r": -66.60, "t": 0.41},
+    {"r": 402.67, "t": 13.08, "nd": 1.51633, "vd": 64.1},
+    {"r": -157.14, "t": null}
+  ],
+  "printed_decimals": {"r": 2, "t": 2},
+  "stated": {
+    "efl": {"printed": "100", "unit": "mm"},
+    "image_distance": {"printed": "156.241", "unit": "mm"},
+    "petzval_sum_f": {"printed": "0.151", "unit": "1/F"}
+  }
+}

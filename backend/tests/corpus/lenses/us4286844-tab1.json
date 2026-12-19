@@ -1,0 +1,93 @@
+{
+  "id": "us4286844-tab1",
+  "name": "Nagler ultrawide eyepiece, 90 deg, F = 10",
+  "form": "eyepiece (afocal in use)",
+  "citation": "US 4,286,844 (Nagler, 1981), 'Ultrawide angle flat field eyepiece', Table I (FIG. 1).",
+  "url": "https://patents.google.com/patent/US4286844A/en",
+  "index_line": "d (587.6 nm) assumed: the patent prints n and v without naming the line",
+  "field_deg": 45.0,
+  "epd_mm": 2.5,
+  "notes": [
+    "Transcribed from the Table I text on Google Patents (millimetres), in the table's order LI, LII, LIII, LIV. The text reads the elements 'from the viewer to the field lens', so the table runs from the eye: the lens is traced from the eye's side, with collimated light, as eyepieces are designed. The patent states no sign convention; the table's signs are kept.",
+    "Neither checked value depends on that reading: the focal length and the Petzval sum are the same traced either way.",
+    "The field stop D lies between LIII and LIV (l3 = 10.9 to it, l4 = 29.6 beyond it); it is not a surface here. The image distance is not printed: the last spacing is the paraxial image solve.",
+    "Field and aperture are inputs, not checks: half field 45 deg (the stated 90 deg apparent field); the stop is the first surface with a 2.5 mm pupil (an f/4 objective at F = 10). The eye relief (about 1.4F) is approximate and not used.",
+    "Radii and spacings are printed to 0.1 mm and indices to three decimals, so the rounding tolerances are wide."
+  ],
+  "surfaces": [
+    {
+      "r": -75.6,
+      "t": 8.4,
+      "nd": 1.62,
+      "vd": 60.3,
+      "stop": true
+    },
+    {
+      "r": -12.7,
+      "t": 1.5,
+      "nd": 1.717,
+      "vd": 29.5
+    },
+    {
+      "r": -25.2,
+      "t": 0.5
+    },
+    {
+      "r": 52.9,
+      "t": 16.8,
+      "nd": 1.62,
+      "vd": 60.3
+    },
+    {
+      "r": -25.2,
+      "t": 1.5,
+      "nd": 1.717,
+      "vd": 29.5
+    },
+    {
+      "r": -52.9,
+      "t": 0.5
+    },
+    {
+      "r": 29.9,
+      "t": 8.4,
+      "nd": 1.62,
+      "vd": 60.3
+    },
+    {
+      "r": 75.6,
+      "t": 40.5
+    },
+    {
+      "r": -23.5,
+      "t": 1.5,
+      "nd": 1.62,
+      "vd": 60.3
+    },
+    {
+      "r": 14.0,
+      "t": 3.8,
+      "nd": 1.717,
+      "vd": 29.5
+    },
+    {
+      "r": 37.6,
+      "t": null
+    }
+  ],
+  "printed_decimals": {
+    "r": 1,
+    "t": 1,
+    "nd": 3
+  },
+  "stated": {
+    "efl": {
+      "printed": "10",
+      "unit": "mm"
+    },
+    "petzval_radius_f": {
+      "printed": "18.83",
+      "unit": "F"
+    }
+  }
+}
