@@ -1,5 +1,5 @@
 """
-Tests for lens meshes and CAD export (optics.nsc.cad.lens_mesh, export).
+Tests for lens meshes and CAD export (optics.cad.lens_mesh, export).
 
 Expected values come from independent references:
 - the volume of a spherical lens from the cap integral
@@ -29,7 +29,7 @@ from optics.models import (
     ThickLens,
     ThinLens,
 )
-from optics.nsc.cad import (
+from optics.cad import (
     export_mesh,
     export_obj,
     export_ply,
@@ -38,7 +38,7 @@ from optics.nsc.cad import (
     import_obj,
     import_stl,
 )
-from optics.nsc.cad.lens_mesh import merge_meshes, system_meshes
+from optics.cad.lens_mesh import merge_meshes, system_meshes
 
 R1, R2, T, D = 0.05, -0.08, 0.006, 0.025
 

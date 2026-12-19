@@ -13,7 +13,7 @@ import math
 import numpy as np
 
 from .mesh import Mesh, Triangle, Vertex
-from ...models import OpticalSystem, ThickLens, ThinLens, Mirror
+from ..models import OpticalSystem, ThickLens, ThinLens, Mirror
 
 
 def _sag(radius: float, conic: float, r: np.ndarray) -> np.ndarray:

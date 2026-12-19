@@ -477,62 +477,6 @@ export async function healthCheck(): Promise<{
   return response.json();
 }
 
-export interface StrayLightResult {
-  paths: Array<{
-    path_id: number;
-    source_surface: number;
-    scatter_surface: number;
-    relative_intensity: number;
-    path_type: string;
-    description: string;
-  }>;
-  n_paths: number;
-}
-
-export async function analyzeStrayLight(
-  system: OpticalSystem,
-  sourceAngle: number = 30,
-  brdfModel: string = "lambertian",
-  diffuseFraction: number = 0.01,
-): Promise<StrayLightResult> {
-  const response = await fetch(`${API_BASE}/analyze/straylight`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      system,
-      source_angle: sourceAngle,
-      brdf_model: brdfModel,
-      diffuse_fraction: diffuseFraction,
-    }),
-  });
-  if (!response.ok) {
-    throw new Error(
-      `Failed to analyze stray light: ${await errorDetail(response)}`,
-    );
-  }
-  return response.json();
-}
-
-export interface PSTResult {
-  angles: number[];
-  pst_db: number[];
-}
-
-export async function computePST(
-  system: OpticalSystem,
-  angles: number[] = [5, 10, 15, 20, 25, 30, 35, 40, 45],
-): Promise<PSTResult> {
-  const response = await fetch(`${API_BASE}/analyze/pst`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ system, angles }),
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to compute PST: ${await errorDetail(response)}`);
-  }
-  return response.json();
-}
-
 /** POST JSON to the backend, surfacing FastAPI's error detail on failure. */
 async function postJson<T>(
   path: string,

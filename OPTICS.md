@@ -654,13 +654,15 @@ Reference wavelengths: d line 587.56 nm (helium), e line 546.07 nm
 ## Key Assumptions and Limits
 
 1. Sequential tracing: each ray meets the surfaces in a fixed order.
-   Non-sequential tracing lives in `optics/nsc` and is separate.
+   Non-sequential tracing is out of scope (ROADMAP.md); the prototype
+   was archived at the git tag `archive/non-sequential`.
 2. Ideal thin lenses are aberration-free by construction (see above).
 3. Polychromatic analyses sample the wavelengths you list.
 4. Coatings and polarization are traced through the prescription for
    transmittance, diattenuation, retardance and ghosts. The MTF and PSF
    use the scalar wavefront (amplitude apodization from coatings and
-   polarization is not included). Scatter is modelled in `optics/nsc`.
+   polarization is not included). Scattered light is not traced; BRDF
+   models and their total integrated scatter are in `optics/radiometry`.
 5. First-order values (EFL, BFL, pupils, solves) are computed at the
    reference wavelength, `analysis_settings.wavelength`, which defaults to
    550 nm and is independent of the order of `wavelengths`.

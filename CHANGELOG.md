@@ -4,7 +4,61 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed (project files)
+- Projects are stored as a versioned document (`format_version`, a
+  committed JSON Schema per version; see PROJECT_FORMAT.md). Projects
+  saved before open unchanged; a project from a newer Kestrova is refused
+  with a message instead of being read with parts dropped.
+
+### Changed (lens files)
+- `/api/export` writes `.seq` and `.zmx` with the same writers as
+  `/api/lens/export` and returns their `warnings`. The legacy writers and
+  readers `optics.io.export_seq`, `export_zmx`, `import_seq` and
+  `import_zmx` are removed; use `optics.io.lensfile`.
+
+### Removed
+- Non-sequential tracing, which was not connected to the lens: the
+  `optics.nsc` tracer, `optics.nonsequential` (stray-light paths and PST
+  on component systems), the non-sequential `optics.components` (fold
+  mirror, prism, splitter), and the endpoints `/api/nsc/trace`,
+  `/api/nsc/examples`, `/api/analyze/straylight` and `/api/analyze/pst`.
+  The code is kept at the git tag `archive/non-sequential`. Ghost
+  analysis is unaffected.
+- The CAD meshes moved from `optics.nsc.cad` to `optics.cad`.
+
+### Docs
+- README and TESTING.md state what the tests check against, and which
+  checks compare the engine with itself; README lists what `.seq` and
+  `.zmx` reading covers. ROADMAP.md is rewritten around the 1.0 plan.
+
 ### Added (lens files)
+- Zemax files saved by OpticStudio open correctly:
+  - UTF-16 files open in the script API too, not only through the app;
+  - only the field and wavelength slots FTYP says are in use are read
+    (OpticStudio stores 24 wavelength slots, so 21 extra wavelengths were
+    read);
+  - field type 3 (real image height) is read as paraxial image heights,
+    with a warning; it was read as angles;
+  - apertures follow OpticStudio, which clips rays at CLAP/FLAP apertures
+    and not at semi-diameters: a semi-diameter without an aperture reads
+    as automatic (every one was fixed), and CLAP's minimum radius as an
+    obscuration;
+  - an object-space NA aperture (OBNA), several configurations,
+    coatings, hidden surfaces and a non-default environment are reported,
+    and the keywords not interpreted are listed on one line.
+- Zemax files written by Kestrova give each clear aperture a circular
+  aperture (`CLAP`), carrying a central obscuration, so OpticStudio clips
+  rays where Kestrova does; odd aspheres are written as `TYPE ODDASPHE`.
+  Every corpus lens goes through a Zemax file in the tests.
+- Code V material names: SPECIAL catalog materials (crystals, plastics,
+  water) read as Kestrova's own, discontinued Schott and Ohara glasses as
+  their lead-free successors, fictitious glass codes (`611.572`) and
+  six-digit catalog codes, each with a warning where the data differ.
+  Glasses from a private catalog (PRV) are rejected with a message.
+- Code V apertures with a surface or qualifier: `CIR Sk r`, and
+  `CIR [Sk] OBS r` as the surface's central obscuration, which Code V
+  files now also carry when written. `CIR EDG` (an edge aperture) and
+  other qualifiers are listed in the warnings; they made reading fail.
 - Code V files carry the zoom table: `ZOO n` and one `ZOO` row per zoomed
   radius, thickness, conic, aperture, decenter, object distance, pupil or
   field, and `THC`/`CCY Sk Zi 0` for zoomed variables. Configuration names

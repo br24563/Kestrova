@@ -18,8 +18,6 @@ import os
 from pathlib import Path
 from typing import Literal, Optional
 
-import numpy as np
-
 from fastapi import FastAPI, HTTPException, UploadFile, File, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -1485,16 +1483,13 @@ async def lens_import(file: UploadFile = File(...)):
     """
     from optics.io.lensfile import read_lens_file
 
+    from optics.io.lensfile import decode_lens_file
+
     raw = await file.read()
     try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        try:
-            text = raw.decode("utf-16")  # OpticStudio may save UTF-16
-        except UnicodeDecodeError:
-            raise HTTPException(
-                status_code=400, detail="The file is not a text lens file"
-            )
+        text = decode_lens_file(raw)  # OpticStudio saves UTF-16
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     try:
         result = read_lens_file(text, file.filename or "")
         return {"lens": result.lens, "warnings": result.warnings}
@@ -1614,8 +1609,11 @@ async def save_system(request: SaveSystemRequest):
     Returns:
         Metadata for the saved system.
     """
+    from optics.io import project
+
     system_json = request.system.model_dump_json()
-    lens_json = request.lens.model_dump_json() if request.lens else None
+    # the lens is stored as a versioned project document (PROJECT_FORMAT.md)
+    lens_json = project.dumps(request.lens) if request.lens else None
     system_id = db_save_system(request.name, system_json, lens_json=lens_json)
     saved = db_get_system(system_id)
     return SystemMetadata(
@@ -1640,9 +1638,19 @@ async def load_system(system_id: int):
     Raises:
         HTTPException: If the system id does not exist.
     """
+    from optics.io import project
+
     saved = db_get_system(system_id)
     if saved is None:
         raise HTTPException(status_code=404, detail=f"System {system_id} not found.")
+    if saved["lens_json"] is not None:
+        # stored as a project document of any version up to the current
+        # one; returned as the lens itself, upgraded
+        try:
+            lens = project.loads(saved["lens_json"])
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        saved = {**saved, "lens_json": lens.model_dump_json()}
     return SavedSystemResponse(**saved)
 
 
@@ -1734,104 +1742,6 @@ async def delete_system(system_id: int):
 # ---------------------------------------------------------------------------
 # Advanced Optimization Endpoints
 # ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Non-Sequential Analysis Endpoints
-# ---------------------------------------------------------------------------
-
-
-class StrayLightRequest(BaseModel):
-    """Request body for stray light analysis."""
-
-    system: OpticalSystem
-    source_angle: float = 30.0
-    brdf_model: str = "lambertian"
-    diffuse_fraction: float = 0.01
-
-
-@app.post("/api/analyze/straylight")
-async def analyze_stray_light(request: StrayLightRequest):
-    """
-    Analyze stray light paths in the optical system.
-
-    Args:
-        request: Contains the system and analysis parameters.
-
-    Returns:
-        List of stray light paths sorted by intensity.
-    """
-    from optics.nonsequential import analyze_stray_light, BRDFParameters
-
-    try:
-        brdf_params = BRDFParameters(
-            model=request.brdf_model,
-            diffuse_fraction=request.diffuse_fraction,
-        )
-
-        stray_paths = analyze_stray_light(
-            request.system,
-            source_angle=request.source_angle,
-            brdf_params=brdf_params,
-        )
-
-        return {
-            "paths": [
-                {
-                    "path_id": p.path_id,
-                    "source_surface": p.source_surface,
-                    "scatter_surface": p.scatter_surface,
-                    "relative_intensity": p.relative_intensity,
-                    "path_type": p.path_type,
-                    "description": p.description,
-                }
-                for p in stray_paths
-            ],
-            "n_paths": len(stray_paths),
-        }
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-class PSTRequest(BaseModel):
-    """Request body for Point Source Transmittance analysis."""
-
-    system: OpticalSystem
-    angles: list[float] = [5, 10, 15, 20, 25, 30, 35, 40, 45]
-    brdf_model: str = "lambertian"
-    diffuse_fraction: float = 0.01
-
-
-@app.post("/api/analyze/pst")
-async def compute_pst_endpoint(request: PSTRequest):
-    """
-    Compute Point Source Transmittance (PST) vs angle.
-
-    PST measures the stray light rejection capability of a system.
-
-    Args:
-        request: Contains the system and angle range.
-
-    Returns:
-        PST values in dB for each angle.
-    """
-    from optics.nonsequential import compute_pst, BRDFParameters
-
-    try:
-        brdf_params = BRDFParameters(
-            model=request.brdf_model,
-            diffuse_fraction=request.diffuse_fraction,
-        )
-
-        angles = np.array(request.angles)
-        pst_values = compute_pst(request.system, angles, brdf_params)
-
-        return {
-            "angles": request.angles,
-            "pst_db": pst_values.tolist(),
-        }
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ---------------------------------------------------------------------------
@@ -2009,13 +1919,33 @@ async def export_design(request: ExportRequest):
     - sag: Sag table
     - iso10110: ISO 10110 optical drawing
 
+    zmx and seq convert the system to its prescription and write it with
+    the same writers as /api/lens/export (optics.io.lensfile), so one
+    design gives one file whichever endpoint writes it.
+
     Args:
         request: Contains the system and desired format.
 
     Returns:
-        Exported file content as string.
+        Exported file content as string, with ``warnings`` for zmx and seq
+        (what the format cannot carry).
     """
-    from optics.io import export_zmx, export_seq
+    if request.format in ("zmx", "seq"):
+        from optics.io.lensfile import write_codev, write_zemax
+
+        try:
+            lens = _ld.from_system(request.system)
+            write = write_codev if request.format == "seq" else write_zemax
+            content, warnings = write(lens)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return {
+            "format": request.format,
+            "content": content,
+            "filename": f"design.{request.format}",
+            "warnings": warnings,
+        }
+
     from optics.io.drawings import (
         generate_lens_drawing,
         generate_iso10110_drawing,
@@ -2032,11 +1962,7 @@ async def export_design(request: ExportRequest):
         ) as f:
             filepath = f.name
 
-        if request.format == "zmx":
-            export_zmx(request.system, filepath)
-        elif request.format == "seq":
-            export_seq(request.system, filepath)
-        elif request.format == "svg":
+        if request.format == "svg":
             generate_lens_drawing(request.system, filepath, format="svg")
         elif request.format == "bom":
             generate_bom(request.system, filepath, format="text")
@@ -2064,264 +1990,6 @@ async def export_design(request: ExportRequest):
 
 
 # ---------------------------------------------------------------------------
-# Non-Sequential Ray Tracing Endpoints
-# ---------------------------------------------------------------------------
-
-
-class NSCSourceRequest(BaseModel):
-    """NSC source configuration."""
-
-    name: str = "Source"
-    position: list[float] = [0, 0, 0]
-    direction: list[float] = [0, 0, 1]
-    intensity: float = 1.0
-    wavelength: float = 550.0  # nm
-    num_rays: int = 1000
-    source_type: str = "point"  # point, lambertian, collimated
-    half_angle: float = 30.0  # degrees
-
-
-class NSCObjectRequest(BaseModel):
-    """NSC object configuration."""
-
-    name: str = "Object"
-    object_type: str = "sphere"  # sphere, cylinder, box, lens, aspheric
-    position: list[float] = [0, 0, 0]
-    material: Optional[str] = None
-    radius: float = 25.0
-    length: float = 10.0
-    half_width: float = 25.0
-    half_height: float = 25.0
-    radius1: float = 50.0
-    radius2: float = -50.0
-    thickness: float = 10.0
-    reflectivity: float = 0.0
-    transmission: float = 1.0
-    absorption: float = 0.0
-    aspheric_coeffs: list[float] = []
-    conic: float = 0.0
-
-
-class NSCDetectorRequest(BaseModel):
-    """NSC detector configuration."""
-
-    name: str = "Detector"
-    position: list[float] = [0, 0, 100]
-    normal: list[float] = [0, 0, -1]
-    width: float = 25.0
-    height: float = 25.0
-    pixels_x: int = 100
-    pixels_y: int = 100
-
-
-class NSCTraceRequest(BaseModel):
-    """NSC trace request."""
-
-    sources: list[NSCSourceRequest]
-    objects: list[NSCObjectRequest]
-    detectors: list[NSCDetectorRequest]
-    max_order: int = 10
-    min_intensity: float = 1e-6
-
-
-@app.post("/api/nsc/trace")
-async def nsc_trace(request: NSCTraceRequest):
-    """
-    Run non-sequential ray tracing.
-
-    Traces rays through a system of 3D objects with splitting and scattering.
-
-    Args:
-        request: NSC system configuration.
-
-    Returns:
-        Tracing results including detector data.
-    """
-    from optics.nsc import (
-        NSCSystem,
-        Source,
-        Detector,
-        Object3D,
-        Vector3,
-        NSCTracer,
-        AsphericSurface,
-    )
-
-    try:
-        system = NSCSystem(
-            max_order=request.max_order, min_intensity=request.min_intensity
-        )
-
-        # Add sources
-        for src_req in request.sources:
-            source = Source(
-                name=src_req.name,
-                position=Vector3(*src_req.position),
-                direction=Vector3(*src_req.direction),
-                intensity=src_req.intensity,
-                wavelength=src_req.wavelength * 1e-9,  # nm to m
-                num_rays=src_req.num_rays,
-                source_type=src_req.source_type,
-                half_angle=src_req.half_angle,
-            )
-            system.add_source(source)
-
-        # Add objects
-        for obj_req in request.objects:
-            if obj_req.object_type == "aspheric":
-                obj = AsphericSurface(
-                    name=obj_req.name,
-                    position=Vector3(*obj_req.position),
-                    radius=obj_req.radius1,
-                    conic=obj_req.conic,
-                    aspheric_coeffs=obj_req.aspheric_coeffs,
-                    aperture_radius=obj_req.radius,
-                    material=obj_req.material,
-                )
-            else:
-                obj = Object3D(
-                    name=obj_req.name,
-                    object_type=obj_req.object_type,
-                    position=Vector3(*obj_req.position),
-                    material=obj_req.material,
-                    radius=obj_req.radius,
-                    length=obj_req.length,
-                    half_width=obj_req.half_width,
-                    half_height=obj_req.half_height,
-                    radius1=obj_req.radius1,
-                    radius2=obj_req.radius2,
-                    thickness=obj_req.thickness,
-                    reflectivity=obj_req.reflectivity,
-                    transmission=obj_req.transmission,
-                    absorption=obj_req.absorption,
-                )
-            system.add_object(obj)
-
-        # Add detectors
-        for det_req in request.detectors:
-            detector = Detector(
-                name=det_req.name,
-                position=Vector3(*det_req.position),
-                normal=Vector3(*det_req.normal),
-                width=det_req.width,
-                height=det_req.height,
-                pixels_x=det_req.pixels_x,
-                pixels_y=det_req.pixels_y,
-            )
-            system.add_detector(detector)
-
-        # Run trace
-        tracer = NSCTracer(system)
-        results = tracer.trace()
-
-        return _make_serializable(results)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@app.get("/api/nsc/examples")
-async def nsc_examples():
-    """
-    Get example NSC systems.
-
-    Returns predefined example configurations for common NSC scenarios.
-    """
-    return {
-        "examples": [
-            {
-                "name": "Single Lens Focus",
-                "description": "Collimated beam focused by a single lens",
-                "sources": [
-                    {
-                        "name": "Collimated",
-                        "position": [0, 0, 0],
-                        "direction": [0, 0, 1],
-                        "source_type": "collimated",
-                        "num_rays": 1000,
-                    }
-                ],
-                "objects": [
-                    {
-                        "name": "Lens",
-                        "object_type": "lens",
-                        "position": [0, 0, 50],
-                        "radius1": 25,
-                        "radius2": -25,
-                        "thickness": 10,
-                        "material": "N-BK7",
-                    }
-                ],
-                "detectors": [
-                    {
-                        "name": "Focus",
-                        "position": [0, 0, 100],
-                        "width": 10,
-                        "height": 10,
-                        "pixels_x": 50,
-                        "pixels_y": 50,
-                    }
-                ],
-            },
-            {
-                "name": "Mirror Reflection",
-                "description": "Beam reflected by a spherical mirror",
-                "sources": [
-                    {
-                        "name": "Source",
-                        "position": [0, 0, 0],
-                        "direction": [0, 0, 1],
-                        "source_type": "collimated",
-                        "num_rays": 500,
-                    }
-                ],
-                "objects": [
-                    {
-                        "name": "Mirror",
-                        "object_type": "sphere",
-                        "position": [0, 0, 50],
-                        "radius": 100,
-                        "reflectivity": 0.95,
-                    }
-                ],
-                "detectors": [
-                    {
-                        "name": "Detector",
-                        "position": [0, 0, 100],
-                        "width": 50,
-                        "height": 50,
-                    }
-                ],
-            },
-            {
-                "name": "Lambertian Source",
-                "description": "LED-like source with Lambertian distribution",
-                "sources": [
-                    {
-                        "name": "LED",
-                        "position": [0, 0, 0],
-                        "direction": [0, 0, 1],
-                        "source_type": "lambertian",
-                        "half_angle": 30,
-                        "num_rays": 10000,
-                    }
-                ],
-                "objects": [],
-                "detectors": [
-                    {
-                        "name": "Detector",
-                        "position": [0, 0, 50],
-                        "width": 50,
-                        "height": 50,
-                        "pixels_x": 100,
-                        "pixels_y": 100,
-                    }
-                ],
-            },
-        ]
-    }
-
-
-# ---------------------------------------------------------------------------
 # CAD Import Endpoints
 # ---------------------------------------------------------------------------
 
@@ -2339,7 +2007,7 @@ async def cad_import(file: UploadFile = File(...)):
     Returns:
         Mesh data and statistics.
     """
-    from optics.nsc.cad import import_cad_file
+    from optics.cad import import_cad_file
     from pathlib import Path
     import tempfile
 
@@ -2391,7 +2059,7 @@ async def cad_formats():
     Returns:
         Dictionary of supported formats and their capabilities.
     """
-    from optics.nsc.cad import get_supported_formats
+    from optics.cad import get_supported_formats
 
     return get_supported_formats()
 
@@ -2420,8 +2088,8 @@ async def cad_export(request: CADExportRequest):
     Returns:
         Exported file content.
     """
-    from optics.nsc.cad import export_mesh
-    from optics.nsc.cad.lens_mesh import system_meshes, merge_meshes
+    from optics.cad import export_mesh
+    from optics.cad.lens_mesh import system_meshes, merge_meshes
     import tempfile
 
     try:

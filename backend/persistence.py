@@ -7,9 +7,12 @@ sqlite3 module — no external database server or paid service required.
 
 Each project stores the serialized OpticalSystem (the system the
 analyses run on) and, when it was saved from the Lens Data Editor, the
-serialized LensData with its variables, solves, pickups, constraints and
-merit function. Projects saved before the lens was stored have no lens
-(``lens_json`` is NULL).
+lens with its variables, solves, pickups, constraints and merit function
+as a versioned project document (``optics.io.project``,
+PROJECT_FORMAT.md). This module stores the text as given; the API writes
+and upgrades it. Projects saved before the format was versioned hold the
+bare lens JSON (format version 0), and those saved before the lens was
+stored have none (``lens_json`` is NULL).
 
 Database file location: ``$KESTROVA_DATA_DIR/optical_systems.db`` when that
 variable is set (the desktop app sets it to its user-data folder), the

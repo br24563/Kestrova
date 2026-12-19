@@ -1,7 +1,7 @@
 import math
 from dataclasses import dataclass, field
 
-from .nsc.cad.mesh import Mesh, Triangle, Vertex
+from .cad.mesh import Mesh, Triangle, Vertex
 from .models import OpticalSystem, ThinLens, ThickLens
 
 

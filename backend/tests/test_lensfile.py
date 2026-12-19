@@ -279,10 +279,8 @@ class TestErrors:
         assert "TYPE PARAXIAL" in LF.write_zemax(lens)[0]
 
     def test_incomplete_or_unknown_files(self):
-        with pytest.raises(ValueError, match="object surface"):
-            LF.read_codev("S 10 1\nSI 0 0\n")
-        with pytest.raises(ValueError, match="image surface"):
-            LF.read_codev("SO 0 1e20\nS 10 1\n")
+        with pytest.raises(ValueError, match="No surfaces"):
+            LF.read_codev("WL 550\nGO\n")
         with pytest.raises(ValueError, match="not in the material catalog"):
             LF.read_codev("SO 0 1e20\nSTO 10 1 UNOBTAINIUM\nSI 0 0\n")
         with pytest.raises(ValueError, match="not supported"):
@@ -294,6 +292,238 @@ class TestErrors:
         res = LF.read_codev("SO 0 1e20\nS 50 5 NBK7_SCHOTT\nS -50 90\nSI 0 0\n")
         assert res.lens.surfaces[0].is_stop
         assert any("No stop" in w for w in res.warnings)
+
+
+class TestCodeVApertures:
+    """CIR with qualifiers, on hand-written files (lens units mm): a plain
+    CIR is the clear aperture, CIR OBS a central obscuration of that
+    radius, CIR EDG an edge aperture Kestrova has no field for."""
+
+    LENS = "DIM M\nWL 550\nEPD 10\nSO 0 1e20\nSTO 50 5 NBK7_SCHOTT\n{s1}S -50 90\n{s2}SI 0 0\n"
+
+    def read(self, s1="", s2=""):
+        return LF.read_codev(self.LENS.format(s1=s1, s2=s2))
+
+    def test_obscuration_on_the_current_surface(self):
+        res = self.read(s1="CIR 12\nCIR OBS 2\n")
+        s = res.lens.surfaces[0]
+        assert s.semi_diameter == pytest.approx(0.012)
+        assert s.obscuration_semi == pytest.approx(0.002)
+        assert not any("CIR" in w for w in res.warnings)
+
+    def test_qualifiers_on_a_numbered_surface(self):
+        res = self.read(s2="CIR S1 OBS 2\nCIR S2 11\n")
+        assert res.lens.surfaces[0].obscuration_semi == pytest.approx(0.002)
+        assert res.lens.surfaces[1].semi_diameter == pytest.approx(0.011)
+
+    def test_lower_case_qualifier(self):
+        res = self.read(s1="cir obs 2\n")
+        assert res.lens.surfaces[0].obscuration_semi == pytest.approx(0.002)
+
+    def test_edge_aperture_is_listed_and_leaves_the_clear_aperture(self):
+        res = self.read(s1="CIR 12\nCIR EDG 13\n")
+        assert res.lens.surfaces[0].semi_diameter == pytest.approx(0.012)
+        assert any("Surface 0" in w and "CIR EDG" in w for w in res.warnings)
+
+    def test_unknown_qualifier_is_listed(self):
+        res = self.read(s1="CIR HOL 3\n")
+        assert res.lens.surfaces[0].semi_diameter is None
+        assert res.lens.surfaces[0].obscuration_semi is None
+        assert any("CIR HOL" in w for w in res.warnings)
+
+    def test_zoomed_qualified_aperture_is_listed(self):
+        text = self.LENS.format(s1="", s2="").replace(
+            "SI 0 0\n", "SI 0 0\nZOO 2\nZOO CIR S1 EDG 12 13\n"
+        )
+        res = LF.read_codev(text)
+        assert any("ZOO CIR S1" in w for w in res.warnings)
+
+    def test_bad_surface_number(self):
+        res = self.read(s2="CIR S9 OBS 2\n")
+        assert any("CIR S9" in w and "no such surface" in w for w in res.warnings)
+
+    def test_obscuration_round_trips_through_codev(self):
+        lens = doublet()
+        lens.surfaces[1].semi_diameter = 0.012
+        lens.surfaces[1].obscuration_semi = 0.003
+        text, warnings = LF.write_codev(lens)
+        assert "CIR OBS 3" in text
+        assert not any("obscuration" in w for w in warnings)
+        back = LF.read_codev(text).lens
+        assert back.surfaces[1].obscuration_semi == pytest.approx(0.003, rel=1e-14)
+        assert back.surfaces[1].semi_diameter == pytest.approx(0.012, rel=1e-14)
+
+    def test_zemax_still_reports_the_obscuration(self):
+        lens = doublet()
+        lens.surfaces[1].obscuration_semi = 0.003
+        assert any("obscuration" in w for w in LF.write_zemax(lens)[1])
+
+
+#: A synthetic lens in the syntax OpticStudio 2025 writes (line layouts
+#: checked against a file it saved; the lens itself is made up): 8-field
+#: FTYP with the field and wavelength counts, 24 wavelength slots of which
+#: the first FTYP-count are used, DIAM <value> <0 automatic | 1 fixed> ...,
+#: and circular (CLAP min max) and floating (FLAP) apertures.
+OPTICSTUDIO = """VERS 251111 60 1154525 01154525
+MODE SEQ
+NAME Synthetic singlet
+AUTH
+UNIT MM X W X CM MR CPMM LU
+{aperture}
+ENVD 20 1 0
+GFAC 0 0
+GCAT SCHOTT
+RAIM 0 0 1 1 0 0 0 0 0 1
+FTYP {ftype} 0 2 3 0 0 0 2
+XFLN 0 0 0 0 0 0 0 0 0 0 0 0
+YFLN 0 5 0 0 0 0 0 0 0 0 0 0
+FWGN 1 1 1 1 1 1 1 1 1 1 1 1
+VDXN 0 0
+VDYN 0 0
+VCXN 0 0
+VCYN 0 0
+""" + "".join(
+    f"WAVM {k} {w} 1\n"
+    for k, w in enumerate([0.58756, 0.48613, 0.65627] + [0.55] * 21, start=1)
+) + """PWAV 1
+SURF 0
+  TYPE STANDARD
+  CURV 0.0 0 0 0 0 ""
+  HIDE 0 0 0 0 0 0 0 0 0 0 0 0 0
+  DISZ INFINITY
+SURF 1
+  SSID 3
+  STOP
+  TYPE STANDARD
+  CURV 0.02 0 0 0 0 ""
+  COAT MGF2
+  HIDE 0 0 0 0 0 0 0 0 0 0 0 0 0
+  MIRR 2 0
+  SLAB 4
+  DISZ 5
+  GLAS N-BK7 0 0 1.5 40 0 0 0 0 0 0
+  DIAM 6 1 0 0 1 ""
+  MEMA 6.5 0 0 0 1 ""
+  CLAP {clap_min} 6 0
+SURF 2
+  TYPE STANDARD
+  CURV -0.02 0 0 0 0 ""
+  HIDE 0 0 0 0 0 0 0 0 0 0 0 0 0
+  DISZ 45
+  DIAM 5.8 1 0 0 1 ""
+  FLAP 0 5.8 0
+SURF 3
+  TYPE STANDARD
+  CURV 0.0 0 0 0 0 ""
+  HIDE 0 0 0 0 0 0 0 0 0 0 0 0 0
+  DISZ 0
+  DIAM 2.5 0 0 0 1 ""
+SURF 4
+  TYPE STANDARD
+  CURV 0.0 0 0 0 0 ""
+  DISZ 0
+  DIAM 1 0 0 0 1 ""
+BLNK
+TOL TOFF   0   0 0 0   0 0 0 0 0
+MNUM {mnum} 1
+MOFF   0   1 "" 0 0 0 1 1 0 0.0 "" 0
+"""
+
+
+def opticstudio(aperture="ENPD 10", ftype=2, clap_min=0, mnum=1):
+    return OPTICSTUDIO.format(
+        aperture=aperture, ftype=ftype, clap_min=clap_min, mnum=mnum
+    )
+
+
+class TestOpticStudioFiles:
+
+    def test_counts_from_ftyp(self):
+        res = LF.read_zemax(opticstudio())
+        lens = res.lens
+        assert lens.wavelengths == pytest.approx([587.56e-9, 486.13e-9, 656.27e-9])
+        assert len(lens.fields) == 2
+        assert lens.fields[1].y == pytest.approx(0.005)
+        assert lens.field_type == "paraxial_image_height"
+        assert lens.entrance_pupil_diameter == pytest.approx(0.010)
+
+    def test_apertures(self):
+        s = LF.read_zemax(opticstudio(clap_min=1.5)).lens.surfaces
+        assert s[0].semi_diameter == pytest.approx(0.006)  # CLAP max
+        assert s[0].obscuration_semi == pytest.approx(0.0015)  # CLAP min
+        assert s[1].semi_diameter == pytest.approx(0.0058)  # FLAP at DIAM
+        assert s[2].semi_diameter is None  # DIAM automatic, no aperture
+
+    def test_only_what_matters_is_listed(self):
+        res = LF.read_zemax(opticstudio())
+        coat = [w for w in res.warnings if "COAT" in w]
+        assert coat and "Surface 0" in coat[0]
+        unread = [w for w in res.warnings if "not interpreted" in w]
+        assert len(unread) == 1  # one line, not one per keyword
+        for quiet in ("ENVD", "GFAC", "MNUM", "MOFF", "HIDE", "GCAT"):
+            assert quiet not in " ".join(res.warnings)
+
+    def test_real_image_height_fields(self):
+        res = LF.read_zemax(opticstudio(ftype=3))
+        assert res.lens.field_type == "paraxial_image_height"
+        assert any("real image height" in w for w in res.warnings)
+
+    def test_object_space_na_is_reported(self):
+        res = LF.read_zemax(opticstudio(aperture="OBNA 0.05 0"))
+        assert res.lens.entrance_pupil_diameter is None
+        assert any("OBNA" in w and "0.05" in w for w in res.warnings)
+
+    def test_several_configurations_are_reported(self):
+        res = LF.read_zemax(opticstudio(mnum=3))
+        assert any("3 configurations" in w for w in res.warnings)
+
+    def test_environment_other_than_20c_1atm_is_reported(self):
+        text = opticstudio().replace("ENVD 20 1 0", "ENVD 35 1 0")
+        assert any("ENVD" in w for w in LF.read_zemax(text).warnings)
+
+    def test_both_odd_asphere_spellings_read(self):
+        for spelling in ("ODDASPHE", "ODDASPH"):
+            text = opticstudio().replace(
+                '  TYPE STANDARD\n  CURV -0.02 0 0 0 0 ""',
+                f'  TYPE {spelling}\n  CURV -0.02 0 0 0 0 ""\n  PARM 3 1e-5',
+            )
+            s = LF.read_zemax(text).lens.surfaces[1]
+            assert s.surface_type == "odd_asphere"
+
+    def test_odd_asphere_is_written_with_the_8_letter_code(self):
+        lens = doublet()
+        lens.surfaces[2].surface_type = "odd_asphere"
+        lens.surfaces[2].odd_coefficients = [2e-3]
+        assert "TYPE ODDASPHE\n" in LF.write_zemax(lens)[0]
+
+    def test_written_apertures_clip_in_opticstudio(self):
+        """A Kestrova clear aperture is written with a circular aperture
+        (OpticStudio does not clip rays at a semi-diameter alone) and reads
+        back the same."""
+        lens = doublet()
+        lens.surfaces[1].semi_diameter = 0.012
+        lens.surfaces[1].obscuration_semi = 0.003
+        text, warnings = LF.write_zemax(lens)
+        assert "DIAM 12 1 0 0 1" in text and "CLAP 3 12 0" in text
+        assert not any("obscuration" in w for w in warnings)
+        back = LF.read_zemax(text).lens.surfaces[1]
+        assert back.semi_diameter == pytest.approx(0.012, rel=1e-14)
+        assert back.obscuration_semi == pytest.approx(0.003, rel=1e-14)
+
+    def test_files_from_older_kestrova_keep_their_apertures(self):
+        """Kestrova wrote DIAM with one field and no aperture: read as fixed."""
+        text = opticstudio().replace('  DIAM 2.5 0 0 0 1 ""', "  DIAM 2.5")
+        assert LF.read_zemax(text).lens.surfaces[2].semi_diameter == pytest.approx(0.0025)
+
+    def test_utf16_files_open(self, tmp_path):
+        """OpticStudio saves UTF-16 with a byte-order mark."""
+        import kestrova
+
+        raw = opticstudio().encode("utf-16")
+        assert LF.decode_lens_file(raw).startswith("VERS")
+        path = tmp_path / "singlet.zmx"
+        path.write_bytes(raw)
+        assert len(kestrova.open_lens(path).data.surfaces) == 3
 
 
 def test_endpoints():
@@ -313,8 +543,8 @@ def test_endpoints():
         assert up.status_code == 200
         back = LensData.model_validate(up.json()["lens"])
         assert summary(back) == pytest.approx(summary(lens), rel=1e-12, abs=1e-15)
-    bad = client.post("/api/lens/import", files={"file": ("x.seq", "S 1 2\n", "text/plain")})
-    assert bad.status_code == 400 and "object surface" in bad.json()["detail"]
+    bad = client.post("/api/lens/import", files={"file": ("x.seq", "WL 550\n", "text/plain")})
+    assert bad.status_code == 400 and "No surfaces" in bad.json()["detail"]
     para = LensData(
         surfaces=[LensSurface(surface_type="paraxial", focal_length=0.1, is_stop=True,
                               semi_diameter=0.005, thickness=0.1)],

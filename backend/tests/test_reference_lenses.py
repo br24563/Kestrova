@@ -391,7 +391,7 @@ class TestOddAsphere:
 
     def test_zemax_reader_reports_unsupported_terms(self):
         text, _ = write_zemax(_odd_lens())
-        text = text.replace("TYPE ODDASPH", "TYPE ODDASPH\n  PARM 1 0.5\n  PARM 2 0.1")
+        text = text.replace("TYPE ODDASPHE", "TYPE ODDASPHE\n  PARM 1 0.5\n  PARM 2 0.1")
         res = read_zemax(text)
         assert any("r^1 asphere term" in w for w in res.warnings)
         assert any("r^2 asphere term" in w for w in res.warnings)

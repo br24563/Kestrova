@@ -2,20 +2,29 @@
 
 ## The rule
 
-Every test compares the engine with something it did not compute:
+A validation test compares the engine with something it did not
+compute:
 
 - a closed form;
 - a published design and its published results;
 - vendor catalog data;
-- another program's output;
-- an exact Monte Carlo.
+- another program's output.
 
-The engine is never checked against its own formulas. When a test and
-the code disagree, find out which one is right before changing either.
+When a test and the code disagree, find out which one is right before
+changing either.
 
-The one deliberate exception is the corpus's regression layer (below):
-frozen snapshots of the engine's own results, kept in their own file and
-labelled as regression data, so they are never mistaken for validation.
+Some tests are consistency checks instead: they compare two parts of
+the engine, so they catch regressions but prove nothing about accuracy.
+Name them as such, never as validation. They are:
+
+- the corpus's regression layer (below): frozen snapshots of the
+  engine's own results, kept in their own file;
+- FFT MTF against Hopkins MTF;
+- the tolerancing's wavefront-differential prediction against its exact
+  Monte Carlo run.
+
+Independent validation across many designs is Phase A of
+[ROADMAP.md](./ROADMAP.md).
 
 ## Size
 
@@ -24,8 +33,9 @@ labelled as regression data, so they are never mistaken for validation.
 | Backend (pytest) | about 1,500 | `backend/tests/`, one file per area |
 | Frontend (Vitest) | about 170 | beside the components (`*.test.tsx`), plus `src/__tests__` and `src/*.test.ts` |
 
-CI fails if the backend's coverage of `optics/` drops below 80%. It is
-about 86% now. `pytest -q` prints the current count.
+CI fails if the backend's coverage of `optics/` drops below 80%. It was
+87% in December 2026 (`pytest --cov=optics` prints the current figure);
+`pytest -q` prints the current count.
 
 ## Running
 

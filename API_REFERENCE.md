@@ -551,14 +551,6 @@ Chromatic aberration analysis.
 }
 ```
 
-#### POST /api/analyze/straylight
-
-Stray light path analysis.
-
-#### POST /api/analyze/pst
-
-Point Source Transmittance vs angle.
-
 ### Export
 
 #### POST /api/export
@@ -574,6 +566,11 @@ Export to various formats.
 ```
 
 **Supported formats:** `zmx`, `seq`, `svg`, `bom`, `sag`, `iso10110`
+
+`zmx` and `seq` convert the component system to its prescription and use
+the writers of `/api/lens/export`, adding `warnings` (what the format
+cannot carry) to the response. A system the format cannot express, such
+as an ideal lens in `seq`, is a 400.
 
 ### AI assistant
 
@@ -628,14 +625,19 @@ List saved projects.
 
 Save a project: `{ "name", "system", "lens" }`. `lens` (optional) is the
 editor's `LensData`, kept with its variables, solves, pickups,
-constraints and merit function. Saving under an existing name replaces
-that project (and its lens, which is cleared when none is sent).
+constraints and merit function. The lens is stored as a versioned
+project document ([PROJECT_FORMAT.md](./PROJECT_FORMAT.md)). Saving under
+an existing name replaces that project (and its lens, which is cleared
+when none is sent).
 
 #### GET /api/systems/{id}
 
 Load a project: `{ "id", "name", "system_json", "lens_json",
-"created_at", "updated_at" }`. `lens_json` is null for a project saved
-without a lens, including every project saved before lenses were kept.
+"created_at", "updated_at" }`. `lens_json` is the lens itself (not the
+envelope), upgraded from whatever project format it was saved in. It is
+null for a project saved without a lens, including every project saved
+before lenses were kept. A project saved by a newer Kestrova gives 400
+with a message asking for an update.
 
 #### DELETE /api/systems/{id}
 
@@ -668,16 +670,12 @@ Delete a project.
 - `POST /api/validate`: a system → its warnings (overlapping components,
   an object after the first lens, ...).
 
-#### Meshes, non-sequential tracing and radiometry
+#### Meshes and radiometry
 
 - `GET /api/cad/formats`; `POST /api/cad/export` `{ "system", "format":
   "stl" | "obj" | "ply", "binary": true }`: meshes of a component
   system. The lens's STEP and IGES solids come from `/api/lens/export`.
-  `POST /api/cad/import` (file upload) reads STL, OBJ, STEP and IGES
-  geometry for non-sequential work.
-- `GET /api/nsc/examples`; `POST /api/nsc/trace` `{ "sources", "objects",
-  "detectors", "max_order": 10, "min_intensity": 1e-6 }`: non-sequential
-  ray tracing with splitting and scattering.
+  `POST /api/cad/import` (file upload) reads STL and OBJ meshes.
 - `GET /api/radiometry/brdf`: the reference BRDF surfaces, each set by
   its total integrated scatter.
 

@@ -1,55 +1,53 @@
-# Roadmap: bringing Kestrova to Code V level
+# Roadmap: Kestrova 1.0 and beyond
 
-This document compares Kestrova with Code V, lists the gaps and sets out
-the work that closes them.
+Kestrova's goal is professional-tier sequential design of imaging lenses:
+camera, microscope, telescope and machine-vision optics. This roadmap
+sets out what 1.0 means, the work that gets there, and what comes after.
 
-**Summary.** Kestrova covers the core loop of a conventional
-imaging-lens design: prescription, exact rays, constrained optimization,
-wavefront tolerancing, diffraction MTF, and file and CAD output. Its
-methods deliberately follow Code V. It is not yet at Code V level in
-breadth, in speed on aspheric systems, or in accuracy proven across many
-designs. Parity for rotationally symmetric imaging lenses is a realistic
-target. Full parity is a multi-year effort.
+**Basis.** The decisions below were settled in December 2026 after the
+research in [PROFESSIONAL_TIER_RESEARCH.md](PROFESSIONAL_TIER_RESEARCH.md),
+which holds the evidence: Kestrova's code, CODE V and OpticStudio
+documentation, and the open-source peers. Where this roadmap and that
+report differ, this roadmap is current.
 
-**Basis.** The comparison comes from reading Kestrova's code and
-documentation (November 2026, after version 0.4.0) and a few timings. No
-results were compared with Code V itself, and the Code V feature list is
-from general knowledge of the program: check option names against its
-documentation before relying on them.
+## Decisions
+
+| #   | Decision               | Choice                                                                                                                                                                                                |
+| --- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Users                  | Imaging-lens designers first. Illumination, AR/HUD and stray light are out of scope for now.                                                                                                          |
+| 2   | Model                  | Free and open source (Apache-2.0), community-supported. Enough code signing that Windows and macOS do not warn on install. No paid tier until users ask for one.                                      |
+| 3   | CODE V                 | Not used for Kestrova development: no CODE V reference data, sample files, sample pass counts or CODE V sessions for Kestrova work. See [CODE V and validation](#code-v-and-validation).              |
+| 4   | Validation             | Independent references anyone can rerun: closed forms, ray-optics and Optiland, and about 25 published designs. Thresholds in [Phase A](#phase-a-trust).                                              |
+| 5   | Order                  | Trust before features. Phase B starts once Phase A's gate passes.                                                                                                                                     |
+| 6   | 1.0                    | 1.0 is Phase A plus Phase B. Releases stay 0.x until then. Phase C breadth comes after 1.0.                                                                                                           |
+| 7   | Non-sequential         | Out of scope. `nsc/` and `nonsequential.py` move to an archive tag.                                                                                                                                   |
+| 8   | Project file           | A documented, versioned project format with automatic upgrades.                                                                                                                                       |
+| 9   | Lens files             | `.seq` reads and writes, tested on Kestrova-written and public-domain lenses. `.zmx` reading is first-class; writing is best effort and lists what it cannot carry. No `.zos`. One writer per format. |
+| 10  | Platforms              | Windows and macOS on Apple Silicon first-class; Linux built in CI and community-supported; Intel Macs unsupported, with a warning that the compiled trace is missing.                                 |
+| 11  | Merit-function targets | Added when real designs need them, not to match OpticStudio's count.                                                                                                                                  |
+| 12  | Derivatives            | Profile before rewriting. Parallel finite differences first; analytic derivatives only if derivatives dominate.                                                                                       |
+| 13  | Records                | Decisions live here, in root-level docs. No separate ADR folder.                                                                                                                                      |
 
 ## Where Kestrova stands
 
-| Area | Kestrova today | Code V | Gap |
-|---|---|---|---|
-| Lens data | Solves, pickups, zoom table, field table with vignetting, 11 surface types | Dozens of surface types, several decenter types, non-sequential surface ranges | Medium |
-| Ray trace | Exact 3D with ray aiming; compiled kernel for every surface type | Compiled throughout | Small: Python around the kernel still costs time |
-| Optimization | Damped least squares with exact constraints; 19 property kinds | Same method; hundreds of constraints, any ray datum, user-defined, MTF | Large |
-| Global search | Sobol multi-start | Global Synthesis | Large |
-| Tolerancing | Fast wavefront-differential method, 13 types, RMS wavefront only, one configuration | Also MTF, distortion and other metrics; irregularity, wedge, asphere, homogeneity; all zooms | Large |
-| Image analysis | FFT and Hopkins MTF, PSF, encircled energy, through-focus, field plots, Seidel | Adds line spread, footprint, distortion grid, full-field maps, fifth order | Medium |
-| Physical optics | Polarization trace, coatings, paraxial Gaussian beam, scalar PSF | Vector PSF, diffraction beam propagation, partial coherence, fiber coupling | Large |
-| Stray light, thermal | Exact double-bounce ghosts, temperature and pressure | Adds narcissus, illumination | Small to medium |
-| Manufacturing | ISO 10110 drawings, STEP/IGES, report | Test-plate fitting, cost, weight, cam, interferogram data | Medium |
-| Interchange | `.seq` reads and writes about 35 commands and the zoom table at full precision; `.zmx` writes configuration 1 only | n/a | Medium |
-| Automation | Python API; console starts a fresh process per run | Macro language, command line, COM | Small |
-| Validation | 5 reference lenses plus closed forms | Decades of industrial use | Largest |
+As of version 0.5.0 (December 2026). Details and citations are in the
+research report.
 
-## Structural issues
+| Area            | Kestrova today                                                                                                     | Professional tools add                                                                | Gap     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | ------- |
+| Lens data       | Solves, pickups, zoom table, field table with vignetting, 11 surface types, coordinate breaks                      | F-number and NA apertures, fields of 90 degrees or more, decenter-and-return and bend | Medium  |
+| Ray trace       | Exact 3D with ray aiming; compiled kernel for every surface type                                                   | Compiled throughout                                                                   | Small   |
+| Optimization    | Damped least squares with exact constraints; 19 property kinds; finite-difference derivatives                      | Ray data at any surface, MTF, Zernike and user-defined targets                        | Large   |
+| Global search   | Sobol multi-start                                                                                                  | Dedicated global searches                                                             | Large   |
+| Tolerancing     | Wavefront-differential method, 13 types, RMS wavefront only, no cross terms, one configuration                     | Cross terms, MTF and other metrics, all zoom positions, more tolerance types          | Large   |
+| Image analysis  | FFT and Hopkins MTF, PSF, encircled energy, through-focus, field plots, Seidel                                     | Line spread, footprint, distortion grid, full-field maps, fifth order                 | Medium  |
+| Physical optics | Polarization trace, coatings, paraxial Gaussian beam, scalar PSF                                                   | Huygens and vector PSF, beam propagation, fiber coupling                              | Large   |
+| Manufacturing   | ISO 10110 drawings, STEP/IGES, report                                                                              | Test-plate fitting, cost, weight, cam curves, interferogram data                      | Medium  |
+| Interchange     | `.seq` reads and writes about 35 commands and the zoom table at full precision; `.zmx` writes configuration 1 only | Wider `.seq` and `.zmx` coverage                                                      | Medium  |
+| Project files   | Lens JSON in SQLite with no format version                                                                         | Versioned, documented formats                                                         | Small   |
+| Validation      | Closed forms, ray-optics on one triplet, patent-stated values for eight patents, regression snapshots              | Results checked against independent references across many designs                    | Largest |
 
-These are not missing features. They slow every later phase, so Phase 1
-deals with them.
-
-- **The analyses still run on the component model.** The lens is
-  converted to an `OpticalSystem` (`to_system`) for the `/api/analyze/*`
-  endpoints, and presets are component systems.
-- **Some modules are not connected to the prescription.** `grin/`,
-  `nsc/`, `physical/fiber.py`, `physical/diffraction.py` and
-  `wavefront.py` never reference `LensData`, so their features cannot be
-  used on a real lens.
-
-## Plan
-
-### Phase 1: foundation (done, December 2026)
+## Done: Phase 1, foundation (December 2026)
 
 - Extend the compiled kernel to every surface type. **Done.**
 - Retire the legacy modules and make `LensData` the only design model.
@@ -57,108 +55,198 @@ deals with them.
   old optimizer, tolerancer, component ghost analysis, batch, report and
   standards modules, and the unused AI endpoints are gone; the AI
   assistant, optimizer and tolerancer all work on lens data. Left:
-  1. `surfaces.py`, `mechanical.py` and `glass_optimization.py` are used
-     only by their own tests, but `optics/__init__.py` exports their
-     names, so removing them changes the public engine API.
-  2. Save projects as lens data. **Done:** projects keep the lens with
-     its variables, solves, pickups, constraints and merit function.
+  `surfaces.py`, `mechanical.py` and `glass_optimization.py` are used
+  only by their own tests, but `optics/__init__.py` exports their names,
+  so removing them changes the public engine API.
+- Save projects as lens data. **Done:** projects keep the lens with its
+  variables, solves, pickups, constraints and merit function.
 - Add a licence. **Done:** Apache-2.0 (LICENSE, NOTICE).
 - Build a regression corpus with stored first-order, exact-ray and MTF
-  results. **Done** (and growing toward 50 to 100 lenses): eight patent
-  examples (telephoto, Gauss, fisheye, two wide-angles, an eight-element
-  19-surface aspheric camera lens, a five-times zoom at three positions,
-  a Mangin-mirror catadioptric) checked against their stated values, and
-  the five reference samples, all with frozen snapshots that CI checks
-  on four platforms. Every corpus lens runs on the compiled kernel.
+  results. **Done:** eight patent examples (telephoto, Gauss, fisheye,
+  two wide-angles, an eight-element 19-surface aspheric camera lens, a
+  five-times zoom at three positions, a Mangin-mirror catadioptric)
+  checked against their stated values, and five reference samples, all
+  with frozen snapshots that CI checks on four platforms.
+- `.seq` files carry the zoom table, odd aspheres and every number at
+  full precision, and every corpus lens round-trips with no warnings
+  (`test_corpus_lensfiles`).
 
-*Done when* a 20-surface aspheric lens optimizes at kernel speed and the
-corpus runs in CI. **Met:** `python -m tools.benchmark_optimize`
-optimizes the 19-surface aspheric lens (16 radii, focal length held) in
-43 s with the compiled trace, against 7.6 hours with the NumPy trace
-(Windows desktop, December 2026). That lens also exposed a ray-surface
-intersection failure on strongly aspheric surfaces, now fixed.
+`python -m tools.benchmark_optimize` optimizes the 19-surface aspheric
+lens (16 radii, focal length held) in 43 s with the compiled trace,
+against 7.6 hours with the NumPy trace (Windows desktop, December 2026).
 
-### Phase 2: core design parity
+## Phase A: trust
 
-- **Fields at and beyond 90 degrees.** Angle fields of an object at
-  infinity are direction tangents, which end at 90 degrees, so the corpus
-  fisheye (92.5 degrees) is analysed to 89. Fisheyes need fields given as
-  direction cosines (or the angle itself) through first-order data,
-  field definitions and ray aiming.
-- **Operands and constraints:**
-  - any ray datum at any surface (height, incidence angle, path length);
-  - MTF at a frequency and field;
-  - user-defined operands written in Python.
-- **Tolerance types:** irregularity, wedge, conic and asphere terms,
-  index homogeneity.
-- **Tolerance metrics:** MTF and distortion besides RMS wavefront, and
-  all configurations in one run.
-- **Analyses:** footprint, line spread function, distortion grid,
-  Zernike fit across the field, fifth-order aberrations.
-- **Lens files:** read and write the zoom table, and widen the `.seq`
-  and `.zmx` coverage. **Started:** `.seq` files carry the zoom table,
-  odd aspheres (Code V's SPS ODD, from its reference manual) and every
-  number at full precision, and every corpus lens round-trips with no
-  warnings and results within the snapshots' round-off tolerances
-  (`test_corpus_lensfiles`), which meets the criterion below. Left:
-  reading Code V's own files. Of the 160 sample lenses Code V 2025.03
-  ships, 154 do not read yet: 117 use Code V's glass codes (`611.572`),
-  about 28 older catalog names (`BK7_SCHOTT`) or private glasses, and a
-  few aperture qualifiers (`CIR EDG`, `OBS`). Also the zoom table, image
-  solve and terms beyond r^8 in `.zmx`.
+Phase A's gate is that Kestrova's results agree with independent
+references, to the thresholds below, across a fixed set of designs.
+Most of the work is building those references; the rest clears up what
+would make a professional distrust the program.
 
-*Done when* the corpus lenses round-trip through `.seq` with no
-warnings.
+### Clean-up
 
-### Phase 3: global optimization
+- **A1. Docs that claim too much.** Done (December 2026). Correct README.md's "open and save"
+  wording for `.seq` and `.zmx` and its wording on what results are
+  checked against, and TESTING.md's coverage figure (86% against CI's
+  80.6%). State what is true today. Size S.
+- **A2. Archive non-sequential.** Done (December 2026). Tag the current state, then remove
+  `nsc/`, `nonsequential.py` and any endpoint or UI that exposes them.
+  Size S.
+- **A3. Versioned project format.** Done (December 2026). JSON with a `format_version` field
+  and a written schema, upgraded automatically on open, with a test per
+  version step. Size S to M.
+- **A4. One writer per format.** Done (December 2026). Retire the legacy `io.codev` and
+  `io.zemax` writers and route `/api/export` through `io.lensfile`.
+  Size S.
 
-- Replace multi-start with an escape-function or saddle-point search.
-- Add an advisor for where to place aspheres.
-- Benchmark against published global-search problems, such as the
-  monochromatic quartet.
+### Lens files
 
-*Done when* the search finds the published solutions of those problems.
+- **A5. `.seq` reading.** Done (December 2026): Code V's material
+  names (SPECIAL materials, lead-free successor glasses, glass codes such
+  as `611.572`, private catalogues rejected with a message) and aperture
+  qualifiers (`CIR [Sk] OBS` read and written as the central obscuration;
+  `CIR EDG` and other qualifiers listed in the warnings, since Kestrova
+  has no edge aperture). Tests use hand-written snippets and
+  Kestrova-written files, never CODE V's samples. Size M.
+- **A6. `.zmx` reading, first-class.** Done (December 2026): every
+  corpus lens goes through a `.zmx` file in `test_corpus_lensfiles`, and
+  the reader follows the layouts of a file OpticStudio 2025 saved (UTF-16,
+  FTYP counts, DIAM's automatic/fixed flag, CLAP/FLAP apertures). Left
+  until there is an OpticStudio file to check the syntax against:
+  multi-configuration rows (zoom), thickness solves and odd-asphere terms
+  beyond r^8, which are written as values or left out with a warning.
+  Test files are Kestrova-written or synthetic; OpticStudio's sample files
+  are not used (their licence has not been checked). Size M.
 
-### Phase 4: surfaces and systems
+### References
 
-- Anamorphic and biconic surfaces, reflective and linear gratings,
-  Fresnel surfaces and user-defined surfaces.
-- GRIN and birefringent materials in the prescription.
-- Decenter-and-return and bend.
-- Non-sequential surface ranges inside a sequential lens.
+- **A7. Closed forms.** Extend the existing layer (Airy, MTF, defocus,
+  analytic plate, decenter and fold checks) with paraxial formulas,
+  Seidel sums and exact cases such as a perfect mirror. Size S to M.
+- **A8. Open-source cross-checks.** A committed script runs ray-optics
+  (BSD-3-Clause) and Optiland (MIT) on Kestrova's own lens files and
+  writes their results, with each tool's version, into the repository.
+  CI compares Kestrova with those stored numbers without installing
+  either program. No third-party lens or sample files are copied in.
+  Size M.
+- **A9. Published designs.** About 25 designs, mainly from expired
+  patents, each with its source and any published performance data,
+  entered by hand. They cover spheres, even and odd aspheres, decenters,
+  zoom, mirrors, wide field and finite object. An agent proposes the
+  list; the maintainer approves it. Textbook examples are a fallback,
+  entered as numbers, never copied as files. Size M to L.
+- **A10. Validation report.** Tables of Kestrova against each reference,
+  in the docs and with each release. Size S.
 
-*Done when* each type has a closed-form or published check, as
-ARCHITECTURE.md requires for a new surface type.
+### Thresholds
 
-### Phase 5: physical optics
+| Quantity                            | Agreement required                       |
+| ----------------------------------- | ---------------------------------------- |
+| First-order data (EFL, BFL, pupils) | 1e-8 relative                            |
+| Real-ray intercepts                 | 1e-6 mm                                  |
+| OPD                                 | 1e-4 waves                               |
+| Diffraction MTF                     | 0.005 absolute, at the same sampling     |
+| Tolerance sensitivities             | 5% relative                              |
+| Monte Carlo yield                   | Within the statistical spread of the run |
 
-- Vector PSF with apodization from coatings and polarization.
-- Huygens PSF.
-- Diffraction beam propagation through the real lens.
-- Fiber coupling from the traced wavefront.
-- Partial coherence, narcissus and illumination.
+These apply where the reference is exact or is an independent program
+computing the same quantity. Where no reference offers a quantity
+(tolerancing, for example), closed-form cases stand in. A design that
+misses a threshold is either fixed or listed as a known, explained
+difference.
 
-*Done when* each analysis matches a closed form or a published result.
+_Done when_ A7 to A9 pass the thresholds on every design in the set and
+A10 is published.
 
-### Phase 6: manufacturing
+## Phase B: everyday design
 
-- Test-plate fitting.
-- Weight and cost.
-- Cam curves for zoom lenses.
-- Measured interferogram maps on surfaces.
-- As-built Monte Carlo output files.
+In this order. Setup items that the Phase A designs need may move into
+Phase A.
 
-*Done when* a toleranced design can go to a shop from Kestrova's output
-alone.
+- **B1. Lens setup.** Aperture by F-number, image NA and object NA, not
+  only entrance pupil diameter. Fields of 90 degrees or more: angle
+  fields are direction tangents, which end at 90 degrees, so the corpus
+  fisheye (92.5 degrees) is analysed only to 89; fisheyes need fields
+  given as direction cosines or the angle itself through first-order
+  data, field definitions and ray aiming. Decenter-and-return and bend.
+- **B2. Merit-function targets.** Real-ray data at any surface (heights,
+  angles, clearances, edge thickness); user-defined targets written in
+  Kestrova's Python scripting; MTF at chosen frequencies and fields;
+  Zernike terms. Further targets are added when real designs need them.
+- **B3. Tolerancing.** Cross terms between tolerances; MTF as a
+  performance measure beside RMS wavefront; all zoom positions in one
+  run.
+- **B4. Speed.** Profile optimization on the Phase A designs.
+  Parallelize the finite-difference evaluations first. Move to analytic
+  or automatic derivatives only if the profile shows derivatives
+  dominate.
 
-### Throughout: validation
+_Done when_ each item is validated against the Phase A references or a
+closed form. Phase A plus Phase B is 1.0.
 
-Cross-check against Code V output wherever someone with a licence can
-supply it. That is the only direct proof of parity. Until then the
-corpus, closed forms and other programs (ray-optics) stand in.
+## After 1.0: Phase C, breadth
 
-## Priorities
+Ordered by what users ask for.
 
-Phases 1 and 2 matter most: they make "works the way Code V does" hold
-for everyday lens design. Phases 4 to 6 can be reordered by what users
-need.
+- **Global optimization.** Replace multi-start with an escape-function
+  or saddle-point search; an advisor for where to place aspheres.
+  Benchmark against published problems such as the monochromatic
+  quartet.
+- **Physical optics.** Huygens PSF (including tilted image surfaces),
+  then vector PSF with apodization from coatings and polarization,
+  diffraction beam propagation through the real lens, and fiber coupling
+  from the traced wavefront.
+- **Tolerancing breadth.** Irregularity, wedge, conic and asphere terms,
+  index homogeneity; distortion and boresight metrics; fiber coupling,
+  polarization loss and Zernike-based tolerancing.
+- **Analyses.** Footprint, line spread function, distortion grid,
+  Zernike fit across the field, fifth-order aberrations; port
+  `wavefront.py` to lens data.
+- **Surfaces and materials.** Anamorphic and biconic surfaces,
+  reflective and linear gratings, Fresnel and user-defined surfaces; GRIN
+  and birefringent materials in the prescription; private glass
+  catalogues and more vendors.
+- **Lens files.** `.zmx` multi-configuration and more surface types;
+  terms beyond r^8.
+- **Manufacturing.** Test-plate fitting, weight and cost, cam curves for
+  zoom lenses, measured interferogram maps, as-built Monte Carlo output
+  files.
+
+Each new surface type or analysis needs a closed-form or published
+check, as ARCHITECTURE.md requires.
+
+## In parallel: product
+
+- **Signing.** Enough code signing that Windows and macOS installers
+  install without an unknown-publisher warning.
+- **Platforms.** A Linux build in CI. On Intel Macs, warn that the
+  compiled trace is missing.
+- **Reproducible builds.** Pinned dependency locks for release builds,
+  so results do not move with an upgrade of NumPy, SciPy or Numba.
+- **Code quality.** Fuller flake8 and stricter mypy on `optics/`; move
+  CPU-bound work in async endpoints off the event loop.
+- **Later.** Auto-update and an accessibility audit of the Lens Data
+  Editor.
+
+## Out of scope
+
+- Non-sequential ray tracing and stray-light analysis (archived; can
+  return from the tag if users ask).
+- OpticStudio's `.zos` format (no primary documentation found).
+- Matching OpticStudio's operand count.
+- A paid tier.
+
+## CODE V and validation
+
+Kestrova is not checked against CODE V. Keysight's Software End-User
+License Agreement (5991-3402, May 2025), which governs CODE V, grants use
+for internal business only (§3). §4.4 bars using the software to develop
+a product whose principal purpose is to compete with it or perform the
+same functions, and bars disclosing the results of any competitive
+analysis of it. §4.5 bars redistributing any part of it, and §2 counts
+its documentation and data as part of it. Kestrova does the same job,
+so CODE V output, sample lenses and pass counts are not used in its
+development. This changes only with written permission from Keysight.
+
+Reading and writing `.seq`, the format users keep their designs in, is
+unaffected: it is tested on Kestrova's own files and public-domain
+designs.

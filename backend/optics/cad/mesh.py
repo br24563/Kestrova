@@ -1,13 +1,14 @@
 """
 Mesh representation for CAD geometry.
 
-Provides triangle mesh structure for ray tracing imported CAD files.
+Provides the triangle mesh of imported and exported CAD geometry, with
+ray-mesh intersection.
 """
 
 from typing import Optional
 from dataclasses import dataclass, field
 import numpy as np
-from ..system import Vector3, Ray, HitPoint
+from .geometry import Vector3, Ray, HitPoint
 
 
 @dataclass

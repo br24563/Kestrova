@@ -92,45 +92,58 @@ class TestValidationWorkflow:
 class TestExportWorkflow:
     """Test export/import workflows."""
     
-    def test_export_to_zmx(self, tmp_path):
-        """Export system to ZMX format."""
-        from optics.io import export_zmx
-        
+    def test_export_to_zmx(self):
+        """/api/export writes a component system's Zemax file with the
+        lens-file writer."""
+        from fastapi.testclient import TestClient
+        from api.main import app
+
         system = create_default_system()
-        filepath = tmp_path / "test.zmx"
-        
-        export_zmx(system, filepath)
-        
-        assert filepath.exists()
-        content = filepath.read_text()
+        r = TestClient(app).post(
+            "/api/export",
+            json={"system": system.model_dump(mode="json"), "format": "zmx"},
+        )
+        assert r.status_code == 200
+        content = r.json()["content"]
         assert "MODE SEQ" in content
         assert "SURF" in content
         # Ideal thin lenses are written as Zemax paraxial surfaces.
         assert "TYPE PARAXIAL" in content
-    
-    def test_export_to_seq(self, tmp_path):
-        """Export system to Code V format."""
-        from optics.io import export_seq
-        
+        assert r.json()["warnings"] == []
+
+    def test_export_to_seq(self):
+        """/api/export's Code V file reads back as the same lens."""
+        from fastapi.testclient import TestClient
+        from api.main import app
+        from optics.io.lensfile import read_codev
         from optics.presets import get_preset_by_id
-        from optics.io import import_seq
+
         system = get_preset_by_id("thick_lens")["system"]
-        filepath = tmp_path / "test.seq"
-
-        export_seq(system, filepath)
-
-        assert filepath.exists()
-        back = import_seq(filepath)
-        lens = [c for c in back.components if c.type == "thick_lens"][0]
+        r = TestClient(app).post(
+            "/api/export",
+            json={"system": system.model_dump(mode="json"), "format": "seq"},
+        )
+        assert r.status_code == 200
+        back = read_codev(r.json()["content"]).lens
         orig = system.components[0]
-        assert lens.radius1 == pytest.approx(orig.radius1, rel=1e-6)
-        assert lens.radius2 == pytest.approx(orig.radius2, rel=1e-6)
-        assert lens.thickness == pytest.approx(orig.thickness, rel=1e-6)
+        glass = [s for s in back.surfaces if s.surface_type == "standard"]
+        assert 1 / glass[0].radius == pytest.approx(1 / orig.radius1, rel=1e-6)
+        assert 1 / glass[1].radius == pytest.approx(1 / orig.radius2, rel=1e-6)
+        assert glass[0].thickness == pytest.approx(orig.thickness, rel=1e-6)
 
-    def test_ideal_lens_has_no_code_v_equivalent(self, tmp_path):
-        from optics.io import export_seq
-        with pytest.raises(ValueError):
-            export_seq(create_default_system(), tmp_path / "x.seq")
+    def test_ideal_lens_has_no_code_v_equivalent(self):
+        from fastapi.testclient import TestClient
+        from api.main import app
+
+        r = TestClient(app).post(
+            "/api/export",
+            json={
+                "system": create_default_system().model_dump(mode="json"),
+                "format": "seq",
+            },
+        )
+        assert r.status_code == 400
+        assert "paraxial" in r.json()["detail"]
     
     def test_export_bom(self, tmp_path):
         """Export bill of materials."""
