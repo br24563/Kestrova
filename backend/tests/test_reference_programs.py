@@ -74,7 +74,10 @@ def kestrova(lens_id: str, pupil_points) -> dict:
 
 def same_numbers(a: str, b: str) -> bool:
     """The same lens file up to the last digits of its numbers, which differ
-    between platforms (round-off in solves and unit conversions)."""
+    between platforms (round-off in solves and unit conversions; a 12-digit
+    Code V glass code moves by a unit when an index solved to its printed
+    value differs by 1e-12). 1e-10 relative moves no compared result by
+    more than about 1e-9 mm."""
     ta, tb = a.split(), b.split()
     if len(ta) != len(tb):
         return False
@@ -85,7 +88,7 @@ def same_numbers(a: str, b: str) -> bool:
             fx, fy = float(x), float(y)
         except ValueError:
             return False
-        if abs(fx - fy) > 1e-12 * max(abs(fx), abs(fy)) + 1e-15:
+        if abs(fx - fy) > 1e-10 * max(abs(fx), abs(fy)) + 1e-15:
             return False
     return True
 
