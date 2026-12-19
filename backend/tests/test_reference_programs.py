@@ -72,25 +72,44 @@ def kestrova(lens_id: str, pupil_points) -> dict:
     }
 
 
+#: Lines holding clear apertures: set from real rays (the corpus's automatic
+#: apertures with a margin), so they vary more between platforms. They do
+#: not enter any compared result: rays are compared unclipped, and the
+#: margin keeps them clear of the apertures the Zemax file sets.
+APERTURE_KEYS = ("CIR", "DIAM", "CLAP")
+
+
 def same_numbers(a: str, b: str) -> bool:
     """The same lens file up to the last digits of its numbers, which differ
     between platforms (round-off in solves and unit conversions; a 12-digit
     Code V glass code moves by a unit when an index solved to its printed
-    value differs by 1e-12). 1e-10 relative moves no compared result by
-    more than about 1e-9 mm."""
-    ta, tb = a.split(), b.split()
-    if len(ta) != len(tb):
+    value differs by 1e-12): 1e-10 relative, which moves no compared result
+    by more than about 1e-9 mm, and 1e-6 on clear-aperture lines."""
+    la, lb = a.splitlines(), b.splitlines()
+    if len(la) != len(lb):
         return False
-    for x, y in zip(ta, tb):
-        if x == y:
-            continue
-        try:
-            fx, fy = float(x), float(y)
-        except ValueError:
+    for line_a, line_b in zip(la, lb):
+        ta, tb = line_a.split(), line_b.split()
+        if len(ta) != len(tb):
             return False
-        if abs(fx - fy) > 1e-10 * max(abs(fx), abs(fy)) + 1e-15:
-            return False
+        rel = 1e-6 if ta and ta[0] in APERTURE_KEYS else 1e-10
+        for x, y in zip(ta, tb):
+            if x == y:
+                continue
+            try:
+                fx, fy = float(x), float(y)
+            except ValueError:
+                return False
+            if abs(fx - fy) > rel * max(abs(fx), abs(fy)) + 1e-15:
+                return False
     return True
+
+
+def first_difference(a: str, b: str) -> str:
+    for i, (x, y) in enumerate(zip(a.splitlines(), b.splitlines()), start=1):
+        if not same_numbers(x, y):
+            return f"line {i}: committed {x.strip()!r}, now {y.strip()!r}"
+    return "a different number of lines"
 
 
 def test_every_lens_has_reference_results():
@@ -107,10 +126,12 @@ def test_results_were_computed_from_the_current_lens(lens_id):
     lens = LENSES[lens_id]
     seq = (INPUTS / f"{lens_id}.seq").read_text(encoding="utf-8")
     zmx = (INPUTS / f"{lens_id}.zmx").read_text(encoding="utf-8")
-    assert same_numbers(seq, codev_text(lens)) and same_numbers(zmx, write_zemax(lens)[0]), (
-        f"{lens_id}: the lens or the writers changed; rerun "
-        "python -m tools.reference_inputs and tools/reference_programs.py"
-    )
+    for committed, now in ((seq, codev_text(lens)), (zmx, write_zemax(lens)[0])):
+        assert same_numbers(committed, now), (
+            f"{lens_id}: the lens or the writers changed "
+            f"({first_difference(committed, now)}); rerun "
+            "python -m tools.reference_inputs and tools/reference_programs.py"
+        )
     recorded = RESULTS[lens_id]["inputs_sha256"]
     for ext in ("seq", "zmx"):
         # line endings normalised, as tools/reference_programs.py hashes
