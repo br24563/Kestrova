@@ -72,6 +72,24 @@ def kestrova(lens_id: str, pupil_points) -> dict:
     }
 
 
+def same_numbers(a: str, b: str) -> bool:
+    """The same lens file up to the last digits of its numbers, which differ
+    between platforms (round-off in solves and unit conversions)."""
+    ta, tb = a.split(), b.split()
+    if len(ta) != len(tb):
+        return False
+    for x, y in zip(ta, tb):
+        if x == y:
+            continue
+        try:
+            fx, fy = float(x), float(y)
+        except ValueError:
+            return False
+        if abs(fx - fy) > 1e-12 * max(abs(fx), abs(fy)) + 1e-15:
+            return False
+    return True
+
+
 def test_every_lens_has_reference_results():
     assert set(LENSES) == set(RESULTS), (
         "Run python -m tools.reference_inputs and tools/reference_programs.py "
@@ -86,7 +104,7 @@ def test_results_were_computed_from_the_current_lens(lens_id):
     lens = LENSES[lens_id]
     seq = (INPUTS / f"{lens_id}.seq").read_text(encoding="utf-8")
     zmx = (INPUTS / f"{lens_id}.zmx").read_text(encoding="utf-8")
-    assert seq == codev_text(lens) and zmx == write_zemax(lens)[0], (
+    assert same_numbers(seq, codev_text(lens)) and same_numbers(zmx, write_zemax(lens)[0]), (
         f"{lens_id}: the lens or the writers changed; rerun "
         "python -m tools.reference_inputs and tools/reference_programs.py"
     )
