@@ -41,7 +41,7 @@ These are the same checks CI runs (see [CI_CD.md](./CI_CD.md)):
 ```bash
 cd backend
 pip install flake8==7.5.0 black==26.12.0 mypy==2.5.0   # CI's versions
-pytest tests/ -q --cov=optics --cov-fail-under=80
+pytest tests/ -q --cov=optics --cov-fail-under=87
 black --check optics/ ai/ api/
 flake8 optics/ ai/ api/ --select=E9,F63,F7,F82
 mypy optics/ --ignore-missing-imports

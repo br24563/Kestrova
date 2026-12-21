@@ -8,9 +8,12 @@
 2. **SI units inside.** The engine works in metres and radians. Unit
    conversion happens only at the edges: the interface converts for
    display, and CAD files are written in millimetres.
-3. **Independent validation.** Every result is checked against something
+3. **Independent validation.** Results are validated against something
    the engine did not compute: published designs, closed forms, vendor
-   data or another program. The engine is never checked against itself.
+   data or another program (VALIDATION.md). Checks of the engine against
+   itself (regression snapshots, FFT against Hopkins MTF, tolerancing
+   against Monte Carlo) catch changes, but do not count as validation
+   (TESTING.md).
 4. **Stateless API.** Each request carries the whole lens or system and
    gets results back. The backend keeps no session state (saved projects
    aside).

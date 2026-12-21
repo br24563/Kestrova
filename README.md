@@ -16,20 +16,24 @@ Electron desktop app. It works the way Code V and Zemax do:
 - interchange with Code V and Zemax files and with CAD.
 
 Results are checked against independent references where the test suite
-has one: closed forms, values printed in eight patents, and ray-optics on
-one reference triplet. Some checks compare the engine with itself:
-regression snapshots, FFT against Hopkins MTF, and tolerancing against
-an exact Monte Carlo run. Validation against independent references
-across many designs is the next milestone; see [ROADMAP.md](./ROADMAP.md)
+has one: closed forms, values printed in 18 patents, and two other
+programs, ray-optics and Optiland, on every corpus lens (first order and
+real rays at the d line). [VALIDATION.md](./VALIDATION.md) lists every
+comparison and every known difference. Some checks compare the engine
+with itself: regression snapshots, FFT against Hopkins MTF, and
+tolerancing against an exact Monte Carlo run. OPD, MTF and colour are
+not yet compared with another program; see [ROADMAP.md](./ROADMAP.md)
 and [TESTING.md](./TESTING.md).
 
 ## Quick start
 
-- **Desktop app:** Windows and macOS (Apple Silicon and Intel)
-  installers with the engine bundled are built by CI, and each version
+- **Desktop app:** Windows and macOS (Apple Silicon) installers with
+  the engine bundled are built by CI, and each version
   tag publishes them on the Releases page. See
   [desktop-app/README.md](./desktop-app/README.md), which also covers
-  signing.
+  signing. An Intel Mac installer is built too, but Intel Macs are
+  unsupported: Kestrova runs there without its compiled ray trace, so
+  tracing and optimization are much slower, and the app says so.
 - **From source:** run `./launch.sh` (Linux/macOS), `launch.bat` or
   `.\launch.ps1` (Windows). The launcher sets up Python and Node and
   opens the app in your browser. [QUICKSTART.md](./QUICKSTART.md) has
@@ -189,15 +193,15 @@ together.
 ## Testing
 
 ```bash
-cd backend && pytest tests/ -q          # backend (CI gate: 80% coverage)
+cd backend && pytest tests/ -q          # backend (CI gate: 87% coverage)
 cd frontend && npm test -- --run        # frontend
 ```
 
 The validation tests compare the engine with independent results:
 
 - vendor and literature refractive indices;
-- published lenses (first order, Seidel sums and exact rays against
-  ray-optics, designers' focal lengths, the Hubble aplanat);
+- published lenses (first order and exact rays against ray-optics and
+  Optiland, values the patents print, the Hubble aplanat);
 - the lensmaker equation;
 - the Airy pattern and the diffraction-limited MTF;
 - Fresnel and thin-film formulas;
@@ -221,7 +225,8 @@ See [TESTING.md](./TESTING.md).
 | [CI_CD.md](./CI_CD.md) | Workflows |
 | [desktop-app/README.md](./desktop-app/README.md) | Desktop app, builds and signing |
 | [CHANGELOG.md](./CHANGELOG.md) | Changes by version |
-| [ROADMAP.md](./ROADMAP.md) | Comparison with Code V and the plan to close the gaps |
+| [VALIDATION.md](./VALIDATION.md) | What the results are checked against, generated from the tests |
+| [ROADMAP.md](./ROADMAP.md) | Decisions, the plan to 1.0 and what comes after |
 
 ## Development
 
