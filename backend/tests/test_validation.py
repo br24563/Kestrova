@@ -141,3 +141,13 @@ class TestPresetsAPI:
         data = resp.json()
         assert data["status"] == "healthy"
         assert "features" in data
+
+    def test_health_check_says_whether_the_compiled_trace_loaded(self):
+        """The desktop app warns when the compiled ray trace is missing (on
+        Intel Macs, which have no Numba): the health check reports it."""
+        from fastapi.testclient import TestClient
+        from api.main import app
+        from optics import _fasttrace
+        client = TestClient(app)
+        features = client.get("/api/health").json()["features"]
+        assert features["compiled_trace"] is _fasttrace.AVAILABLE
