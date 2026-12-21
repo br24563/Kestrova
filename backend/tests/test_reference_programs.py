@@ -140,12 +140,12 @@ def test_results_were_computed_from_the_current_lens(lens_id):
         assert digest == recorded[ext], f"{lens_id}: rerun tools/reference_programs.py"
 
 
-AIMING = (
-    "Kestrova's ray aiming: an object at infinity is placed 1e6 m away, so "
-    "aimed rays miss their stop target by up to about 1e-5 mm (and a few do "
-    "not converge), while ray-optics and Optiland agree with each other to "
-    "1e-13 mm. Fix: start the rays of an infinite object near the first "
-    "surface."
+BACKWARDS = (
+    "Kestrova does not trace a ray that would have to travel backwards to "
+    "reach the next surface (along the ray, that surface lies behind the "
+    "last one: the two cross there), while ray-optics and Optiland trace "
+    "it. Every ray all three trace agrees to within 1e-6 mm. Open: "
+    "ROADMAP.md, Finishing Phase A."
 )
 ODD_ASPHERE = (
     "Zemax odd asphere: Kestrova writes PARM n as the coefficient of r^n "
@@ -162,13 +162,11 @@ OPTILAND_ONLY = (
 #: pass, the test fails until its entry is removed.
 KNOWN = {
     **{
-        (lens_id, program): AIMING
+        (lens_id, program): BACKWARDS
         for lens_id in (
-            "double-gauss-us2784643",
             "us4213674-ex1",
             "us4217034-ex1",
             "us4787724-ex1",
-            "us6181484-ex1-tele",
             "us6212016-ex1a",
             "us6212016-ex1b",
             "us6519097-ex1",
@@ -177,7 +175,7 @@ KNOWN = {
         )
         for program in PROGRAMS
     },
-    ("us6181484-ex1-wide", "optiland"): AIMING,
+    ("us6181484-ex1-wide", "optiland"): BACKWARDS,
     ("phone-camera-us7535658", "optiland"): ODD_ASPHERE,
     ("us7280289-ex1", "optiland"): ODD_ASPHERE,
     ("us5808804-ex1", "optiland"): OPTILAND_ONLY,

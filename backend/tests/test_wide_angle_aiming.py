@@ -33,10 +33,11 @@ def _setup(lens_id, field_deg):
     return seq, rt.first_order(system, seq=seq)
 
 
-def _tolerance(seq, fo):
+def _tolerance(seq, fo, p0):
     # aim_rays' own convergence test: 1e-10 of the stop radius, or round-off
-    # in the absolute coordinates (an object at infinity sits 1e6 m away)
-    z_scale = max(abs(seq.object_z), max(abs(sf.z) for sf in seq.surfaces))
+    # in the absolute coordinates of the rays (which, for an object at
+    # infinity, start just ahead of the lens)
+    z_scale = max(np.max(np.abs(p0)), max(abs(sf.z) for sf in seq.surfaces), 1.0)
     return max(1e-10 * fo.stop_semi_diameter, 64 * np.finfo(float).eps * z_scale)
 
 
@@ -62,7 +63,7 @@ def test_aimed_rays_hit_their_stop_targets_at_wide_angles(lens_id, field_deg):
         assert conv.all(), f"{lens_id} at {field_deg} deg, field {hy}"
         x, y, ok = rt._stop_coords(seq, p0, d0)
         assert ok.all()
-        assert np.max(np.hypot(x - px * rs, y - py * rs)) < _tolerance(seq, fo)
+        assert np.max(np.hypot(x - px * rs, y - py * rs)) < _tolerance(seq, fo, p0)
         # the start points lie in front of the lens: every ray meets the
         # first surface ahead of where it starts
         first = rt.trace_bundle(seq, p0, d0, clip=False).points[:, 1]
@@ -79,7 +80,7 @@ def test_off_meridian_field_at_a_wide_angle():
     assert conv.all()
     x, y, ok = rt._stop_coords(seq, p0, d0)
     assert ok.all()
-    assert np.max(np.hypot(x - px * rs, y - py * rs)) < _tolerance(seq, fo)
+    assert np.max(np.hypot(x - px * rs, y - py * rs)) < _tolerance(seq, fo, p0)
 
 
 def test_rays_the_lens_cannot_pass_stay_unconverged():

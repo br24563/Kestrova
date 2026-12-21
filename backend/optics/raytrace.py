@@ -1921,8 +1921,15 @@ def aim_rays(
     h = 1e-6 * max(scale, 1e-12)
     converged = np.zeros(px.size, dtype=bool)
     # Achievable accuracy is limited by round-off in the absolute coordinates
-    # (objects "at infinity" sit ~1e6 m away).
-    z_scale = max(abs(seq.object_z), max(abs(sf.z) for sf in seq.surfaces), 1.0)
+    # of the traced rays. Those of an object at infinity start just ahead of
+    # the first surface (_start_rays), however far away the object is placed,
+    # so its distance (FAR_OBJECT, 1e6 m) must not set the tolerance.
+    p_start, _ = _start_rays(seq, fo, hx, hy, a, b)
+    z_scale = max(
+        float(np.max(np.abs(p_start))),
+        max(abs(sf.z) for sf in seq.surfaces),
+        1.0,
+    )
     tol = max(1e-10 * max(rs, 1e-6), 64.0 * np.finfo(float).eps * z_scale)
     # Newton iteration per ray. Converged rays are frozen, so only the
     # active ones are traced; each iteration traces the base rays and the
