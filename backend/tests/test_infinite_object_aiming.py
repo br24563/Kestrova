@@ -63,6 +63,8 @@ def test_aimed_rays_of_an_infinite_object_meet_their_stop_targets(lens_id):
         assert ok.all()
         miss = np.max(np.hypot(x - px[conv] * rs, y - py[conv] * rs), initial=0.0)
         # aim_rays converges to 1e-10 of the stop radius; allow 10 times that
-        assert miss <= 1e-9 * rs, f"field ({f.hx}, {f.hy}): misses by {miss * 1e3:.2e} mm"
+        assert (
+            miss <= 1e-9 * rs
+        ), f"field ({f.hx}, {f.hy}): misses by {miss * 1e3:.2e} mm"
         # most rays are aimed, so the check above is not empty
         assert conv.sum() >= len(px) // 2
