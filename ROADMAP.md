@@ -39,8 +39,7 @@ and either report differ, this roadmap is current.
 
 ## Where Kestrova stands
 
-As of 19 December 2026: version 0.5.0 plus Phase A's merged items
-(unreleased). Details and citations are in the research reports.
+As of version 0.6.0 (December 2026). Details and citations are in the research reports.
 
 | Area            | Kestrova today                                                                                                                                                               | Professional tools add                                                                                 | Gap    |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------ |
@@ -147,9 +146,9 @@ would make a professional distrust the program.
   Found: Kestrova's ray aiming for an object at infinity, placed 1e6 m
   away, missed the stop target by up to about 1e-5 mm, so on 11 lenses
   its edge rays differed from both programs (which agree with each other
-  to 1e-13 mm) by up to 4e-6 mm. Fixed (step 1): every ray all three
-  programs trace now agrees to within 1e-6 mm. Separately, Kestrova does
-  not trace 16 rays on 9 lens positions that both programs trace (step
+  to 1e-13 mm) by up to 4e-6 mm. Fixed (step 1): on those lenses,
+  every ray all three programs trace now agrees to within 1e-6 mm.
+  Separately, Kestrova does not trace 16 rays on 9 lens positions that both programs trace (step
   5). The two odd-asphere differences are not a disagreement over
   `PARM`: Kestrova's `.zmx` writer drops their r^9 and r^10 terms, so
   Optiland traced a different lens. Built with every term through
@@ -205,9 +204,10 @@ commit of its own, with the snapshot diff reviewed.
 1. **Infinite-object ray aiming.** Done (December 2026). The rays already
    started just ahead of the first surface; what used the 1e6 m distance
    was aiming's convergence test, which now takes its round-off scale from
-   where the rays start (`test_infinite_object_aiming`). Kestrova agrees
-   with ray-optics to 4e-11 mm or better on every lens, and with Optiland
-   to within 7e-7 mm. It cleared 4 of the 24 strict expected failures:
+   where the rays start (`test_infinite_object_aiming`). On those
+   lenses Kestrova agrees with ray-optics to 4e-11 mm or better and with
+   Optiland to within 7e-7 mm; over the whole corpus, with ray-optics to
+   7e-9 mm. It cleared 4 of the 24 strict expected failures:
    the other 17 aiming entries turned out to have a different cause, the
    rays Kestrova does not trace (step 5).
 2. **Release preparation.**
@@ -235,7 +235,9 @@ commit of its own, with the snapshot diff reviewed.
      compiled with Python 3.12, the desktop build's version; pytest and
      httpx are in `requirements-dev.txt` (DEVELOPMENT.md).
 3. **Release 0.6.0**, with release notes that ask for feedback in
-   GitHub Discussions (Decision 19).
+   GitHub Discussions (Decision 19). Prepared (December 2026); the
+   `v0.6.0` tag publishes it. Left from Decision 19: the link in the
+   app's Help menu, which the app does not have yet.
 4. **Raise the Optiland pin** to its latest release (Decision 15).
    ray-optics stays at 0.9.12, its latest.
 5. **Reference fixes.**

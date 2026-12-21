@@ -62,10 +62,12 @@ packages (`frontend/`) and the Actions versions.
 
 1. Move the `[Unreleased]` entries in CHANGELOG.md under the new version.
 2. Raise the version in `backend/optics/__init__.py` (`__version__`),
-   `frontend/package.json` and `desktop-app/package.json`, and in the
-   README badge.
+   `frontend/package.json` and `desktop-app/package.json` (and the top
+   of each `package-lock.json`), the README badge, API_REFERENCE.md and
+   the three `launch.*` scripts. Regenerate VALIDATION.md
+   (`python -m tools.validation_report`).
 3. Merge to `master`, then tag it:
-   `git tag v0.5.0 && git push origin v0.5.0`.
+   `git tag v0.6.0 && git push origin v0.6.0`.
 4. The desktop workflow builds, verifies and publishes the release.
 
 ## When CI fails

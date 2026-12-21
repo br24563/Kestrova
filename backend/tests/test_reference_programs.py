@@ -144,7 +144,8 @@ BACKWARDS = (
     "Kestrova does not trace a ray that would have to travel backwards to "
     "reach the next surface (along the ray, that surface lies behind the "
     "last one: the two cross there), while ray-optics and Optiland trace "
-    "it. Every ray all three trace agrees to within 1e-6 mm. Open: "
+    "it. On these lenses every ray all three trace agrees to within "
+    "1e-6 mm. Open: "
     "ROADMAP.md, Finishing Phase A."
 )
 ODD_ASPHERE = (

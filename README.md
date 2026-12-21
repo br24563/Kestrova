@@ -1,6 +1,6 @@
 # Kestrova
 
-[![Version](https://img.shields.io/badge/version-0.5.0-orange)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.6.0-orange)](./CHANGELOG.md)
 [![Tests](https://github.com/br24563/Kestrova/actions/workflows/test.yml/badge.svg)](https://github.com/br24563/Kestrova/actions/workflows/test.yml)
 [![Lint](https://github.com/br24563/Kestrova/actions/workflows/lint.yml/badge.svg)](https://github.com/br24563/Kestrova/actions/workflows/lint.yml)
 
@@ -227,6 +227,13 @@ See [TESTING.md](./TESTING.md).
 | [CHANGELOG.md](./CHANGELOG.md) | Changes by version |
 | [VALIDATION.md](./VALIDATION.md) | What the results are checked against, generated from the tests |
 | [ROADMAP.md](./ROADMAP.md) | Decisions, the plan to 1.0 and what comes after |
+
+## Feedback
+
+Questions, ideas and what you would like Kestrova to do next:
+[GitHub Discussions](https://github.com/br24563/Kestrova/discussions).
+What users ask for there sets the order of the work after 1.0. Report
+bugs as [issues](https://github.com/br24563/Kestrova/issues).
 
 ## Development
 
