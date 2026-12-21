@@ -145,11 +145,12 @@ would make a professional distrust the program.
   program models dispersion from nd and V its own way). ray-optics
   cannot read Code V's odd polynomial or the two mirror systems' files.
   Found: Kestrova's ray aiming for an object at infinity, placed 1e6 m
-  away, misses the stop target by up to about 1e-5 mm, so on 11 lenses
-  its edge rays differ from both programs (which agree with each other to
-  1e-13 mm) by up to 4e-6 mm, and some rays that both programs trace are
-  not traced by Kestrova at all. Fix: start those rays near the first
-  surface. The two odd-asphere differences are not a disagreement over
+  away, missed the stop target by up to about 1e-5 mm, so on 11 lenses
+  its edge rays differed from both programs (which agree with each other
+  to 1e-13 mm) by up to 4e-6 mm. Fixed (step 1): every ray all three
+  programs trace now agrees to within 1e-6 mm. Separately, Kestrova does
+  not trace 16 rays on 9 lens positions that both programs trace (step
+  5). The two odd-asphere differences are not a disagreement over
   `PARM`: Kestrova's `.zmx` writer drops their r^9 and r^10 terms, so
   Optiland traced a different lens. Built with every term through
   Optiland's Python API, both lenses agree to within 1e-6 mm. On the
@@ -201,9 +202,14 @@ published. Steps 1 to 9 below get there.
 In this order. Each change that moves the regression snapshots is a
 commit of its own, with the snapshot diff reviewed.
 
-1. **Infinite-object ray aiming.** Start those rays near the first
-   surface (A8). Clears 21 of the 24 strict expected failures in
-   `test_reference_programs` and the rays Kestrova does not trace.
+1. **Infinite-object ray aiming.** Done (December 2026). The rays already
+   started just ahead of the first surface; what used the 1e6 m distance
+   was aiming's convergence test, which now takes its round-off scale from
+   where the rays start (`test_infinite_object_aiming`). Kestrova agrees
+   with ray-optics to 4e-11 mm or better on every lens, and with Optiland
+   to within 7e-7 mm. It cleared 4 of the 24 strict expected failures:
+   the other 17 aiming entries turned out to have a different cause, the
+   rays Kestrova does not trace (step 5).
 2. **Release preparation.**
    - Bring the docs in line with the code: README.md's platform and
      validation lines and its description of this roadmap,
@@ -240,6 +246,16 @@ commit of its own, with the snapshot diff reviewed.
    - On us7280289-ex1 one ray differs from Optiland by 8.5e-7 mm with or
      without the odd terms. Measure it again after step 1; if it is
      still above 1e-7 mm, find the cause before the gate.
+   - Rays that travel backwards: Kestrova does not trace a ray that
+     would have to travel backwards to reach the next surface (the two
+     surfaces cross where the ray meets them), as in US 4,213,674, whose
+     surfaces 3 and 4 cross inside the clear aperture. ray-optics and
+     Optiland trace such rays: 16 of them on 9 lens positions, 17 of the
+     strict expected failures. Allowing negative distances in the trace
+     brings 7 of the 9 lens positions to agreement, but sends some rays
+     of US 4,787,724 135 mm astray, and on US 6,181,484 (wide) leaves
+     Optiland 1.7e-6 mm from Kestrova and ray-optics, so how to allow them
+     is still open.
 6. **Colour.** Compare at the F and C lines and at every other
    wavelength a design uses, giving each program Kestrova's tabulated
    index at that wavelength, as `index.json` does for the d line.
