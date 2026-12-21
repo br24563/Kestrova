@@ -223,11 +223,17 @@ commit of its own, with the snapshot diff reviewed.
      warns when it is false.
    - Dependabot: one combined PR for the backend and minor frontend
      updates, as in #59; Tailwind 4 and the other frontend majors in
-     PRs of their own.
+     PRs of their own. Done (December 2026) for the backend and minor
+     updates. NumPy 2.5.5 and SciPy 1.18.1 need Python 3.12, so their
+     floors stay where they are and Python 3.11 stays supported; releases
+     get them through the lock file. Left: jsdom 31, plugin-react 6,
+     Tailwind 4 and typescript-eslint 8.
    - Release lock file: pip-tools generates `requirements-lock.txt`
      with hashes from `requirements.txt`, whose `>=` floors stay for
      development; `desktop.yml` installs from the lock file; pytest
-     moves to the development requirements.
+     moves to the development requirements. Done (December 2026):
+     compiled with Python 3.12, the desktop build's version; pytest and
+     httpx are in `requirements-dev.txt` (DEVELOPMENT.md).
 3. **Release 0.6.0**, with release notes that ask for feedback in
    GitHub Discussions (Decision 19).
 4. **Raise the Optiland pin** to its latest release (Decision 15).
