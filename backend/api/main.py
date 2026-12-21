@@ -36,6 +36,7 @@ from optics.models import (
 )
 from optics.systems import create_default_system, validate_system
 from optics.rays import trace_system
+from optics import _fasttrace
 from optics.analysis import analyze_system
 from optics.aberration import chromatic_aberration_analysis
 from optics.diffraction import diffraction_analysis as run_diffraction
@@ -309,6 +310,8 @@ async def health_check():
             "seidel": True,
             "optimization": True,
             "tolerance": True,
+            # False without Numba (Intel Macs): the desktop app warns
+            "compiled_trace": _fasttrace.AVAILABLE,
         },
     }
 

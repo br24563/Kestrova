@@ -8,6 +8,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
+    "test": "node --test electron/trace-warning.test.js",
     "dev": "concurrently -k \"npm --prefix ../frontend run dev\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",
     "build:frontend": "npm --prefix ../frontend run build",
     "build:backend": "cd ../backend && pyinstaller --noconfirm --clean kestrova-server.spec",
@@ -37,6 +38,7 @@
     },
     "files": [
       "electron/**/*",
+      "!electron/**/*.test.js",
       "src/**/*",
       "assets/icon.png",
       "package.json"

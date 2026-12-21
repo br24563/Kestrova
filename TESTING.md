@@ -33,7 +33,7 @@ Independent validation across many designs is Phase A of
 | Backend (pytest) | about 1,500 | `backend/tests/`, one file per area |
 | Frontend (Vitest) | about 170 | beside the components (`*.test.tsx`), plus `src/__tests__` and `src/*.test.ts` |
 
-CI fails if the backend's coverage of `optics/` drops below 80%. It was
+CI fails if the backend's coverage of `optics/` drops below 87%. It was
 87% in December 2026 (`pytest --cov=optics` prints the current figure);
 `pytest -q` prints the current count.
 
@@ -42,7 +42,7 @@ CI fails if the backend's coverage of `optics/` drops below 80%. It was
 ```bash
 cd backend
 pytest tests/ -q                                       # everything (several minutes)
-pytest tests/ --cov=optics --cov-fail-under=80        # with the CI gate
+pytest tests/ --cov=optics --cov-fail-under=87        # with the CI gate
 pytest tests/test_reference_lenses.py -v              # one area
 pytest tests/test_tolerancing.py -k inverse           # matching tests
 
