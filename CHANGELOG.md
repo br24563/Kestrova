@@ -4,6 +4,44 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-21
+
+A release about trust. Kestrova is now compared with two other programs,
+ray-optics and Optiland, on every corpus lens, and VALIDATION.md lists
+every comparison, every known difference and what is not validated yet.
+That work found and fixed an error in ray aiming. Also new: a versioned
+project format, much wider reading of OpticStudio and Code V files, and
+release builds from pinned dependencies.
+
+Known limit: Kestrova does not trace a ray that would have to travel
+backwards to reach the next surface, where two surfaces cross. The other
+two programs trace such rays (16 of them on 9 lens positions in the
+corpus); see ROADMAP.md, Finishing Phase A.
+
+### Fixed (ray aiming)
+- Rays from an object at infinity are aimed to 1e-10 of the stop radius.
+  The convergence test used the object's nominal distance (1e6 m) as its
+  round-off scale, so rays could miss their stop target by up to about
+  1e-5 mm, and edge rays differed from ray-optics and Optiland by up to
+  4e-6 mm at the image. Every ray all three programs trace now agrees
+  with ray-optics to 4e-11 mm and with Optiland to 7e-7 mm. Results that
+  depend on aimed rays move very slightly; the largest change in the
+  corpus is 0.002 in MTF, at the full field of a heavily aberrated zoom.
+
+### Added (desktop app)
+- A warning when the engine runs without its compiled ray trace. Intel
+  Macs are unsupported: the installer is still built, but tracing,
+  analysis and optimization are much slower there. `/api/health` reports
+  `features.compiled_trace`.
+
+### Changed (dependencies)
+- Release builds install `backend/requirements-lock.txt`: every package
+  pinned, with hashes, so results do not change with an upgrade of
+  NumPy, SciPy or Numba. pytest and httpx moved to
+  `backend/requirements-dev.txt`, which developers install instead of
+  `requirements.txt`. uvicorn 0.55 and python-multipart 0.0.34 are the
+  new minimums; Python 3.11 is still supported.
+
 ### Added (validation)
 - Closed-form checks of prescriptions: Welford's thin-lens Seidel sums,
   a plane-parallel plate's exact focus shift and Seidel sums, and an

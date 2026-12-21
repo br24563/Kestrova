@@ -39,8 +39,7 @@ and either report differ, this roadmap is current.
 
 ## Where Kestrova stands
 
-As of 19 December 2026: version 0.5.0 plus Phase A's merged items
-(unreleased). Details and citations are in the research reports.
+As of version 0.6.0 (December 2026). Details and citations are in the research reports.
 
 | Area            | Kestrova today                                                                                                                                                               | Professional tools add                                                                                 | Gap    |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------ |
@@ -235,7 +234,9 @@ commit of its own, with the snapshot diff reviewed.
      compiled with Python 3.12, the desktop build's version; pytest and
      httpx are in `requirements-dev.txt` (DEVELOPMENT.md).
 3. **Release 0.6.0**, with release notes that ask for feedback in
-   GitHub Discussions (Decision 19).
+   GitHub Discussions (Decision 19). Prepared (December 2026); the
+   `v0.6.0` tag publishes it. Left from Decision 19: the link in the
+   app's Help menu, which the app does not have yet.
 4. **Raise the Optiland pin** to its latest release (Decision 15).
    ray-optics stays at 0.9.12, its latest.
 5. **Reference fixes.**
