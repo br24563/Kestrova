@@ -27,14 +27,15 @@ jobs:
       with:
         python-version: ${{ matrix.python-version }}
         cache: pip
-        cache-dependency-path: backend/requirements.txt
+        cache-dependency-path: |
+          backend/requirements.txt
+          backend/requirements-dev.txt
 
     - name: Install dependencies
       run: |
         cd backend
         python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install pytest pytest-cov
+        pip install -r requirements-dev.txt
 
     # One pass: tests and coverage together. The gate is a ratchet at the
     # current coverage (80.6%); raise it as tests are added.
@@ -120,7 +121,7 @@ jobs:
       run: |
         cd backend
         source venv/bin/activate || python -m venv venv && source venv/bin/activate
-        pip install -r requirements.txt
+        pip install -r requirements-dev.txt
         uvicorn api.main:app --host 0.0.0.0 --port 8000 &
         sleep 3
 

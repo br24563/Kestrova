@@ -43,7 +43,7 @@ code). Needs Python 3.12 and Node.js 20.
 
 ```bash
 cd frontend && npm ci && npm run build            # the web interface
-cd ../backend && pip install -r requirements.txt pyinstaller
+cd ../backend && pip install --require-hashes -r requirements-lock.txt && pip install pyinstaller
 pyinstaller --noconfirm --clean kestrova-server.spec   # -> backend/dist/kestrova-server
 cd ../desktop-app && npm ci
 npx electron-builder --win    # or --mac; output in desktop-app/dist-electron

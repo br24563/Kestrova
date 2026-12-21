@@ -46,7 +46,9 @@ macOS on Intel (`macos-15-intel`):
 It runs on version tags `v*` (and then publishes a GitHub Release with
 the installers), by hand from the Actions tab, and on pull requests that
 change the packaging (`desktop-app/`, the server entry point or spec,
-`requirements.txt`, the workflow).
+`requirements.txt` or `requirements-lock.txt`, the workflow). The
+frozen backend is built from `requirements-lock.txt`, the pinned and
+hashed versions.
 
 The secret names and how to obtain certificates are in
 [desktop-app/README.md](./desktop-app/README.md#signing-optional).

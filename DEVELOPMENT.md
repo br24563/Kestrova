@@ -12,12 +12,28 @@ Requirements:
 cd backend
 python -m venv venv
 source venv/bin/activate          # Windows: venv\Scripts\activate
-pip install -r requirements.txt   # Numba is optional and skipped on Intel Macs
+pip install -r requirements-dev.txt   # runtime plus pytest; Numba is skipped on Intel Macs
 
 # frontend
 cd ../frontend
 npm install
 ```
+
+`requirements.txt` holds the runtime dependencies as floors, and
+`requirements-dev.txt` adds the test tools. Release builds install
+`requirements-lock.txt` instead: every package pinned, with its hashes,
+so results do not move with an upgrade of NumPy, SciPy or Numba. After
+changing `requirements.txt`, regenerate the lock with Python 3.12 (the
+version the desktop build uses) and pip-tools:
+
+```bash
+cd backend
+pip install pip-tools
+pip-compile --generate-hashes --strip-extras -o requirements-lock.txt requirements.txt
+```
+
+Raising a pinned NumPy, SciPy or Numba can move results: run the whole
+test suite on the new lock before committing it.
 
 ## Running
 

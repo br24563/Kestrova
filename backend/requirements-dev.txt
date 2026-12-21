@@ -1,0 +1,5 @@
+# Development and test dependencies: the runtime ones plus the test tools.
+-r requirements.txt
+pytest>=9.2.0
+pytest-cov
+httpx>=0.29.0

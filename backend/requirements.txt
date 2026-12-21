@@ -1,11 +1,13 @@
+# Runtime dependencies, as floors for development. Release builds install
+# the pinned, hashed versions in requirements-lock.txt (see its header).
 fastapi>=0.162.5
-uvicorn>=0.29.0
-python-multipart>=0.0.33
+uvicorn>=0.55.0
+python-multipart>=0.0.34
 numpy>=1.26.0
 # optional: compiled ray trace (optics/_fasttrace.py); NumPy is used without it.
 # No prebuilt llvmlite exists for Intel Macs, so it is skipped there.
 numba>=0.68.1; sys_platform != "darwin" or platform_machine != "x86_64"
+# numba's compiler, listed only so the lock file carries the same marker
+llvmlite; sys_platform != "darwin" or platform_machine != "x86_64"
 scipy>=1.12.0
 pydantic>=2.14.3
-pytest>=9.2.0
-httpx>=0.27.0
