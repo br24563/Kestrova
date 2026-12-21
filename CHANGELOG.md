@@ -23,8 +23,10 @@ corpus); see ROADMAP.md, Finishing Phase A.
   The convergence test used the object's nominal distance (1e6 m) as its
   round-off scale, so rays could miss their stop target by up to about
   1e-5 mm, and edge rays differed from ray-optics and Optiland by up to
-  4e-6 mm at the image. Every ray all three programs trace now agrees
-  with ray-optics to 4e-11 mm and with Optiland to 7e-7 mm. Results that
+  4e-6 mm at the image. Every ray Kestrova and ray-optics both trace now
+  agrees to 7e-9 mm. Optiland agrees to 7e-7 mm, except on three lenses:
+  one where Optiland alone differs (by 1.6e-6 mm), and two with odd
+  aspheres whose Zemax file drops terms (ROADMAP.md, A8). Results that
   depend on aimed rays move very slightly; the largest change in the
   corpus is 0.002 in MTF, at the full field of a heavily aberrated zoom.
 
