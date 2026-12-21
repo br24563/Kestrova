@@ -10,6 +10,7 @@ const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { compiledTraceWarning } = require('./trace-warning');
 
 const IS_DEV = process.env.NODE_ENV === 'development';
 const DEV_BACKEND_PORT = 8000;
@@ -107,6 +108,20 @@ function startBackend() {
   });
 }
 
+// Warn when the engine runs without its compiled ray trace (Intel Macs).
+// Advisory only: a failed health check is not an error here.
+async function warnIfCompiledTraceMissing() {
+  try {
+    const res = await fetch(`${backendUrl}/api/health`);
+    const warning = compiledTraceWarning(await res.json(), process.platform, process.arch);
+    if (warning && mainWindow) {
+      await dialog.showMessageBox(mainWindow, { type: 'warning', buttons: ['OK'], ...warning });
+    }
+  } catch (err) {
+    // the app works without the warning
+  }
+}
+
 function stopBackend() {
   if (backendProcess && backendProcess.exitCode === null) {
     backendProcess.kill();
@@ -168,6 +183,7 @@ if (!app.requestSingleInstanceLock()) {
     try {
       await startBackend();
       showApp();
+      warnIfCompiledTraceMissing();
     } catch (err) {
       dialog.showErrorBox('Kestrova could not start', err.message);
       quitting = true;

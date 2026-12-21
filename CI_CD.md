@@ -9,7 +9,7 @@ Runs on pushes and pull requests to `master` (and `main`).
 
 | Job | What it does |
 |-----|--------------|
-| backend-tests | Runs pytest with coverage on Ubuntu (Python 3.11 and 3.12), Windows and macOS (3.12). Fails below 80% coverage of `optics/`, a ratchet that is raised as tests are added. A failing platform does not cancel the others. Uploads the coverage report |
+| backend-tests | Runs pytest with coverage on Ubuntu (Python 3.11 and 3.12), Windows and macOS (3.12). Fails below 87% coverage of `optics/`, a ratchet that is raised as tests are added. A failing platform does not cancel the others. Uploads the coverage report |
 | frontend-tests | Runs Vitest and the production build on Node 18 and 20. Uploads the build |
 | integration-tests | After both pass: starts the backend, runs `tests/test_workflows.py` and calls the health and default-system endpoints |
 

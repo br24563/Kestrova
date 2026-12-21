@@ -37,13 +37,14 @@ jobs:
         python -m pip install --upgrade pip
         pip install -r requirements-dev.txt
 
-    # One pass: tests and coverage together. The gate is a ratchet at the
-    # current coverage (80.6%); raise it as tests are added.
+    # One pass: tests and coverage together. The gate is a ratchet just
+    # below the current coverage (87.8% in December 2026); raise it as
+    # tests are added.
     - name: Run unit tests with coverage
       shell: bash
       run: |
         cd backend
-        pytest tests/ --tb=short --cov=optics --cov-report=term-missing --cov-fail-under=80
+        pytest tests/ --tb=short --cov=optics --cov-report=term-missing --cov-fail-under=87
 
     - name: Upload coverage report
       if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'

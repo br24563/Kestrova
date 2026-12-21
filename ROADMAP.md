@@ -215,9 +215,12 @@ commit of its own, with the snapshot diff reviewed.
      validation lines and its description of this roadmap,
      ARCHITECTURE.md's "never checked against itself", the CI coverage
      comment and ratchet, and `io/lensfile.py`'s module docstring.
+     Done (December 2026); the coverage gate is now 87%.
    - Intel Macs as Decision 10 says: keep building the x64 dmg, add the
      in-app warning that the compiled trace is missing, and list Intel
-     in README.md as unsupported, with a slower trace.
+     in README.md as unsupported, with a slower trace. Done (December
+     2026): `/api/health` reports `compiled_trace`, and the desktop app
+     warns when it is false.
    - Dependabot: one combined PR for the backend and minor frontend
      updates, as in #59; Tailwind 4 and the other frontend majors in
      PRs of their own. Done (December 2026) for the backend and minor

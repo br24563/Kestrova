@@ -3,7 +3,8 @@ Lens prescriptions (:class:`optics.lens_data.LensData`) to and from Code V
 sequence files (.seq) and Zemax OpticStudio lens files (.zmx, text).
 
 Everything both a format and Kestrova can express is carried over: the
-surfaces (standard, even asphere, Zemax paraxial, coordinate breaks), glass
+surfaces (standard, even and odd asphere, toroid, Zemax paraxial,
+coordinate breaks), glass
 (catalog names and model glasses), the stop, clear semi-apertures, the
 entrance pupil, wavelengths with weights, the field table with weights and
 vignetting, and the paraxial image solve and variables where the format has
