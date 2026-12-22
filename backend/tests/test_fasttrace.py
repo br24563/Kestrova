@@ -363,11 +363,13 @@ def test_kernel_source_matches_numpy_in_python(name, clip, monkeypatch):
     monkeypatch.setattr(ft, "_sag_grad", ft._sag_grad_impl)
     monkeypatch.setattr(ft, "_bracket_root", ft._bracket_root_impl)
     monkeypatch.setattr(ft, "_ideal_opl", ft._ideal_opl_impl)
+    monkeypatch.setattr(ft, "_trace_range", ft._trace_range_impl)
+    monkeypatch.setattr(ft, "_outputs", ft._outputs_impl)
     monkeypatch.setattr(ft, "_signed_len", getattr(ft._signed_len, "py_func", ft._signed_len))
     with np.errstate(all="ignore"):
-        pts, d, opl, valid, img, sopl = ft._kernel_impl(
+        pts, d, opl, valid, img, sopl = ft._serial_impl(
             np.ascontiguousarray(p0, dtype=float), np.ascontiguousarray(d0, dtype=float),
-            *ft._pack(seq), float(seq.wavelength),
+            ft._pack(seq), float(seq.wavelength),
             float(seq.surfaces[0].n_before),
             np.ascontiguousarray(seq.image_origin, dtype=float),
             np.ascontiguousarray(seq.image_rotation, dtype=float), clip,

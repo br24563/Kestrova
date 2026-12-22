@@ -10,6 +10,13 @@ All notable changes to this project will be documented in this file.
   calculating endpoint now run in a worker thread; they ran on the event
   loop, so even `/api/health` waited for them to end.
 
+### Changed (ray trace speed)
+- Large ray bundles are traced on all processor cores, as was intended:
+  4 to 8 times faster on 8 cores, and bundles of 512 rays or more now
+  qualify (4,096 before). Numba's on-disk cache had loaded the serial
+  kernel in place of the parallel one. The serial kernel is up to 1.5
+  times faster too. Results are identical to the last bit.
+
 ### Fixed (off-axis MTF and PSF): results change
 - Off-axis MTF, PSF and encircled energy use the field's own pupil scale.
   They used the on-axis numerical aperture for every field, but off axis
