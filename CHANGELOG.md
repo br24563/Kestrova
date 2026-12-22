@@ -42,6 +42,12 @@ All notable changes to this project will be documented in this file.
 - `optics.pupil.pupil_statistics` replaces `strehl_ratio`,
   `WavefrontGrid.rms` and `PSFResult.strehl`.
 
+### Changed (ray aiming)
+- Aimed rays cross the stop at their target to round-off (about 1e-15 of
+  the stop radius) instead of 1e-10, in the same time. Results change in
+  the eighth digit at most, except the MTF of lenses with over 100 waves
+  of aberration (up to 4e-6).
+
 ### Changed (Hopkins MTF)
 - The integration converges to round-off on an unclipped pupil. It stalled
   near 3.5e-5 for every lens. The number of nodes is now chosen from the

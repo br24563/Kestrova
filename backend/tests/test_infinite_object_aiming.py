@@ -24,7 +24,7 @@ import pytest
 
 from optics import lens_data as ld
 from optics import raytrace as rt
-from optics.fields import resolve_fields
+from optics.fields import gaussian_pupil, resolve_fields
 from tools.reference_inputs import reference_lenses
 
 RESULTS = Path(__file__).resolve().parent / "references" / "programs"
@@ -68,3 +68,25 @@ def test_aimed_rays_of_an_infinite_object_meet_their_stop_targets(lens_id):
         ), f"field ({f.hx}, {f.hy}): misses by {miss * 1e3:.2e} mm"
         # most rays are aimed, so the check above is not empty
         assert conv.sum() >= len(px) // 2
+
+
+@pytest.mark.parametrize("lens_id", [
+    "geiser-triplet",
+    "us4190324-ex1",
+    "us4217034-ex1",
+    "us5808804-ex1",
+    "us10330892-ex1",
+])
+def test_aiming_uses_its_last_newton_step(lens_id):
+    # the step that follows convergence costs nothing (its Jacobian is
+    # already traced) and takes the error from 1e-10 to round-off
+    tracing, fields = resolve_fields(ld.to_system(LENSES[lens_id]))
+    seq = rt.build_sequence(tracing)
+    fo = rt.first_order(tracing, seq=seq)
+    px, py, _ = gaussian_pupil(4)
+    rs = fo.stop_semi_diameter
+    for f in fields:
+        p0, d0, conv = rt.aim_rays(seq, fo, f.hx, f.hy, px, py)
+        x, y, _ = rt._stop_coords(seq, p0[conv], d0[conv])
+        miss = np.hypot(x - px[conv] * rs, y - py[conv] * rs)
+        assert conv.any() and miss.max() <= 1e-13 * rs

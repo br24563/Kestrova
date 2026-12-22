@@ -1952,9 +1952,10 @@ def aim_rays(
         1.0,
     )
     tol = max(1e-10 * max(rs, 1e-6), 64.0 * np.finfo(float).eps * z_scale)
-    # Newton iteration per ray. Converged rays are frozen, so only the
-    # active ones are traced; each iteration traces the base rays and the
-    # two finite-difference offsets in one batch.
+    # Newton iteration per ray. Each iteration traces the base rays and the
+    # two finite-difference offsets in one batch, so when a ray has converged
+    # its next step is already known: it is taken, which leaves round-off,
+    # and the ray is traced no more.
     active = np.arange(px.size)
     for _ in range(iterations):
         m = active.size
@@ -1975,8 +1976,6 @@ def aim_rays(
         err = np.hypot(ex, ey)
         conv = ok & (err < tol)
         converged[active] = conv
-        if conv.all():
-            break
         J11, J21 = (X[m : 2 * m] - x) / h, (Y[m : 2 * m] - y) / h
         J12, J22 = (X[2 * m :] - x) / h, (Y[2 * m :] - y) / h
         det = J11 * J22 - J12 * J21
@@ -1985,10 +1984,10 @@ def aim_rays(
             db = np.where(np.abs(det) > 0, (-J21 * ex + J11 * ey) / det, 0.0)
         da = np.where(np.isfinite(da), da, 0.0)
         db = np.where(np.isfinite(db), db, 0.0)
-        move = ~conv
-        a[active[move]] -= da[move]
-        b[active[move]] -= db[move]
-        active = active[move]
+        step = ~conv | (OK[m : 2 * m] & OK[2 * m :])
+        a[active[step]] -= da[step]
+        b[active[step]] -= db[step]
+        active = active[~conv]
     if not converged.all():
         # Strong pupil aberration (fisheye and wide-angle lenses): the real
         # entrance pupil has left the paraxial one far behind, and the band
