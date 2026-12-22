@@ -166,7 +166,6 @@ _EXPORTS: dict[str, tuple[str, ...]] = {
         "field_curves",
         "through_focus_mtf",
         "zernike_from_rays",
-        "high_order_analysis",
     ),
     "advanced_surfaces": (
         "AsphericSurface",

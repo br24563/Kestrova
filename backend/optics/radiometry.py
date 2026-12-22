@@ -225,13 +225,6 @@ def radiance_from_irradiance(irradiance: float, solid_angle: float) -> float:
     return irradiance / solid_angle
 
 
-def lambertian_intensity_to_radiance(intensity: float, area: float) -> float:
-    """Convert a Lambertian intensity (W/sr) to radiance (W/(m^2 sr))."""
-    if area <= 0:
-        return 0.0
-    return intensity / area
-
-
 def image_irradiance_from_object(
     object_radiance: float,
     f_number: float,

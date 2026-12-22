@@ -22,9 +22,6 @@ class Vertex:
     def to_vector(self) -> Vector3:
         return Vector3(self.x, self.y, self.z)
 
-    def to_array(self) -> np.ndarray:
-        return np.array([self.x, self.y, self.z])
-
 
 @dataclass
 class Triangle:
@@ -123,10 +120,6 @@ class Mesh:
         """Add triangle to mesh."""
         self.triangles.append(tri)
         self._update_bbox(tri)
-
-    def add_vertex(self, v: Vertex):
-        """Add vertex to mesh."""
-        self.vertices.append(v)
 
     def _update_bbox(self, tri: Triangle):
         """Update bounding box."""

@@ -954,22 +954,6 @@ def simulate_image(
 # =============================================================================
 
 
-def _gaussian_psf(size: int, sigma_pixels: float) -> np.ndarray:
-    """Normalised sampled Gaussian PSF of the given grid size."""
-    size = max(1, int(size))
-    if size % 2 == 0:
-        size += 1
-    half = size // 2
-    axis = np.arange(size, dtype=float) - half
-    if sigma_pixels <= 1e-9:
-        psf = np.zeros((size, size), dtype=float)
-        psf[half, half] = 1.0
-        return psf
-    rr = np.hypot(axis[None, :], axis[:, None])
-    psf = np.exp(-0.5 * (rr / sigma_pixels) ** 2)
-    return psf / psf.sum()
-
-
 def _pad_psf(psf: np.ndarray, size: int) -> np.ndarray:
     """Centre-pad a PSF onto a larger grid, keeping the origin on a pixel."""
     psf = np.asarray(psf, dtype=float)

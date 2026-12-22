@@ -269,34 +269,3 @@ def zernike_from_rays(
         "pupil_x": z.pupil_x,
         "pupil_y": z.pupil_y,
     }
-
-
-def high_order_analysis(
-    system: OpticalSystem,
-    num_rays_fan: int = 21,
-    num_rays_opd: int = 21,
-    num_fields: int = 11,
-    num_zernike: int = 16,
-) -> dict:
-    """Ray fans, OPD map, field curves and Zernike fit at full field."""
-    fan = ray_fan(system, num_rays_fan, 1.0)
-    opd = opd_map(system, num_rays_opd, 1.0)
-    curves = field_curves(system, num_fields)
-    zern = zernike_from_rays(system, num_rays_opd, num_zernike, 1.0)
-    wl = system.analysis_settings.wavelength
-    return {
-        "ray_fan": fan,
-        "opd_map": opd,
-        "field_curves": curves,
-        "zernike": zern,
-        "summary": {
-            "rms_wavefront_waves": zern["rms_wavefront"] / wl,
-            "peak_to_valley_waves": zern["peak_to_valley"] / wl,
-            "strehl_ratio": zern["strehl_ratio"],
-            "is_diffraction_limited": zern["strehl_ratio"] >= 0.8,
-            "max_distortion_percent": max(abs(v) for v in curves["distortion"]) * 100,
-            "max_astigmatism_um": max(abs(v) for v in curves["astigmatism"]) * 1e6,
-            "chief_ray_height_um": fan["chief_ray_height"] * 1e6,
-            "paraxial_image_height_um": fan["paraxial_image_height"] * 1e6,
-        },
-    }

@@ -38,9 +38,6 @@ class Vector3:
     def dot(self, other) -> float:
         return self.x * other.x + self.y * other.y + self.z * other.z
 
-    def to_array(self) -> np.ndarray:
-        return np.array([self.x, self.y, self.z])
-
     @staticmethod
     def from_array(arr: np.ndarray) -> "Vector3":
         return Vector3(arr[0], arr[1], arr[2])
@@ -56,10 +53,6 @@ class Ray:
     wavelength: float = 550e-9
     order: int = 0  # Reflection order
     path_length: float = 0.0
-
-    def point_at(self, t: float) -> Vector3:
-        """Get point at distance t along ray."""
-        return self.origin + self.direction * t
 
 
 @dataclass

@@ -10,6 +10,13 @@ All notable changes to this project will be documented in this file.
   The app did not use them. `optics.glass_expert` picks glasses for a
   lens, `optics.merit` builds merit functions, and
   `optics.io.element_drawing` makes ISO 10110 drawings.
+- `optics.high_order_analysis`, which only bundled `ray_fan`, `opd_map`,
+  `field_curves` and `zernike_from_rays`; call those instead.
+- Functions nothing used: `system_to_rows` and `rows_to_system`
+  (`optics.io.prescription`), `search_materials` and `get_glass_map_data`
+  (`optics.materials_expanded`), `Material.absorption_coefficient`,
+  `analysis.object_numerical_aperture` and
+  `radiometry.lambertian_intensity_to_radiance`.
 
 ## [0.6.0] - 2026-12-21
 
