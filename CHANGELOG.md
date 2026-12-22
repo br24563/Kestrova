@@ -12,10 +12,14 @@ All notable changes to this project will be documented in this file.
 
 ### Changed (ray trace speed)
 - Large ray bundles are traced on all processor cores, as was intended:
-  4 to 8 times faster on 8 cores, and bundles of 512 rays or more now
-  qualify (4,096 before). Numba's on-disk cache had loaded the serial
-  kernel in place of the parallel one. The serial kernel is up to 1.5
-  times faster too. Results are identical to the last bit.
+  4 to 8 times faster on a Core i7-1255U, and much smaller bundles now
+  qualify. Numba's on-disk cache had loaded the serial kernel in place of
+  the parallel one. The serial kernel is up to 1.5 times faster too.
+- Ray aiming is compiled, and the transverse merit aims and traces all the
+  fields of a wavelength together. With the start-plane fix, the
+  19-surface aspheric benchmark optimizes in 4.3 s on that laptop (43 s on
+  a desktop before these changes). Serial and parallel runs give identical
+  results; rays agree with the previous ones to round-off.
 
 ### Fixed (off-axis MTF and PSF): results change
 - Off-axis MTF, PSF and encircled energy use the field's own pupil scale.

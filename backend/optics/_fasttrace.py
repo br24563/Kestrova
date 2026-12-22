@@ -174,10 +174,9 @@ def _pack(seq):
     return packed
 
 
-#: Rays per call above which the parallel kernel is used. Below it the
-#: serial kernel avoids waking the threads (about 0.1 ms per call), which
-#: dominates small traces such as ray aiming and optimizer merits.
-PARALLEL_MIN_RAYS = 512
+#: Rays times surfaces per call from which the parallel kernels are used.
+#: Below it the serial ones avoid waking the threads (about 0.1 ms per call).
+PARALLEL_MIN_WORK = 1500
 
 
 def _sag_grad_impl(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn, j):
@@ -205,14 +204,19 @@ def _sag_grad_impl(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn, j):
     if sk == _RADIAL:
         r = np.sqrt(r2)
         ds = cj * r / root
-        for m in range(cn[j, 0]):
-            p = 2 * m + 4
-            s += ev[j, m] * r**p
-            ds += p * ev[j, m] * r ** (p - 1)
-        for m in range(cn[j, 1]):
-            p = 2 * m + 1
-            s += od[j, m] * r**p
-            ds += p * od[j, m] * r ** (p - 1)
+        # Horner's rule in r^2 for the terms r^4, r^6, ... and r, r^3, ...
+        P = Q = 0.0
+        for m in range(cn[j, 0] - 1, -1, -1):
+            P = P * r2 + ev[j, m]
+            Q = Q * r2 + (2 * m + 4) * ev[j, m]
+        s += r2 * r2 * P
+        ds += r * r2 * Q
+        P = Q = 0.0
+        for m in range(cn[j, 1] - 1, -1, -1):
+            P = P * r2 + od[j, m]
+            Q = Q * r2 + (2 * m + 1) * od[j, m]
+        s += r * P
+        ds += Q
         if r > 0.0:
             return s, ds * x / r, ds * y / r
         return s, 0.0, 0.0
@@ -356,16 +360,16 @@ def _bracket_root_impl(
 _bracket_root = _bracket_root_impl
 
 
-def _trace_range_impl(start, stop, p0, d0, lens, lam, n_start, img_o, img_R, clip, out):
-    """Trace rays start .. stop - 1 through a packed lens (see _pack) into
+def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, out):
+    """Trace the rays of the range ``rays`` through the first M surfaces of a
+    packed lens (see _pack), and on to the image plane (img_o, img_R), into
     the arrays ``out``."""
     (
         kind, c, k, origin, rot, ident, semi, ap, n1, n2,
         skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal,
     ) = lens  # fmt: skip
     pts, dout, opl_out, valid, img, sopl = out
-    M = kind.shape[0]
-    for i in range(start, stop):
+    for i in rays:
         px, py, pz = p0[i, 0], p0[i, 1], p0[i, 2]
         dx, dy, dz = d0[i, 0], d0[i, 1], d0[i, 2]
         nn = np.sqrt(dx * dx + dy * dy + dz * dz)
@@ -658,28 +662,101 @@ _outputs = _outputs_impl
 
 
 def _serial_impl(p0, d0, lens, lam, n_start, img_o, img_R, clip):
-    N = p0.shape[0]
-    out = _outputs(N, lens[0].shape[0])
-    _trace_range(0, N, p0, d0, lens, lam, n_start, img_o, img_R, clip, out)
+    N, M = p0.shape[0], lens[0].shape[0]
+    out = _outputs(N, M)
+    _trace_range(range(0, N, 1), M, p0, d0, lens, lam, n_start, img_o, img_R, clip, out)
     return out
 
 
-#: Rays per task of the parallel kernel.
-_BLOCK = 128
+#: Tasks a parallel kernel splits its rays into. Task t takes every
+#: _TASKS-th ray from ray t, so that a field with costlier rays is shared.
+_TASKS = 64
 
 
-# A function of its own, not _serial_impl compiled with parallel=True:
-# Numba's on-disk cache tells functions apart by name, not by options, and
-# would load whichever was compiled first for both.
+# The parallel kernels are functions of their own, not the serial ones
+# compiled with parallel=True: Numba's on-disk cache tells functions apart by
+# name, not by options, and would load whichever was compiled first for both.
 def _parallel_impl(p0, d0, lens, lam, n_start, img_o, img_R, clip):
-    N = p0.shape[0]
-    out = _outputs(N, lens[0].shape[0])
-    for b in numba.prange((N + _BLOCK - 1) // _BLOCK):
+    N, M = p0.shape[0], lens[0].shape[0]
+    out = _outputs(N, M)
+    for t in numba.prange(_TASKS):
         _trace_range(
-            b * _BLOCK, min(N, (b + 1) * _BLOCK),
+            range(t, N, _TASKS), M,
             p0, d0, lens, lam, n_start, img_o, img_R, clip, out,
         )  # fmt: skip
     return out
+
+
+def _aim_range_impl(
+    rays, lens, lam, n_start, M, stop_o, stop_R, infinite, frames, which,
+    tx, ty, h, tol, iterations, a, b, conv,
+):  # fmt: skip
+    """The Newton iteration of raytrace._newton_aim for the rays of the range
+    ``rays``, step for step."""
+    p, d = np.zeros((3, 3)), np.zeros((3, 3))
+    out = _outputs(3, M)
+    pts, valid = out[0], out[3]
+    x, y = np.zeros(3), np.zeros(3)
+    for i in rays:
+        f = which[i]
+        for _ in range(iterations):
+            # the ray and its offsets in a and in b
+            for m in range(3):
+                u = a[i] + h if m == 1 else a[i]
+                v = b[i] + h if m == 2 else b[i]
+                for q in range(3):
+                    o, e1, e2 = frames[f, 0, q], frames[f, 1, q], frames[f, 2, q]
+                    if infinite:
+                        p[m, q] = o + u * e1 + v * e2
+                        d[m, q] = frames[f, 3, q]
+                    else:
+                        p[m, q] = o
+                        d[m, q] = u * e1 + v * e2 + frames[f, 3, q]
+            _trace_range(
+                range(0, 3, 1), M, p, d, lens, lam, n_start, stop_o, stop_R, False, out
+            )
+            for m in range(3):
+                x[m] = y[m] = 0.0
+                for q in range(3):
+                    r = pts[m, M, q] - stop_o[q]
+                    x[m] += r * stop_R[q, 0]
+                    y[m] += r * stop_R[q, 1]
+            ex, ey = x[0] - tx[i], y[0] - ty[i]
+            conv[i] = valid[0] and np.hypot(ex, ey) < tol[f]
+            J11, J21 = (x[1] - x[0]) / h, (y[1] - y[0]) / h
+            J12, J22 = (x[2] - x[0]) / h, (y[2] - y[0]) / h
+            det = J11 * J22 - J12 * J21
+            if abs(det) > 0.0 and (not conv[i] or (valid[1] and valid[2])):
+                da = (J22 * ex - J12 * ey) / det
+                db = (-J21 * ex + J11 * ey) / det
+                a[i] -= da if np.isfinite(da) else 0.0
+                b[i] -= db if np.isfinite(db) else 0.0
+            if conv[i]:
+                break
+
+
+_aim_range = _aim_range_impl
+
+
+def _aim_serial_impl(
+    lens, lam, n_start, M, stop_o, stop_R, infinite, frames, which,
+    tx, ty, h, tol, iterations, a, b, conv,
+):  # fmt: skip
+    _aim_range(
+        range(0, a.shape[0], 1), lens, lam, n_start, M, stop_o, stop_R, infinite,
+        frames, which, tx, ty, h, tol, iterations, a, b, conv,
+    )  # fmt: skip
+
+
+def _aim_parallel_impl(
+    lens, lam, n_start, M, stop_o, stop_R, infinite, frames, which,
+    tx, ty, h, tol, iterations, a, b, conv,
+):  # fmt: skip
+    for t in numba.prange(_TASKS):
+        _aim_range(
+            range(t, a.shape[0], _TASKS), lens, lam, n_start, M, stop_o, stop_R,
+            infinite, frames, which, tx, ty, h, tol, iterations, a, b, conv,
+        )  # fmt: skip
 
 
 #: Numba's on-disk cache is keyed on this source file. A frozen
@@ -707,13 +784,17 @@ if AVAILABLE:  # pragma: no branch
     _trace_range = numba.njit(cache=_CACHE, error_model="numpy")(_trace_range_impl)
     _kernel_serial = numba.njit(cache=_CACHE)(_serial_impl)
     _kernel_parallel = numba.njit(parallel=True, cache=_CACHE)(_parallel_impl)
+    _aim_range = numba.njit(cache=_CACHE, error_model="numpy")(_aim_range_impl)
+    _aim_serial = numba.njit(cache=_CACHE)(_aim_serial_impl)
+    _aim_parallel = numba.njit(parallel=True, cache=_CACHE)(_aim_parallel_impl)
 
 
 def trace(seq, p0, d0, clip: bool):
     """(points, directions, opl, valid, image, n_image, surface_opl)."""
     p0 = np.ascontiguousarray(p0, dtype=float)
     d0 = np.ascontiguousarray(d0, dtype=float)
-    kernel = _kernel_parallel if len(p0) >= PARALLEL_MIN_RAYS else _kernel_serial
+    large = len(p0) * len(seq.surfaces) >= PARALLEL_MIN_WORK
+    kernel = _kernel_parallel if large else _kernel_serial
     with _LOCK:
         pts, d, opl, valid, img, sopl = kernel(
             p0,
@@ -729,6 +810,27 @@ def trace(seq, p0, d0, clip: bool):
     for s in seq.surfaces:
         n_cur = s.n_after
     return pts, d, opl, valid, img, n_cur, sopl
+
+
+def aim(seq, infinite, frames, which, tx, ty, h, tol, iterations, a, b):
+    """raytrace._newton_aim, compiled: improves a and b in place and returns
+    which rays converged."""
+    conv = np.zeros(len(a), dtype=np.bool_)
+    stop = seq.surfaces[seq.stop_index]
+    # each of the three or so iterations traces three rays
+    large = 9 * len(a) * (seq.stop_index + 1) >= PARALLEL_MIN_WORK
+    with _LOCK:
+        (_aim_parallel if large else _aim_serial)(
+            _pack(seq),
+            float(seq.wavelength),
+            float(seq.surfaces[0].n_before),
+            seq.stop_index + 1,
+            np.ascontiguousarray(stop.origin, dtype=float),
+            np.ascontiguousarray(stop.rotation, dtype=float),
+            bool(infinite), frames, which, tx, ty, float(h), tol,
+            int(iterations), a, b, conv,
+        )  # fmt: skip
+    return conv
 
 
 def use_one_thread() -> None:
@@ -758,13 +860,16 @@ def warm_up() -> None:
         ],
         wavelengths=[587.6e-9],
     )
-    seq = rt.build_sequence(to_system(lens))
+    system = to_system(lens)
+    seq = rt.build_sequence(system)
+    fo = rt.first_order(system, seq=seq)
     if not supports(seq):
         return
-    for n in (4, PARALLEL_MIN_RAYS):
+    for n in (4, PARALLEL_MIN_WORK):
         p0 = np.zeros((n, 3))
         p0[:, 1] = np.linspace(0.0, 0.004, n)
         p0[:, 2] = -0.01
         d0 = np.zeros((n, 3))
         d0[:, 2] = 1.0
         trace(seq, p0, d0, True)
+        rt.aim_rays(seq, fo, 0.0, 0.0, np.zeros(n), np.zeros(n))

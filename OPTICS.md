@@ -562,10 +562,13 @@ No small-angle approximation is made in these analyses.
 
 A compiled kernel (`optics/_fasttrace.py`, Numba) traces every surface
 type of the lens data editor, refracting or reflecting and in any frame.
-It performs the same operations as the NumPy trace, ray by ray. Small
-batches run serially and large ones (4096+ rays) in parallel. Without
-Numba, or with `OPTICS_NO_NUMBA=1`, everything uses NumPy and gives the
-same results.
+It performs the same operations as the NumPy trace, ray by ray, and runs
+the Newton iteration that aims rays at the stop around the same loop.
+Small batches run serially and large ones (rays times surfaces of 1,500
+or more) in parallel, with identical results. The transverse merit aims
+and traces all the fields of a wavelength in one batch. Without Numba, or
+with `OPTICS_NO_NUMBA=1`, everything uses NumPy and gives the same results
+to round-off.
 
 Surface slopes are analytic for every type:
 

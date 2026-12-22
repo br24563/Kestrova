@@ -27,7 +27,7 @@ FAILED = {
     "us4190324-ex1": 0,
     "us4213674-ex1": 10,
     "us4217034-ex1": 10,
-    "us4286844-tab1": 37,
+    "us4286844-tab1": 74,  # both off-axis fields, chief ray included
     "us4707085-ex1": 0,
     "us4787724-ex1": 52,
     "us5000548-ex1": 6,
@@ -48,19 +48,22 @@ FAILED = {
 def merit(lens, monkeypatch):
     """(failed rays, sum of squares or None when the merit has no value)."""
     failed = []
-    trace = rt.trace_field_rays
+    aim = rt.aim_fields
 
-    def spy(*args, **kwargs):
-        out = trace(*args, **kwargs)
-        failed.append(int((~out[0].valid).sum()))
-        return out
+    def spy(seq, *args):
+        p0, d0, aimed = aim(seq, *args)
+        valid = rt.trace_bundle(seq, p0, d0, clip=False).valid
+        failed.append(int((~(valid & aimed)).sum()))
+        return p0, d0, aimed
 
     with monkeypatch.context() as m:
-        m.setattr(rt, "trace_field_rays", spy)
+        m.setattr(rt, "aim_fields", spy)
         try:
             r = image_residuals(ld._merit_system(lens), lens.merit)
         except ValueError:
+            assert failed
             return sum(failed), None
+    assert failed
     return sum(failed), float(np.sum(r**2))
 
 

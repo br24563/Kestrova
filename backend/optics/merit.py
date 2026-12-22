@@ -80,24 +80,30 @@ def transverse_residuals(
     mean-square spot about the chief ray or the centroid."""
     tracing, fields = _fields(system)
     fw, ww = _weights(system, fields)
+    used = [(f, w_f) for f, w_f in zip(fields, fw) if w_f != 0]
+    if not used:
+        return np.zeros(0)
+    H = [(f.hx, f.hy) for f, _ in used]
+    px, py, pw = zip(*(pupil_samples(rings, f.vignetting) for f, _ in used))
+    ends = np.cumsum([x.size for x in px])[:-1]
     res = []
     for wl, w_wl in zip(system.wavelengths, ww):
+        if w_wl == 0:
+            continue
         seq = rt.build_sequence(tracing, wl)
         fo = rt.first_order(tracing, seq=seq)
-        for f, w_f in zip(fields, fw):
-            if w_f * w_wl == 0:
-                continue
-            px, py, pw = pupil_samples(rings, f.vignetting)
-            b, _, _ = rt.trace_field_rays(
-                tracing, f.hx, f.hy, px, py, seq=seq, fo=fo, clip=clip
-            )
-            if not b.valid[0] and reference == "chief":
+        p0, d0, aimed = rt.aim_fields(seq, fo, H, px, py)
+        b = rt.trace_bundle(seq, p0, d0, clip=clip)
+        points = rt._to_local(
+            seq.image_origin, seq.image_rotation, b.image, b.directions
+        )[0]
+        big = 2.0 * fo.entrance_pupil_semi_diameter
+        for (_, w_f), w, P, valid in zip(
+            used, pw, np.split(points, ends), np.split(b.valid & aimed, ends)
+        ):
+            if not valid[0] and reference == "chief":
                 raise ValueError("The chief ray cannot be traced for this field")
-            P = rt._to_local(
-                seq.image_origin, seq.image_rotation, b.image, b.directions
-            )[0]
-            ok = b.valid[1:]
-            w = pw[1:]
+            ok, w = valid[1:], w[1:]
             if reference == "centroid":
                 if not ok.any():
                     raise ValueError("No rays reach the image for this field")
@@ -105,12 +111,8 @@ def transverse_residuals(
                 cy = np.sum(w[ok] * P[1:, 1][ok]) / np.sum(w[ok])
             else:
                 cx, cy = P[0, 0], P[0, 1]
-            ex, ey = P[1:, 0] - cx, P[1:, 1] - cy
-            big = 2.0 * fo.entrance_pupil_semi_diameter
-            ex = np.where(ok, ex, big)
-            ey = np.where(ok, ey, big)
             s = np.sqrt(w_f * w_wl * w)
-            res += [s * ex, s * ey]
+            res += [s * np.where(ok, P[1:, k] - c, big) for k, c in enumerate((cx, cy))]
     return np.concatenate(res) if res else np.zeros(0)
 
 
