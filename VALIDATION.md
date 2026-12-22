@@ -69,65 +69,69 @@ Every corpus lens and reference sample, written by Kestrova as a Code V file for
 | Lens                   | Program   | Version | First order, worst | Rays compared                                           | Rays, worst (mm) |             |
 | ---------------------- | --------- | ------- | ------------------ | ------------------------------------------------------- | ---------------- | ----------- |
 | double-gauss-us2784643 | rayoptics | 0.9.12  | 3.5e-16            | 18                                                      | 1.7e-11          | pass        |
-| double-gauss-us2784643 | optiland  | 0.6.3   | 8.5e-16            | 18                                                      | 1.7e-11          | pass        |
+| double-gauss-us2784643 | optiland  | 0.7.0   | 8.5e-16            | 18                                                      | 1.7e-11          | pass        |
 | geiser-triplet         | rayoptics | 0.9.12  | 2.0e-16            | 18                                                      | 7.7e-13          | pass        |
-| geiser-triplet         | optiland  | 0.6.3   | 3.4e-15            | 18                                                      | 7.5e-13          | pass        |
+| geiser-triplet         | optiland  | 0.7.0   | 3.4e-15            | 18                                                      | 7.5e-13          | pass        |
 | hubble-ota             | rayoptics | 0.9.12  |                    |                                                         |                  | cannot read |
-| hubble-ota             | optiland  | 0.6.3   | 5.5e-14            | 18                                                      | 8.8e-12          | pass        |
+| hubble-ota             | optiland  | 0.7.0   | 5.5e-14            | 18                                                      | 8.8e-12          | pass        |
 | petzval-kidger         | rayoptics | 0.9.12  | 9.8e-15            | 18                                                      | 2.3e-12          | pass        |
-| petzval-kidger         | optiland  | 0.6.3   | 9.1e-14            | 18                                                      | 2.3e-12          | pass        |
+| petzval-kidger         | optiland  | 0.7.0   | 9.1e-14            | 18                                                      | 2.3e-12          | pass        |
 | phone-camera-us7535658 | rayoptics | 0.9.12  |                    |                                                         |                  | cannot read |
-| phone-camera-us7535658 | optiland  | 0.6.3   | 3.1e-15            | 16, 2 not traced by optiland                            | 1.5e+00          | known       |
+| phone-camera-us7535658 | optiland  | 0.7.0   | 3.1e-15            | 16, 2 not traced by optiland                            | 1.5e+00          | known       |
 | us10330892-ex1         | rayoptics | 0.9.12  | 7.0e-15            | 17, 1 not traced by rayoptics                           | 9.7e-13          | pass        |
-| us10330892-ex1         | optiland  | 0.6.3   | 2.8e-14            | 12, 6 not traced by optiland                            | 2.2e-07          | pass        |
+| us10330892-ex1         | optiland  | 0.7.0   | 2.8e-14            | 17, 1 not traced by optiland                            | 1.4e-06          | known       |
 | us4190324-ex1          | rayoptics | 0.9.12  | 5.7e-16            | 18                                                      | 3.4e-13          | pass        |
-| us4190324-ex1          | optiland  | 0.6.3   | 1.3e-15            | 18                                                      | 3.4e-13          | pass        |
+| us4190324-ex1          | optiland  | 0.7.0   | 1.3e-15            | 18                                                      | 3.4e-13          | pass        |
 | us4213674-ex1          | rayoptics | 0.9.12  | 4.2e-16            | 16, 2 not traced by Kestrova                            | 4.1e-13          | known       |
-| us4213674-ex1          | optiland  | 0.6.3   | 3.8e-15            | 16, 2 not traced by Kestrova                            | 4.3e-13          | known       |
+| us4213674-ex1          | optiland  | 0.7.0   | 3.8e-15            | 16, 2 not traced by Kestrova                            | 4.3e-13          | known       |
 | us4217034-ex1          | rayoptics | 0.9.12  | 2.8e-16            | 16, 1 not traced by Kestrova, 1 not traced by rayoptics | 3.8e-11          | known       |
-| us4217034-ex1          | optiland  | 0.6.3   | 3.6e-15            | 17, 1 not traced by Kestrova                            | 2.1e-09          | known       |
+| us4217034-ex1          | optiland  | 0.7.0   | 3.6e-15            | 17, 1 not traced by Kestrova                            | 2.1e-09          | known       |
 | us4286844-tab1         | rayoptics | 0.9.12  | 3.5e-16            | 6, 12 not traced by rayoptics                           | 5.5e-15          | pass        |
-| us4286844-tab1         | optiland  | 0.6.3   | 2.0e-15            | 6, 12 not traced by optiland                            | 5.8e-15          | pass        |
+| us4286844-tab1         | optiland  | 0.7.0   | 2.0e-15            | 6, 12 not traced by optiland                            | 5.8e-15          | pass        |
 | us4707085-ex1          | rayoptics | 0.9.12  | 4.3e-16            | 18                                                      | 7.1e-14          | pass        |
-| us4707085-ex1          | optiland  | 0.6.3   | 1.2e-15            | 18                                                      | 1.3e-13          | pass        |
+| us4707085-ex1          | optiland  | 0.7.0   | 1.2e-15            | 18                                                      | 1.3e-13          | pass        |
 | us4787724-ex1          | rayoptics | 0.9.12  | 4.5e-16            | 14, 4 not traced by Kestrova                            | 3.4e-12          | known       |
-| us4787724-ex1          | optiland  | 0.6.3   | 9.1e-16            | 14, 4 not traced by Kestrova                            | 3.5e-12          | known       |
+| us4787724-ex1          | optiland  | 0.7.0   | 9.1e-16            | 14, 4 not traced by Kestrova                            | 3.5e-12          | known       |
 | us5000548-ex1          | rayoptics | 0.9.12  | 6.9e-15            | 17, 1 not traced by rayoptics                           | 6.4e-09          | pass        |
-| us5000548-ex1          | optiland  | 0.6.3   | 1.2e-14            | 17, 1 not traced by optiland                            | 6.4e-09          | pass        |
+| us5000548-ex1          | optiland  | 0.7.0   | 1.2e-14            | 17, 1 not traced by optiland                            | 6.4e-09          | pass        |
 | us5808804-ex1          | rayoptics | 0.9.12  | 5.1e-14            | 18                                                      | 2.9e-10          | pass        |
-| us5808804-ex1          | optiland  | 0.6.3   | 6.3e-13            | 18                                                      | 1.6e-06          | known       |
+| us5808804-ex1          | optiland  | 0.7.0   | 6.3e-13            | 18                                                      | 1.6e-06          | known       |
 | us6181484-ex1-tele     | rayoptics | 0.9.12  | 1.3e-15            | 18                                                      | 8.6e-13          | pass        |
-| us6181484-ex1-tele     | optiland  | 0.6.3   | 9.1e-15            | 18                                                      | 6.4e-07          | pass        |
+| us6181484-ex1-tele     | optiland  | 0.7.0   | 9.1e-15            | 18                                                      | 6.4e-07          | pass        |
 | us6181484-ex1-wide     | rayoptics | 0.9.12  | 4.1e-16            | 16, 2 not traced by rayoptics                           | 7.5e-14          | pass        |
-| us6181484-ex1-wide     | optiland  | 0.6.3   | 3.8e-15            | 15, 1 not traced by Kestrova, 2 not traced by optiland  | 3.2e-07          | known       |
+| us6181484-ex1-wide     | optiland  | 0.7.0   | 3.8e-15            | 15, 1 not traced by Kestrova, 2 not traced by optiland  | 3.2e-07          | known       |
 | us6212016-ex1a         | rayoptics | 0.9.12  | 1.0e-15            | 16, 2 not traced by Kestrova                            | 1.5e-14          | known       |
-| us6212016-ex1a         | optiland  | 0.6.3   | 4.8e-15            | 16, 2 not traced by Kestrova                            | 3.2e-14          | known       |
+| us6212016-ex1a         | optiland  | 0.7.0   | 4.8e-15            | 16, 2 not traced by Kestrova                            | 3.2e-14          | known       |
 | us6212016-ex1b         | rayoptics | 0.9.12  | 1.3e-15            | 17, 1 not traced by Kestrova                            | 1.0e-14          | known       |
-| us6212016-ex1b         | optiland  | 0.6.3   | 4.1e-15            | 17, 1 not traced by Kestrova                            | 3.2e-14          | known       |
+| us6212016-ex1b         | optiland  | 0.7.0   | 4.1e-15            | 17, 1 not traced by Kestrova                            | 3.2e-14          | known       |
 | us6519097-ex1          | rayoptics | 0.9.12  | 1.3e-15            | 15, 3 not traced by Kestrova                            | 2.3e-13          | known       |
-| us6519097-ex1          | optiland  | 0.6.3   | 4.6e-15            | 15, 3 not traced by Kestrova                            | 2.9e-13          | known       |
+| us6519097-ex1          | optiland  | 0.7.0   | 4.6e-15            | 15, 3 not traced by Kestrova                            | 2.9e-13          | known       |
 | us7046458-ex1          | rayoptics | 0.9.12  | 2.2e-15            | 6, 12 not traced by rayoptics                           | 7.5e-15          | pass        |
-| us7046458-ex1          | optiland  | 0.6.3   | 7.1e-15            | 6, 12 not traced by optiland                            | 1.7e-14          | pass        |
+| us7046458-ex1          | optiland  | 0.7.0   | 7.1e-15            | 6, 12 not traced by optiland                            | 1.7e-14          | pass        |
 | us7239455-ex1          | rayoptics | 0.9.12  | 3.6e-15            | 15, 1 not traced by Kestrova, 2 not traced by rayoptics | 7.1e-13          | known       |
-| us7239455-ex1          | optiland  | 0.6.3   | 1.4e-14            | 15, 1 not traced by Kestrova, 2 not traced by optiland  | 6.9e-13          | known       |
+| us7239455-ex1          | optiland  | 0.7.0   | 1.4e-14            | 15, 1 not traced by Kestrova, 2 not traced by optiland  | 6.9e-13          | known       |
 | us7280289-ex1          | rayoptics | 0.9.12  |                    |                                                         |                  | cannot read |
-| us7280289-ex1          | optiland  | 0.6.3   | 1.3e-15            | 18                                                      | 1.1e-02          | known       |
+| us7280289-ex1          | optiland  | 0.7.0   | 1.3e-15            | 18                                                      | 1.1e-02          | known       |
 | us7684127-ex1          | rayoptics | 0.9.12  | 3.3e-15            | 6, 12 not traced by rayoptics                           | 5.9e-15          | pass        |
-| us7684127-ex1          | optiland  | 0.6.3   | 1.4e-14            | 6, 12 not traced by optiland                            | 8.1e-15          | pass        |
+| us7684127-ex1          | optiland  | 0.7.0   | 1.4e-14            | 6, 12 not traced by optiland                            | 8.1e-15          | pass        |
 | us8154801-ex1-middle   | rayoptics | 0.9.12  | 6.4e-15            | 17, 1 not traced by rayoptics                           | 2.5e-12          | pass        |
-| us8154801-ex1-middle   | optiland  | 0.6.3   | 1.1e-14            | 18                                                      | 9.3e-08          | pass        |
+| us8154801-ex1-middle   | optiland  | 0.7.0   | 1.1e-14            | 18                                                      | 9.3e-08          | pass        |
 | us8154801-ex1-tele     | rayoptics | 0.9.12  | 1.6e-14            | 18                                                      | 1.5e-13          | pass        |
-| us8154801-ex1-tele     | optiland  | 0.6.3   | 7.4e-14            | 18                                                      | 7.1e-08          | pass        |
+| us8154801-ex1-tele     | optiland  | 0.7.0   | 7.4e-14            | 18                                                      | 7.1e-08          | pass        |
 | us8154801-ex1-wide     | rayoptics | 0.9.12  | 2.4e-15            | 14, 1 not traced by Kestrova, 3 not traced by rayoptics | 5.3e-14          | known       |
-| us8154801-ex1-wide     | optiland  | 0.6.3   | 1.8e-14            | 17, 1 not traced by Kestrova                            | 1.5e-07          | known       |
+| us8154801-ex1-wide     | optiland  | 0.7.0   | 1.8e-14            | 17, 1 not traced by Kestrova                            | 1.5e-07          | known       |
 | us8767318-ex1          | rayoptics | 0.9.12  |                    |                                                         |                  | cannot read |
-| us8767318-ex1          | optiland  | 0.6.3   | 7.3e-14            | 18                                                      | 7.1e-14          | pass        |
+| us8767318-ex1          | optiland  | 0.7.0   | 7.3e-14            | 18                                                      | 7.1e-14          | pass        |
 
 Known differences (marked 'known' above; the test expects them to fail until fixed):
 
 - Kestrova does not trace a ray that would have to travel backwards to reach the next surface (along the ray, that surface lies behind the last one: the two cross there), while ray-optics and Optiland trace it. On these lenses every ray all three trace agrees to within 1e-6 mm. Open: ROADMAP.md, Finishing Phase A. Affects: us4213674-ex1 (optiland), us4213674-ex1 (rayoptics), us4217034-ex1 (optiland), us4217034-ex1 (rayoptics), us4787724-ex1 (optiland), us4787724-ex1 (rayoptics), us6181484-ex1-wide (optiland), us6212016-ex1a (optiland), us6212016-ex1a (rayoptics), us6212016-ex1b (optiland), us6212016-ex1b (rayoptics), us6519097-ex1 (optiland), us6519097-ex1 (rayoptics), us7239455-ex1 (optiland), us7239455-ex1 (rayoptics), us8154801-ex1-wide (optiland), us8154801-ex1-wide (rayoptics).
-- Optiland alone differs (1.6e-6 mm on one edge ray); ray-optics and Kestrova agree to 3e-10 mm. Affects: us5808804-ex1 (optiland).
+- Optiland alone differs, by up to 1.6e-6 mm on a few rays, while ray-optics and Kestrova agree to 3e-10 mm or better on the same rays. Affects: us10330892-ex1 (optiland), us5808804-ex1 (optiland).
 - Zemax odd asphere: Kestrova writes PARM n as the coefficient of r^n (not checked against an OpticStudio file, ROADMAP.md A6) and Optiland reads it otherwise; ray-optics cannot read Code V's odd polynomial, so no second program decides. Affects: phone-camera-us7535658 (optiland), us7280289-ex1 (optiland).
+
+Reference program versions (Decision 15: a pin is raised in its own commit, with the results regenerated and the change reviewed):
+
+- December 2026: Optiland 0.6.3 to 0.7.0, which counts the r^2 term of even and odd aspheres in paraxial power and reads more of the Zemax format (ray-optics stays at 0.9.12, its latest). No result moved by more than 4e-13 mm. Optiland now traces 5 rays of us10330892-ex1 it could not trace before; on them it alone differs, by up to 1.4e-6 mm, while ray-optics agrees with Kestrova to 3e-13 mm.
 
 What a program could not read (these lenses are checked by the other program, or not at all):
 

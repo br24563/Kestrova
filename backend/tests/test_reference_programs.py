@@ -155,8 +155,8 @@ ODD_ASPHERE = (
     "no second program decides."
 )
 OPTILAND_ONLY = (
-    "Optiland alone differs (1.6e-6 mm on one edge ray); ray-optics and "
-    "Kestrova agree to 3e-10 mm."
+    "Optiland alone differs, by up to 1.6e-6 mm on a few rays, while "
+    "ray-optics and Kestrova agree to 3e-10 mm or better on the same rays."
 )
 
 #: Comparisons that fail for a known reason. Strict: when one starts to
@@ -180,6 +180,8 @@ KNOWN = {
     ("phone-camera-us7535658", "optiland"): ODD_ASPHERE,
     ("us7280289-ex1", "optiland"): ODD_ASPHERE,
     ("us5808804-ex1", "optiland"): OPTILAND_ONLY,
+    # rays Optiland traces since 0.7.0 (US 10,330,892, 19 aspheric surfaces)
+    ("us10330892-ex1", "optiland"): OPTILAND_ONLY,
 }
 
 CASES = [
