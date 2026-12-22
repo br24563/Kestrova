@@ -239,7 +239,10 @@ commit of its own, with the snapshot diff reviewed.
    `v0.6.0` tag publishes it. Left from Decision 19: the link in the
    app's Help menu, which the app does not have yet.
 4. **Raise the Optiland pin** to its latest release (Decision 15).
-   ray-optics stays at 0.9.12, its latest.
+   ray-optics stays at 0.9.12, its latest. Done (December 2026): Optiland
+   0.7.0. No result moved by more than 4e-13 mm; Optiland now traces 5
+   more rays of US 10,330,892, on which it alone differs, by up to
+   1.4e-6 mm (VALIDATION.md).
 5. **Reference fixes.**
    - Odd aspheres: `tools/reference_inputs.py` refuses any warning from
      the lens-file writers; a lens the `.zmx` file cannot carry is

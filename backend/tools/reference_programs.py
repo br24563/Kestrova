@@ -6,7 +6,7 @@ Runs in its own environment, not Kestrova's (CI never installs these
 programs; it compares Kestrova with the results this script commits):
 
     python -m venv .venv-references
-    .venv-references/Scripts/python -m pip install rayoptics==0.9.12 optiland==0.6.3
+    .venv-references/Scripts/python -m pip install rayoptics==0.9.12 optiland==0.7.0
     python -m tools.reference_inputs                      # Kestrova's env
     .venv-references/Scripts/python tools/reference_programs.py
 

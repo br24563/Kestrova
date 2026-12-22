@@ -39,7 +39,7 @@
    "detail": "IndexError: list index out of range"
   },
   "optiland": {
-   "version": "0.6.3",
+   "version": "0.7.0",
    "first_order": {
     "efl": 57599.85246884389,
     "image_distance": 6406.199243903205,

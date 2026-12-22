@@ -79,6 +79,18 @@ def published_section() -> list[str]:
     return lines
 
 
+#: Each raise of a reference program's pinned version and what it moved.
+PIN_CHANGES = [
+    "December 2026: Optiland 0.6.3 to 0.7.0, which counts the r^2 term of "
+    "even and odd aspheres in paraxial power and reads more of the Zemax "
+    "format (ray-optics stays at 0.9.12, its latest). No result moved by "
+    "more than 4e-13 mm. "
+    "Optiland now traces 5 rays of us10330892-ex1 it could not trace "
+    "before; on them it alone differs, by up to 1.4e-6 mm, while ray-optics "
+    "agrees with Kestrova to 3e-13 mm.",
+]
+
+
 def reference_section() -> list[str]:
     from tests.test_reference_programs import (
         FIRST_ORDER_REL,
@@ -162,6 +174,8 @@ def reference_section() -> list[str]:
             )
             lines.append(f"- {reason} Affects: {', '.join(cases)}.")
         lines.append("")
+    lines += ["Reference program versions (Decision 15: a pin is raised in its own commit, with the results regenerated and the change reviewed):", ""]
+    lines += [f"- {change}" for change in PIN_CHANGES] + [""]
     if errors:
         lines += [
             "What a program could not read (these lenses are checked by the other program, or not at all):",
