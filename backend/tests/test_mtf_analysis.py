@@ -120,6 +120,21 @@ class TestHopkins:
         for name in ("tangential", "sagittal"):
             np.testing.assert_allclose(fitted[name], traced[name], atol=1e-8)
 
+    @pytest.mark.parametrize("order", M._FIT_ORDERS)
+    def test_fitting_does_not_amplify_round_off(self, order):
+        # a steep, smooth wavefront (300 waves) disturbed by 1e-9 waves
+        def wavefront(u, v):
+            return 300 * np.cos(1.3 * u + 0.4) * np.exp(0.8 * v * u)
+
+        u, v, _, _ = M._fit_design(order)
+        a, b = M._check_points()
+        noise = 1e-9 * np.random.default_rng(0).uniform(-1, 1, u.size)
+        fit, disturbed = (M._basis(a, b, order) @ M._fit_coefficients(order, w)
+                          for w in (wavefront(u, v), wavefront(u, v) + noise))
+        assert np.abs(fit - disturbed).max() < 1e-8
+        if order > 12:
+            assert np.abs(fit - wavefront(a, b)).max() < 1e-8
+
     def test_a_poor_fit_falls_back(self, monkeypatch):
         monkeypatch.setattr(M, "_MISFIT_ACCEPTED", 0.0)
         s = parabola(1e-4)

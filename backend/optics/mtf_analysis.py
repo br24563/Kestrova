@@ -33,6 +33,7 @@ from typing import Optional, Sequence, Union
 
 import numpy as np
 from numpy.polynomial.chebyshev import chebvander
+from scipy.linalg import solve_triangular
 
 from . import pupil as pp
 from . import raytrace as rt
@@ -269,8 +270,7 @@ def _resolved(nodes: int, pv_waves: float) -> bool:
     return pv_waves <= (_NODES[1] - _NODES[0]) / 10.0 and nodes >= 8.0 * pv_waves
 
 
-#: Orders tried when fitting the wavefront. Higher ones are worse: the fit
-#: becomes ill-conditioned.
+#: Orders tried when fitting the wavefront.
 _FIT_ORDERS = (12, 20, 30)
 #: Largest misfit (waves) at the check points: good enough to stop raising
 #: the order, and acceptable at all. The misfit bounds the error in the MTF
@@ -294,14 +294,24 @@ def _fit_terms(order: int) -> tuple:
 
 @lru_cache(maxsize=8)
 def _fit_design(order: int) -> tuple:
-    """Rings of points in the unit circle, dense at its rim, and the
-    pseudo-inverse that fits :func:`_basis` to values there."""
+    """Rings of points in the unit circle, dense at its rim, and the QR
+    factors of :func:`_basis` there, for :func:`_fit_coefficients`."""
     rings, arms = order // 2 + 4, 2 * order + 3
     r = np.sin(np.pi / 2 * (np.arange(rings) + 1) / rings)
     t = np.arange(arms) * 2 * np.pi / arms
     u = np.r_[0.0, np.outer(r, np.cos(t)).ravel()]
     v = np.r_[0.0, np.outer(r, np.sin(t)).ravel()]
-    return u, v, np.linalg.pinv(_basis(u, v, order), rcond=1e-13)
+    return u, v, *np.linalg.qr(_basis(u, v, order))
+
+
+def _fit_coefficients(order: int, values: np.ndarray) -> np.ndarray:
+    """Least-squares coefficients of :func:`_basis` for values at the points
+    of :func:`_fit_design`. The products are far from orthogonal over a
+    circle (condition number 1e11 at order 30), so the coefficients are
+    poorly determined, but with the triangular solve their errors cancel in
+    the polynomial; multiplying by a pseudo-inverse loses seven digits."""
+    _, _, Q, R = _fit_design(order)
+    return solve_triangular(R, Q.T @ values)
 
 
 @lru_cache(maxsize=1)
@@ -327,10 +337,12 @@ class _Fit:
         """Coefficients C[i, j] of T_i(u) T_j(v) with u along the unit vector
         ``e`` and v across it. The rotated polynomial has the same order, so
         fitting its values is exact."""
-        u, v, inverse = _fit_design(self.order)
+        u, v, _, _ = _fit_design(self.order)
         rotated = _basis(u * e[0] + v * e[1], u * e[1] - v * e[0], self.order)
         C = np.zeros((self.order + 1, self.order + 1))
-        C[_fit_terms(self.order)] = inverse @ (rotated @ self.coefficients)
+        C[_fit_terms(self.order)] = _fit_coefficients(
+            self.order, rotated @ self.coefficients
+        )
         return C
 
 
@@ -343,11 +355,11 @@ def _fit_wavefront(waves) -> Optional[_Fit]:
         return None
     best: Optional[_Fit] = None
     for order in _FIT_ORDERS:
-        u, v, inverse = _fit_design(order)
+        u, v, _, _ = _fit_design(order)
         W, ok = waves(u, v)
         if not ok.all():
             return None
-        c = inverse @ W
+        c = _fit_coefficients(order, W)
         misfit = float(np.abs(_basis(a, b, order) @ c - truth).max())
         if best is None or misfit < best.misfit:
             best = _Fit(order, c, misfit, float(np.ptp(np.r_[W, truth])))
