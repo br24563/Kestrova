@@ -426,7 +426,7 @@ async def get_preset(preset_id: str):
 
 
 @app.post("/api/trace", response_model=RayTraceResult)
-async def trace_rays(request: TraceRequest):
+def trace_rays(request: TraceRequest):
     """
     Trace rays through an optical system.
 
@@ -451,7 +451,7 @@ async def trace_rays(request: TraceRequest):
 
 
 @app.post("/api/analyze", response_model=AnalysisResult)
-async def analyze(request: AnalyzeRequest):
+def analyze(request: AnalyzeRequest):
     """
     Analyze an optical system.
 
@@ -477,7 +477,7 @@ async def analyze(request: AnalyzeRequest):
 
 
 @app.post("/api/analyze/aberration")
-async def analyze_aberration(request: AberrationRequest):
+def analyze_aberration(request: AberrationRequest):
     """
     Analyze chromatic aberration of an optical system.
 
@@ -506,7 +506,7 @@ def _make_serializable(obj):
 
 
 @app.post("/api/analyze/diffraction")
-async def analyze_diffraction(request: AnalyzeRequest):
+def analyze_diffraction(request: AnalyzeRequest):
     """
     Run diffraction analysis (PSF, MTF, OTF, Airy disk) on a system.
 
@@ -544,7 +544,7 @@ async def analyze_diffraction(request: AnalyzeRequest):
 
 
 @app.post("/api/analyze/seidel")
-async def analyze_seidel(request: AnalyzeRequest):
+def analyze_seidel(request: AnalyzeRequest):
     """
     Run Seidel (third-order) monochromatic aberration analysis.
 
@@ -567,7 +567,7 @@ async def analyze_seidel(request: AnalyzeRequest):
 
 
 @app.post("/api/analyze/ray-fan")
-async def analyze_ray_fan(request: FieldAnalysisRequest):
+def analyze_ray_fan(request: FieldAnalysisRequest):
     """
     Real-ray tangential and sagittal ray fans at the system image plane.
 
@@ -585,7 +585,7 @@ async def analyze_ray_fan(request: FieldAnalysisRequest):
 
 
 @app.post("/api/analyze/opd-fan")
-async def analyze_opd_fan(request: FieldAnalysisRequest):
+def analyze_opd_fan(request: FieldAnalysisRequest):
     """
     Optical path difference along the tangential and sagittal pupil axes at
     the system image plane (meters), with the 2D-pupil RMS, peak-to-valley
@@ -601,7 +601,7 @@ async def analyze_opd_fan(request: FieldAnalysisRequest):
 
 
 @app.post("/api/analyze/field-curves")
-async def analyze_field_curves(request: FieldCurvesRequest):
+def analyze_field_curves(request: FieldCurvesRequest):
     """
     Real-ray field curvature and distortion versus field.
 
@@ -674,7 +674,7 @@ def _first_order_summary(system: OpticalSystem) -> dict:
 
 
 @app.post("/api/lens/from-system")
-async def lens_from_system(request: LensFromSystemRequest):
+def lens_from_system(request: LensFromSystemRequest):
     """Surface-by-surface prescription of a component-based system."""
     try:
         return {"lens": _ld.from_system(request.system)}
@@ -683,7 +683,7 @@ async def lens_from_system(request: LensFromSystemRequest):
 
 
 @app.post("/api/lens/resolve")
-async def lens_resolve(request: LensRequest):
+def lens_resolve(request: LensRequest):
     """
     Apply pickups and solves, fill automatic semi-diameters, and return the
     resolved prescription with its component-based system (for every other
@@ -717,7 +717,7 @@ class LensGlobalRequest(BaseModel):
 
 
 @app.post("/api/lens/global-optimize")
-async def lens_global_optimize(request: LensGlobalRequest):
+def lens_global_optimize(request: LensGlobalRequest):
     """
     Global search: local optimizations from many starting points spread
     over the variables' ranges; the distinct designs that meet every
@@ -762,7 +762,7 @@ class GlassSubstitutionRequest(BaseModel):
 
 
 @app.post("/api/lens/substitute-glasses")
-async def lens_substitute_glasses(request: GlassSubstitutionRequest):
+def lens_substitute_glasses(request: GlassSubstitutionRequest):
     """
     Glass expert: try the nearest catalogue glasses on each glass of the
     lens, re-optimizing with its variables, and keep each substitution that
@@ -788,7 +788,7 @@ async def lens_substitute_glasses(request: GlassSubstitutionRequest):
 
 
 @app.post("/api/lens/merit")
-async def lens_merit(request: LensRequest):
+def lens_merit(request: LensRequest):
     """
     The lens's merit function term by term in every configuration: the
     image term (RMS spot in m or RMS wavefront in waves) and each operand's
@@ -803,7 +803,7 @@ async def lens_merit(request: LensRequest):
 
 
 @app.post("/api/lens/configurations")
-async def lens_configurations(request: LensRequest):
+def lens_configurations(request: LensRequest):
     """First-order properties of every configuration of the lens."""
     try:
         out = []
@@ -823,7 +823,7 @@ async def lens_configurations(request: LensRequest):
 
 
 @app.post("/api/lens/optimize")
-async def lens_optimize(request: LensOptimizeRequest):
+def lens_optimize(request: LensOptimizeRequest):
     """
     Damped least squares over the prescription's variables, minimising the
     transverse ray errors (mean-square spot over fields 0, 0.7, 1 and all
@@ -887,7 +887,7 @@ class LensMonteCarloRequest(BaseModel):
 
 
 @app.post("/api/lens/tolerance/defaults")
-async def lens_tolerance_defaults(request: LensRequest):
+def lens_tolerance_defaults(request: LensRequest):
     """A starting tolerance set for every element (edit before use)."""
     try:
         lens = _configured(request.lens, request.configuration)
@@ -897,7 +897,7 @@ async def lens_tolerance_defaults(request: LensRequest):
 
 
 @app.post("/api/lens/tolerance")
-async def lens_tolerance(request: LensToleranceRequest):
+def lens_tolerance(request: LensToleranceRequest):
     """
     Fast tolerancing (Code V TOR style): sensitivity of the RMS wavefront
     error (waves) to each tolerance at its limits with compensators, and the
@@ -923,7 +923,7 @@ async def lens_tolerance(request: LensToleranceRequest):
 
 
 @app.post("/api/lens/tolerance/monte-carlo")
-async def lens_tolerance_monte_carlo(request: LensMonteCarloRequest):
+def lens_tolerance_monte_carlo(request: LensMonteCarloRequest):
     """Exact Monte Carlo: every trial traced and its compensators re-optimized."""
     try:
         lens = _configured(request.lens, request.configuration)
@@ -949,7 +949,7 @@ class SnapGlassesRequest(BaseModel):
 
 
 @app.post("/api/lens/constraints")
-async def lens_constraints(request: LensRequest):
+def lens_constraints(request: LensRequest):
     """Each constraint of the lens with its current value and whether it is met."""
     from optics.lens_optimize import evaluate_constraints
 
@@ -960,7 +960,7 @@ async def lens_constraints(request: LensRequest):
 
 
 @app.post("/api/lens/snap-glasses")
-async def lens_snap_glasses(request: SnapGlassesRequest):
+def lens_snap_glasses(request: SnapGlassesRequest):
     """
     Replace every model glass (MODEL:<nd>:<vd>) by the nearest catalog glass
     (0.01 in nd counts as 1 in Vd; SCHOTT inquiry glasses skipped unless
@@ -995,7 +995,7 @@ class FieldMtfRequest(BaseModel):
 
 
 @app.post("/api/analyze/fields")
-async def analyze_fields(request: FieldsRequest):
+def analyze_fields(request: FieldsRequest):
     """
     Per-field results for the system's field table (or the default 0, 0.7
     and 1 of the object height): real chief ray and paraxial image position,
@@ -1011,7 +1011,7 @@ async def analyze_fields(request: FieldsRequest):
 
 
 @app.post("/api/analyze/field-mtf")
-async def analyze_field_mtf(request: FieldMtfRequest):
+def analyze_field_mtf(request: FieldMtfRequest):
     """Wavelength-weighted diffraction MTF of one field point, tangential
     along its image direction and sagittal across it."""
     from optics.fields import field_mtf
@@ -1058,7 +1058,7 @@ class MtfVsFieldRequest(BaseModel):
 
 
 @app.post("/api/analyze/mtf")
-async def analyze_mtf(request: MtfRequest):
+def analyze_mtf(request: MtfRequest):
     """
     Wavelength-weighted diffraction MTF of one field-table entry,
     tangential and sagittal, with the diffraction limit. ``method`` "fft"
@@ -1083,7 +1083,7 @@ async def analyze_mtf(request: MtfRequest):
 
 
 @app.post("/api/analyze/through-focus-mtf")
-async def analyze_through_focus_mtf(request: ThroughFocusRequest):
+def analyze_through_focus_mtf(request: ThroughFocusRequest):
     """Wavelength-weighted MTF at one frequency against image-plane position
     (default +-4 lambda N'^2), with the best focus."""
     from optics.mtf_analysis import through_focus_mtf as tf_mtf
@@ -1105,7 +1105,7 @@ async def analyze_through_focus_mtf(request: ThroughFocusRequest):
 
 
 @app.post("/api/analyze/mtf-vs-field")
-async def analyze_mtf_vs_field(request: MtfVsFieldRequest):
+def analyze_mtf_vs_field(request: MtfVsFieldRequest):
     """Wavelength-weighted tangential and sagittal MTF at each frequency
     from the axis to the largest field (vignetting from the field table)."""
     from optics.mtf_analysis import mtf_vs_field
@@ -1134,7 +1134,7 @@ class FieldPlotsRequest(BaseModel):
 
 
 @app.post("/api/analyze/psf")
-async def analyze_psf(request: FieldPsfRequest):
+def analyze_psf(request: FieldPsfRequest):
     """Wavelength-weighted diffraction PSF of one field-table entry with
     encircled and ensquared energy and the diffraction-limited encircled
     energy."""
@@ -1160,7 +1160,7 @@ class PolarizationRequest(BaseModel):
 
 
 @app.post("/api/analyze/polarization")
-async def analyze_polarization(request: PolarizationRequest):
+def analyze_polarization(request: PolarizationRequest):
     """
     Polarization ray trace at one field: pupil maps of the
     polarization-averaged transmittance, diattenuation and retardance (rad;
@@ -1205,7 +1205,7 @@ class EnvironmentRequest(BaseModel):
 
 
 @app.post("/api/lens/environment")
-async def lens_environment(request: EnvironmentRequest):
+def lens_environment(request: EnvironmentRequest):
     """
     Temperature and pressure analysis of the prescription: at each
     temperature, the EFL, BFL, focus shift from the image plane, RMS
@@ -1246,7 +1246,7 @@ class GhostTraceRequest(BaseModel):
 
 
 @app.post("/api/analyze/ghost-trace")
-async def analyze_ghost_trace(request: GhostTraceRequest):
+def analyze_ghost_trace(request: GhostTraceRequest):
     """Every double-reflection ghost of the prescription at one field,
     traced exactly, with coating or Fresnel reflectances; brightest first."""
     from optics.ghost_trace import ghost_analysis
@@ -1274,7 +1274,7 @@ class BeamRequest(BaseModel):
 
 
 @app.post("/api/analyze/gaussian-beam")
-async def analyze_gaussian_beam(request: BeamRequest):
+def analyze_gaussian_beam(request: BeamRequest):
     """Paraxial Gaussian beam through the system (ABCD of the prescription):
     output waist size and position, beam radius at the image plane."""
     from optics.beam_lens import beam_through
@@ -1458,7 +1458,7 @@ def lens_layout_view(request: LensLayoutRequest):
 
 
 @app.post("/api/analyze/field-plots")
-async def analyze_field_plots(request: FieldPlotsRequest):
+def analyze_field_plots(request: FieldPlotsRequest):
     """Distortion, F-theta distortion (object at infinity), lateral colour
     per wavelength and relative illumination against field."""
     from optics.image_quality import field_plots
@@ -1485,7 +1485,7 @@ class LensExportRequest(BaseModel):
 
 
 @app.post("/api/lens/import")
-async def lens_import(file: UploadFile = File(...)):
+def lens_import(file: UploadFile = File(...)):
     """
     Read a Code V (.seq) or Zemax (.zmx, text) lens file into a lens
     prescription. ``warnings`` lists what the file contains that was not
@@ -1495,7 +1495,7 @@ async def lens_import(file: UploadFile = File(...)):
 
     from optics.io.lensfile import decode_lens_file
 
-    raw = await file.read()
+    raw = file.file.read()
     try:
         text = decode_lens_file(raw)  # OpticStudio saves UTF-16
     except ValueError as e:
@@ -1539,7 +1539,7 @@ async def lens_sample(sample_id: str):
 
 
 @app.post("/api/lens/export")
-async def lens_export(request: LensExportRequest):
+def lens_export(request: LensExportRequest):
     """A Code V or Zemax lens file of the prescription, or its elements as
     STEP solids / IGES surfaces: ``content`` (text), a suggested
     ``filename`` and ``warnings`` (solves and pickups written as plain
@@ -1573,7 +1573,7 @@ async def lens_export(request: LensExportRequest):
 
 
 @app.post("/api/validate", response_model=SystemResponse)
-async def validate(system: OpticalSystem):
+def validate(system: OpticalSystem):
     """
     Validate an optical system.
 
@@ -1680,7 +1680,7 @@ async def ai_provider():
 
 
 @app.post("/api/ai/interpret", response_model=AIInterpretResponse)
-async def ai_interpret(request: AIInterpretRequest):
+def ai_interpret(request: AIInterpretRequest):
     """
     Interpret a prompt into commands on the lens (see ai/lens_commands.py).
 
@@ -1704,7 +1704,7 @@ async def ai_interpret(request: AIInterpretRequest):
 
 
 @app.post("/api/ai/command", response_model=AICommandResponse)
-async def ai_command(request: AICommandRequest):
+def ai_command(request: AICommandRequest):
     """
     Execute an AI assistant command on the lens.
 
@@ -1773,7 +1773,7 @@ class IlluminationRequest(BaseModel):
 
 
 @app.post("/api/analyze/illumination")
-async def analyze_illumination(request: IlluminationRequest):
+def analyze_illumination(request: IlluminationRequest):
     """
     Vignetting, relative illumination and MTF across field and focus.
 
@@ -1821,7 +1821,7 @@ class ImagingRequest(BaseModel):
 
 
 @app.post("/api/analyze/imaging")
-async def analyze_imaging(request: ImagingRequest):
+def analyze_imaging(request: ImagingRequest):
     """
     Simulate the image a test target forms through the real system.
 
@@ -1917,7 +1917,7 @@ class ExportRequest(BaseModel):
 
 
 @app.post("/api/export")
-async def export_design(request: ExportRequest):
+def export_design(request: ExportRequest):
     """
     Export optical design to various formats.
 
@@ -2005,7 +2005,7 @@ async def export_design(request: ExportRequest):
 
 
 @app.post("/api/cad/import")
-async def cad_import(file: UploadFile = File(...)):
+def cad_import(file: UploadFile = File(...)):
     """
     Import a CAD file.
 
@@ -2027,7 +2027,7 @@ async def cad_import(file: UploadFile = File(...)):
         fd, tmp_path = tempfile.mkstemp(suffix=Path(file.filename or "").suffix)
         try:
             with os.fdopen(fd, "wb") as tmp:
-                tmp.write(await file.read())
+                tmp.write(file.file.read())
             mesh = import_cad_file(tmp_path)
         finally:
             os.unlink(tmp_path)
@@ -2088,7 +2088,7 @@ class CADExportRequest(BaseModel):
 
 
 @app.post("/api/cad/export")
-async def cad_export(request: CADExportRequest):
+def cad_export(request: CADExportRequest):
     """
     Export optical system to CAD format.
 

@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (server)
+- A long calculation no longer stops the server from answering other
+  requests. Optimization, tolerancing, MTF, global search and every other
+  calculating endpoint now run in a worker thread; they ran on the event
+  loop, so even `/api/health` waited for them to end.
+
 ### Fixed (off-axis MTF and PSF): results change
 - Off-axis MTF, PSF and encircled energy use the field's own pupil scale.
   They used the on-axis numerical aperture for every field, but off axis
