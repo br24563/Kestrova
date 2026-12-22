@@ -214,12 +214,13 @@ def system_diffraction(
     r, prof, enc = _radial_profile(pres, num_points)
     mres = pp.mtf(g)
     keep = mres.frequency <= mres.cutoff
+    stats = pp.pupil_statistics(system, field_fraction, g.wavelength)
     return {
         "field_fraction": field_fraction,
         "wavelength": g.wavelength,
         "na_image": g.na_image,
-        "strehl_ratio": pres.strehl,
-        "rms_wavefront": g.rms,
+        "strehl_ratio": stats.strehl,
+        "rms_wavefront": stats.rms,
         "peak_to_valley_wavefront": g.peak_to_valley,
         "psf": {"r": r, "intensity": prof},
         "encircled_energy": {"r": r, "energy": enc},
@@ -243,18 +244,18 @@ def diffraction_limited_check(
     """
     from .analysis import real_spot
 
-    g = pp.wavefront_grid(system, field_fraction, 64)
-    strehl = pp.strehl_ratio(g)
-    airy = 0.61 * g.wavelength / g.na_image
+    wavelength = system.analysis_settings.wavelength
+    stats = pp.pupil_statistics(system, field_fraction)
+    airy = 0.61 * wavelength / pp.image_space_na(system)
     _, rms_spot, _, _, _ = real_spot(system, field_fraction)
     return {
         "airy_disk_radius": airy,
         "rms_spot_radius": rms_spot,
-        "strehl_ratio": strehl,
-        "rms_wavefront": g.rms,
-        "rms_wavefront_waves": g.rms / g.wavelength,
+        "strehl_ratio": stats.strehl,
+        "rms_wavefront": stats.rms,
+        "rms_wavefront_waves": stats.rms / wavelength,
         "criterion": "Strehl >= 0.8 (Marechal)",
-        "is_diffraction_limited": strehl >= MARECHAL_STREHL,
+        "is_diffraction_limited": stats.strehl >= MARECHAL_STREHL,
         "margin": airy / rms_spot if rms_spot > 1e-15 else float("inf"),
     }
 

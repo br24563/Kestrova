@@ -37,7 +37,7 @@ from numpy.polynomial.chebyshev import chebvander
 from . import pupil as pp
 from . import raytrace as rt
 from .fields import gaussian_pupil, resolve_fields, wavelength_weights
-from .models import ImagePlane, OpticalSystem
+from .models import OpticalSystem
 
 #: Frequencies or other values: a list or a NumPy array.
 Values = Union[Sequence[float], np.ndarray]
@@ -48,21 +48,6 @@ def diffraction_limited_mtf(normalized_frequency) -> np.ndarray:
     (2/pi) (acos x - x sqrt(1 - x^2)), zero beyond the cutoff."""
     x = np.clip(np.asarray(normalized_frequency, dtype=float), 0.0, 1.0)
     return (2.0 / math.pi) * (np.arccos(x) - x * np.sqrt(1.0 - x * x))
-
-
-def _defocused(system: OpticalSystem, defocus: float, wavelength=None):
-    """The system with its image plane moved by ``defocus`` (m, along the
-    direction of travel), as :func:`optics.pupil.wavefront_grid` does."""
-    if not defocus:
-        return system
-    seq = rt.build_sequence(system, wavelength)
-    return system.model_copy(
-        update={
-            "image_plane": ImagePlane(
-                position=system.image_plane.position + defocus * seq.image_direction
-            )
-        }
-    )
 
 
 #: Pupil points traced per call (bounds the memory of a large batch).
@@ -695,7 +680,7 @@ def best_focus_shift(
 
     def wave(dz):
         g = pp.wavefront_grid(
-            _defocused(system, dz),
+            pp.defocused(system, dz),
             field_y,
             grid,
             lam,
@@ -757,7 +742,7 @@ def through_focus_mtf(
             vals = []
             for d in coarse:
                 r = polychromatic_otf(
-                    _defocused(tracing, float(d)),
+                    pp.defocused(tracing, float(d)),
                     [frequency_mm * 1e3],
                     f.hx,
                     f.hy,
@@ -785,7 +770,7 @@ def through_focus_mtf(
         results.clear()
         for d in zz:
             r = polychromatic_otf(
-                _defocused(tracing, float(d)),
+                pp.defocused(tracing, float(d)),
                 [frequency_mm * 1e3],
                 f.hx,
                 f.hy,

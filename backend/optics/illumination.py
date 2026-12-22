@@ -269,7 +269,6 @@ def _mtf_values(system, field_fraction, freqs_m, grid, defocus=0.0):
     return (
         [pp.mtf_at(m, f, "tangential") for f in freqs_m],
         [pp.mtf_at(m, f, "sagittal") for f in freqs_m],
-        g,
     )
 
 
@@ -291,10 +290,10 @@ def mtf_field_map(
     fields = np.linspace(0.0, 1.0, num_fields)
     tan, sag, rms = [], [], []
     for ff in fields:
-        t, s, g = _mtf_values(system, float(ff), freqs_m, num_rays)
+        t, s = _mtf_values(system, float(ff), freqs_m, num_rays)
         tan.append(t)
         sag.append(s)
-        rms.append(g.rms)
+        rms.append(pp.pupil_statistics(system, float(ff)).rms)
     return {
         "field_fractions": [float(f) for f in fields],
         "frequencies_cyc_per_mm": freqs_mm,

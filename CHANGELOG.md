@@ -28,6 +28,16 @@ All notable changes to this project will be documented in this file.
 - Removed `optics.pupil.polychromatic_mtf`;
   `optics.mtf_analysis.polychromatic_otf` replaces it.
 
+### Fixed (RMS wavefront error and Strehl ratio): results change
+- Both are integrated by Gaussian quadrature over the round pupil. They
+  were averages over a square grid of as few as 21 samples, which follows
+  the pupil's edge badly: typically 1 % off, up to 4 % (Strehl up to
+  0.013), and different from one analysis to the next. They no longer
+  depend on the number of rays asked for. Where surfaces block rays they
+  are good to about 0.1 %.
+- `optics.pupil.pupil_statistics` replaces `strehl_ratio`,
+  `WavefrontGrid.rms` and `PSFResult.strehl`.
+
 ### Changed (Hopkins MTF)
 - The integration converges to round-off on an unclipped pupil. It stalled
   near 3.5e-5 for every lens. The number of nodes is now chosen from the

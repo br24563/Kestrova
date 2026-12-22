@@ -98,7 +98,10 @@ def field_psf(
             tracing, f.hy, grid, wl, field_x=f.hx, vignetting=f.vignetting
         )
         res = pp.psf(g, pad=pad)
-        strehls.append({"wavelength": wl, "strehl": float(res.strehl)})
+        stats = pp.pupil_statistics(
+            tracing, f.hy, wl, field_x=f.hx, vignetting=f.vignetting
+        )
+        strehls.append({"wavelength": wl, "strehl": stats.strehl})
         dl_ee_terms.append((w, g.na_image, wl))
         cx_w, cy_w = _chief_image(tracing, f.hx, f.hy, wl)
         n = res.intensity.shape[0]

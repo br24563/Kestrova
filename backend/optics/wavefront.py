@@ -99,13 +99,14 @@ def compute_wavefront_map(
     """OPD map over a num_rays x num_rays pupil grid."""
     g = _grid(system, num_rays, field_fraction)
     W = np.where(g.mask, g.W, np.nan)
+    stats = pp.pupil_statistics(system, field_fraction)
     return WavefrontMap(
         pupil_x=g.px[0].tolist(),
         pupil_y=g.py[:, 0].tolist(),
         opd=[[None if not np.isfinite(v) else float(v) for v in row] for row in W],
-        opd_rms=g.rms,
+        opd_rms=stats.rms,
         opd_pv=g.peak_to_valley,
-        strehl=pp.strehl_ratio(g),
+        strehl=stats.strehl,
         field_fraction=field_fraction,
         wavelength=g.wavelength,
     )
@@ -124,12 +125,13 @@ def zernike_decompose(
     rho, th = np.hypot(x, y), np.arctan2(y, x)
     model = sum(c * zernike_standard(j + 1, rho, th) for j, c in enumerate(coeffs))
     resid = w - model
+    stats = pp.pupil_statistics(system, field_fraction)
     return ZernikeDecomposition(
         coefficients=coeffs.tolist(),
         names=zernike_names(num_terms),
-        rms_wavefront=g.rms,
+        rms_wavefront=stats.rms,
         peak_to_valley=g.peak_to_valley,
-        strehl_ratio=pp.strehl_ratio(g),
+        strehl_ratio=stats.strehl,
         wavefront_map=w.tolist(),
         pupil_x=x.tolist(),
         pupil_y=y.tolist(),

@@ -54,13 +54,6 @@ class WavefrontGrid:
         return self.W[self.mask]
 
     @property
-    def rms(self) -> float:
-        v = self.values
-        if v.size == 0:
-            return 0.0
-        return float(np.sqrt(np.mean((v - v.mean()) ** 2)))
-
-    @property
     def peak_to_valley(self) -> float:
         v = self.values
         return float(np.ptp(v)) if v.size else 0.0
@@ -153,6 +146,18 @@ def pupil_matrix(
     return M if M[1, 1] > 0 else -M
 
 
+def defocused(
+    system: OpticalSystem, defocus: float, wavelength: Optional[float] = None
+) -> OpticalSystem:
+    """The system with its image plane moved by ``defocus`` (m) along the
+    direction of travel."""
+    if not defocus:
+        return system
+    seq = rt.build_sequence(system, wavelength)
+    position = system.image_plane.position + defocus * seq.image_direction
+    return system.model_copy(update={"image_plane": ImagePlane(position=position)})
+
+
 def wavefront_grid(
     system: OpticalSystem,
     field_fraction: float = 0.0,
@@ -172,16 +177,7 @@ def wavefront_grid(
     """
     if wavelength is None:
         wavelength = system.analysis_settings.wavelength
-    if defocus:
-        seq0 = rt.build_sequence(system, wavelength)
-        system = system.model_copy(
-            update={
-                "image_plane": ImagePlane(
-                    position=system.image_plane.position
-                    + defocus * seq0.image_direction
-                )
-            }
-        )
+    system = defocused(system, defocus, wavelength)
     seq = rt.build_sequence(system, wavelength)
     fo = rt.first_order(system, seq=seq)
     g = np.linspace(-1.0, 1.0, n)
@@ -205,12 +201,59 @@ def wavefront_grid(
     return WavefrontGrid(PX, PY, W, mask, wavelength, na, field_fraction, fo, M)
 
 
-def strehl_ratio(grid: WavefrontGrid) -> float:
-    """Exact Strehl ratio |sum P|^2 / (sum A)^2 of the sampled pupil."""
-    if not grid.mask.any():
-        return 0.0
-    phase = 2.0 * math.pi * grid.W[grid.mask] / grid.wavelength
-    return float(abs(np.sum(np.exp(1j * phase))) ** 2 / grid.mask.sum() ** 2)
+@dataclass(frozen=True)
+class PupilStatistics:
+    """Integrals over the area of a field's pupil; 0 if no ray passes."""
+
+    rms: float  # RMS wavefront error, piston removed (m)
+    strehl: float  # |integral of P|^2 / (integral of |P|)^2
+
+
+def pupil_statistics(
+    system: OpticalSystem,
+    field_fraction: float = 0.0,
+    wavelength: Optional[float] = None,
+    defocus: float = 0.0,
+    field_x: float = 0.0,
+    vignetting: Optional[tuple] = None,
+) -> PupilStatistics:
+    """
+    RMS wavefront error and Strehl ratio of one field (arguments as for
+    :func:`wavefront_grid`), by Gaussian quadrature over the pupil.
+
+    The number of rings follows the peak-to-valley of a first, coarse pass;
+    with it the results are converged to about 1e-8 (1e-6 for strong
+    aspheres or over 10 waves). Where surfaces block rays the rings cross an
+    edge, and 40 of them or more are good to about 1e-3.
+    """
+    from .fields import gaussian_pupil  # which imports this module
+
+    if wavelength is None:
+        wavelength = system.analysis_settings.wavelength
+    system = defocused(system, defocus, wavelength)
+    seq = rt.build_sequence(system, wavelength)
+    fo = rt.first_order(system, seq=seq)
+    chief = rt.chief_reference(system, field_x, field_fraction, seq, fo)
+    cx, cy, ax, ay = vignetted_pupil(vignetting)
+
+    def sample(rings: int):
+        u, v, w = gaussian_pupil(rings)
+        px, py = cx + ax * u, cy + ay * v
+        W, ok, _ = rt.opd(
+            system, field_x, field_fraction, px, py, seq=seq, fo=fo, chief=chief
+        )
+        ok = ok & np.isfinite(W)
+        return W[ok], w[ok], bool(ok.all())
+
+    W, w, clear = sample(10)
+    if W.size == 0:
+        return PupilStatistics(0.0, 0.0)
+    rings = min(80, math.ceil(16 + 2.5 * float(np.ptp(W)) / wavelength))
+    W, w, _ = sample(rings if clear else max(rings, 40))
+    w = w / w.sum()
+    rms = math.sqrt(float(w @ (W - w @ W) ** 2))
+    amplitude = w @ np.exp(2j * math.pi * W / wavelength)
+    return PupilStatistics(rms, float(abs(amplitude)) ** 2)
 
 
 def _pupil_field(grid: WavefrontGrid, pad: int):
@@ -248,7 +291,6 @@ class PSFResult:
     x: np.ndarray
     y: np.ndarray
     intensity: np.ndarray  # (N, N), normalised so the unaberrated peak = 1
-    strehl: float
     basis: np.ndarray
 
     def points(self) -> tuple:
@@ -279,7 +321,7 @@ def psf(grid: WavefrontGrid, pad: int = 4) -> PSFResult:
     I = I / ideal_peak if ideal_peak > 0 else I
     B = np.linalg.inv(pupil_map).T * grid.wavelength / (N * d_alpha)
     k = np.arange(N) - N // 2
-    return PSFResult(k * B[0, 0], k * B[1, 1], I, strehl_ratio(grid), B)
+    return PSFResult(k * B[0, 0], k * B[1, 1], I, B)
 
 
 @dataclass

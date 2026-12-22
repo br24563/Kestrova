@@ -91,13 +91,14 @@ def opd_map(
     """OPD over the 2D pupil (NaN entries returned as None)."""
     g = pp.wavefront_grid(system, field_fraction, num_rays)
     W = np.where(g.mask, g.W, np.nan)
+    stats = pp.pupil_statistics(system, field_fraction)
     return {
         "pupil_x": g.px[0].tolist(),
         "pupil_y": g.py[:, 0].tolist(),
         "opd": [[None if not np.isfinite(v) else float(v) for v in row] for row in W],
-        "opd_rms": g.rms,
+        "opd_rms": stats.rms,
         "opd_peak_to_valley": g.peak_to_valley,
-        "strehl_ratio": pp.strehl_ratio(g),
+        "strehl_ratio": stats.strehl,
         "field_fraction": field_fraction,
     }
 
@@ -110,9 +111,9 @@ def opd_fan(
 ) -> dict:
     """
     Tangential (py) and sagittal (px) cuts through the OPD at the system
-    image plane (meters, None where vignetted), with the RMS, peak-to-valley
-    and Strehl ratio of the full 2D pupil sampled on a ``grid`` x ``grid``
-    mesh.
+    image plane (meters, None where vignetted), with the RMS and Strehl
+    ratio of the full 2D pupil, and its peak-to-valley on a ``grid`` x
+    ``grid`` mesh.
     """
     seq = rt.build_sequence(system)
     fo = rt.first_order(system, seq=seq)
@@ -121,6 +122,7 @@ def opd_fan(
     wt, okt, _ = rt.opd(system, 0.0, field_fraction, z, p, seq=seq, fo=fo)
     ws, oks, _ = rt.opd(system, 0.0, field_fraction, p, z, seq=seq, fo=fo)
     g = pp.wavefront_grid(system, field_fraction, grid)
+    stats = pp.pupil_statistics(system, field_fraction)
 
     def clean(w, ok):
         return [float(v) if k and np.isfinite(v) else None for v, k in zip(w, ok)]
@@ -129,9 +131,9 @@ def opd_fan(
         "pupil": p.tolist(),
         "opd_t": clean(wt, okt),
         "opd_s": clean(ws, oks),
-        "opd_rms": g.rms,
+        "opd_rms": stats.rms,
         "opd_peak_to_valley": g.peak_to_valley,
-        "strehl_ratio": pp.strehl_ratio(g),
+        "strehl_ratio": stats.strehl,
         "wavelength": g.wavelength,
         "field_fraction": field_fraction,
     }

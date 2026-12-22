@@ -85,9 +85,9 @@ class TestConjugates:
 class TestWavefront:
 
     def test_ideal_lens_is_aberration_free(self):
-        g = pp.wavefront_grid(ideal_lens_at_infinity(), 0.0, 32)
-        assert g.rms / WL < 1e-6     # round-off at 1e5 m coordinates
-        assert pp.strehl_ratio(g) == pytest.approx(1.0, abs=1e-9)
+        s = pp.pupil_statistics(ideal_lens_at_infinity())
+        assert s.rms / WL < 1e-6     # round-off at 1e5 m coordinates
+        assert s.strehl == pytest.approx(1.0, abs=1e-9)
 
     def test_paraboloid_on_axis_is_aberration_free(self):
         far = 1.0e5
@@ -95,8 +95,7 @@ class TestWavefront:
             components=[Mirror(id="M1", position=0.5, angle=0.0, width=0.1, radius=-1.0, conic=-1.0)],
             wavelengths=[WL], object=Object(position=-far, height=1.0),
             image_plane=ImagePlane(position=0.0), analysis_settings=settings())
-        g = pp.wavefront_grid(system, 0.0, 32)
-        assert g.rms / WL < 1e-6
+        assert pp.pupil_statistics(system).rms / WL < 1e-6
 
     def test_defocus_matches_exact_geometry(self):
         """
@@ -109,17 +108,20 @@ class TestWavefront:
         directly, with the pupil uniform in lens-plane coordinates.
         """
         f, a, delta = 0.1, 0.01, 50e-6
-        g = pp.wavefront_grid(ideal_lens_at_infinity(f, 2 * a, delta), 0.0, 33)
+        stats = pp.pupil_statistics(ideal_lens_at_infinity(f, 2 * a, delta))
 
-        x = np.linspace(-a, a, 33)
-        X, Y = np.meshgrid(x, x)
-        inside = X ** 2 + Y ** 2 <= a * a * (1 + 1e-12)
-        r = np.hypot(X, Y)
+        # uniform in area = uniform in t = (r / a)^2: Gauss nodes in t
+        t, w = np.polynomial.legendre.leggauss(40)
+        r, w = a * np.sqrt((t + 1) / 2), w / 2
         # sign: W = OPL(chief) - OPL(ray) to the reference sphere about Q
         W = -((np.hypot(r, f + delta) - (f + delta)) - (np.hypot(r, f) - f))
-        W = np.where(inside, W, np.nan)
-        rms_exact = np.nanstd(W)
-        assert g.rms == pytest.approx(rms_exact, rel=0.02)
+        rms_exact = math.sqrt(w @ (W - w @ W) ** 2)
+        assert stats.rms == pytest.approx(rms_exact, rel=1e-6)
+        strehl_exact = abs(w @ np.exp(2j * math.pi * W / WL)) ** 2
+        assert stats.strehl == pytest.approx(strehl_exact, abs=1e-5)
+        # nearly W = A r^2, whose RMS is A / sqrt(12)
+        edge = abs((math.hypot(a, f + delta) - f - delta) - (math.hypot(a, f) - f))
+        assert stats.rms == pytest.approx(edge / math.sqrt(12), rel=0.01)
 
 
 class TestDiffractionConstants:
