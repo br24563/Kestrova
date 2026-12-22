@@ -276,6 +276,7 @@ commit of its own, with the snapshot diff reviewed.
    wavelength a design uses, giving each program Kestrova's tabulated
    index at that wavelength, as `index.json` does for the d line.
 7. **Kestrova's own fixes**, before the comparisons that check them.
+   **Done** (`test_pupil_scale`, `test_pupil_statistics`).
    - Off-axis MTF frequency scale: per field and per direction, from that
      field's real marginal rays, not from the on-axis NA for every field
      (`optics/pupil.py`). A 1 % scale error near half the cutoff costs

@@ -729,8 +729,9 @@ def _aim_range_impl(
             if abs(det) > 0.0 and (not conv[i] or (valid[1] and valid[2])):
                 da = (J22 * ex - J12 * ey) / det
                 db = (-J21 * ex + J11 * ey) / det
-                a[i] -= da if np.isfinite(da) else 0.0
-                b[i] -= db if np.isfinite(db) else 0.0
+                if np.isfinite(da) and np.isfinite(db):
+                    a[i] -= da
+                    b[i] -= db
             if conv[i]:
                 break
 

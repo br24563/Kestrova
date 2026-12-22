@@ -168,7 +168,10 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | CAD | Element volumes against the closed form (cylinder plus spherical segments); STEP shells closed (every edge used once in each sense); IGES fixed-format records; when OpenCascade is installed, the files read back as valid solids with the right volumes | `test_cad_layout` |
 | Drawings and reports | Edge thickness from the sphere sag, ISO 10110 CX/CC sense, tolerance codes | `test_scripting_reports` |
 | Script console | Isolation, time limit, and refusal of non-loopback clients, Host headers and Origins | `test_scripting_reports` |
-| Compiled trace | The Numba kernel against the NumPy trace, ray by ray | `test_fasttrace` |
+| Compiled trace | The Numba kernel, its ray aiming and the merit against the NumPy trace, ray by ray; serial and parallel runs identical | `test_fasttrace`, `test_fasttrace_parallel` |
+| Pupil integrals | RMS wavefront error and Strehl ratio over the round pupil, and the off-axis MTF frequency scale, against closed forms and finer sampling | `test_pupil_statistics`, `test_pupil_scale` |
+| Merit system | Rays lost per corpus lens, and a merit that does not depend on where rays start or on apertures not known yet | `test_start_plane` |
+| Server | Other requests answered while one calculates; invalid input answered with 400 and the reason | `test_api_concurrency`, `test_api_errors` |
 | Ray aiming | Aimed rays, traced on their own, cross the real stop at the requested point: ordinary lenses, and the corpus fisheye and wide-angles out to 89 degrees | `test_fasttrace`, `test_wide_angle_aiming` |
 | Patent lenses | Focal lengths, back focus, image distance, magnification, element and group focal lengths, Petzval sums, exit pupil and lens length stated in 18 expired patents (telephoto, Gauss, fisheye, wide-angles, retrofocus, Tessar, Cooke triplet, apochromat, telescope objective, microscope objective, eyepiece, F-theta, CRT projection with plastic aspheres, aspheric camera lenses, two zooms, a catadioptric) | `test_corpus_published` |
 | Closed forms of prescriptions | Welford's thin-lens Seidel sums over bending and conjugates; a plate's exact real-ray focus shift and Seidel sums; an ellipsoidal mirror imaging focus to focus | `test_closed_forms` |
