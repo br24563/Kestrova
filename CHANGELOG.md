@@ -35,6 +35,10 @@ All notable changes to this project will be documented in this file.
   0.013), and different from one analysis to the next. They no longer
   depend on the number of rays asked for. Where surfaces block rays they
   are good to about 0.1 %.
+- The RMS wavefront error now has tilt removed as well as piston, as the
+  optimizer and the tolerancer already did. Off axis it is lower than
+  before, by the tilt that only moves the image. The Strehl ratio is still
+  the intensity at the chief ray's image point.
 - `optics.pupil.pupil_statistics` replaces `strehl_ratio`,
   `WavefrontGrid.rms` and `PSFResult.strehl`.
 

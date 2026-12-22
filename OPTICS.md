@@ -639,8 +639,12 @@ in r^2, each ray weighted by its share of the pupil area.
 - **OPD** is W = OPL(chief) - OPL(ray) on a reference sphere centred on
   the chief ray's image point and passing through the exit pupil (a plane
   wave for an image at infinity).
-- **PSF and MTF** are FFTs of the pupil function built from the real-ray
-  OPD. The Strehl ratio is |sum P|^2 / (sum A)^2 over the pupil.
+- **RMS wavefront error** has piston and tilt removed (tilt only moves the
+  image), in the analyses, the merit function and tolerancing alike. It and
+  the Strehl ratio are integrated by Gaussian quadrature over the pupil.
+- **PSF and MTF** come from the pupil function built from the real-ray
+  OPD. The Strehl ratio is |int P|^2 / (int |P|)^2 over the pupil: the
+  intensity at the chief ray's image point relative to a perfect lens.
 - **Diffraction limited** means Strehl >= 0.8 (Maréchal criterion,
   about lambda/14 RMS wavefront error).
 - **Relative illumination** is the projected solid angle of the real ray

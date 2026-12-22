@@ -205,8 +205,17 @@ def wavefront_grid(
 class PupilStatistics:
     """Integrals over the area of a field's pupil; 0 if no ray passes."""
 
-    rms: float  # RMS wavefront error, piston removed (m)
+    rms: float  # RMS wavefront error, piston and tilt removed (m)
     strehl: float  # |integral of P|^2 / (integral of |P|)^2
+
+
+def without_piston_and_tilt(W, px, py, weights) -> np.ndarray:
+    """W minus its weighted least-squares plane over the pupil points. Tilt
+    only moves the image, so it is not a wavefront error."""
+    A = np.stack([np.ones_like(px), px, py], axis=1)
+    sw = np.sqrt(weights)
+    plane = np.linalg.lstsq(A * sw[:, None], W * sw, rcond=None)[0]
+    return W - A @ plane
 
 
 def pupil_statistics(
@@ -225,6 +234,10 @@ def pupil_statistics(
     with it the results are converged to about 1e-8 (1e-6 for strong
     aspheres or over 10 waves). Where surfaces block rays the rings cross an
     edge, and 40 of them or more are good to about 1e-3.
+
+    The RMS has piston and tilt removed, as in the merit function. The
+    Strehl ratio does not: it is the intensity at the reference (chief) ray's
+    image point, so coma, which moves the peak away from it, lowers it.
     """
     from .fields import gaussian_pupil  # which imports this module
 
@@ -243,15 +256,15 @@ def pupil_statistics(
             system, field_x, field_fraction, px, py, seq=seq, fo=fo, chief=chief
         )
         ok = ok & np.isfinite(W)
-        return W[ok], w[ok], bool(ok.all())
+        return W[ok], w[ok], bool(ok.all()), px[ok], py[ok]
 
-    W, w, clear = sample(10)
+    W, w, clear, _, _ = sample(10)
     if W.size == 0:
         return PupilStatistics(0.0, 0.0)
     rings = min(80, math.ceil(16 + 2.5 * float(np.ptp(W)) / wavelength))
-    W, w, _ = sample(rings if clear else max(rings, 40))
+    W, w, _, px, py = sample(rings if clear else max(rings, 40))
     w = w / w.sum()
-    rms = math.sqrt(float(w @ (W - w @ W) ** 2))
+    rms = math.sqrt(float(w @ without_piston_and_tilt(W, px, py, w) ** 2))
     amplitude = w @ np.exp(2j * math.pi * W / wavelength)
     return PupilStatistics(rms, float(abs(amplitude)) ** 2)
 

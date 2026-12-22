@@ -14,6 +14,7 @@ import pytest
 
 from optics import diffraction, high_order, image_quality, illumination
 from optics import lens_data as ld
+from optics import merit
 from optics import pupil as pp
 from optics import raytrace as rt
 from optics import wavefront
@@ -29,12 +30,16 @@ def lenses():
 
 
 def dense(system, f, rings):
-    """RMS (m) and Strehl from a fixed, dense pupil sampling."""
+    """RMS (m, piston and tilt removed) and Strehl from a fixed, dense pupil
+    sampling."""
     u, v, w = gaussian_pupil(rings)
     W, ok, _ = rt.opd(system, f.hx, f.hy, u, v)
     W, w = W[ok], w[ok] / w[ok].sum()
     lam = system.analysis_settings.wavelength
-    rms = math.sqrt(w @ (W - w @ W) ** 2)
+    u, v = u[ok], v[ok]
+    A = np.stack([np.ones_like(u), u, v], axis=1)
+    fit = np.linalg.solve(A.T @ (w[:, None] * A), A.T @ (w * W))
+    rms = math.sqrt(w @ (W - A @ fit) ** 2)
     return rms, abs(w @ np.exp(2j * math.pi * W / lam)) ** 2
 
 
@@ -53,6 +58,26 @@ def test_converged(lenses, lens, field, tol):
     rms, strehl = dense(system, f, 120)
     assert s.rms == pytest.approx(rms, rel=tol)
     assert s.strehl == pytest.approx(strehl, abs=tol)
+
+
+@pytest.mark.parametrize("lens", [i for i, _ in all_lenses()][::3])
+def test_same_definition_as_the_merit_function(lens):
+    """The optimizer's RMS wavefront error, on every field no ray fails."""
+    system, fields = resolve_fields(ld.to_system(dict(all_lenses())[lens]))
+    lam = system.wavelengths[0]
+    seq = rt.build_sequence(system, lam)
+    fo = rt.first_order(system, seq=seq)
+    for f in fields:
+        try:
+            e, sw = merit._wavefront_errors(system, f, lam, seq, fo, 24, True)
+        except ValueError:
+            continue  # the chief ray cannot be traced
+        if e.max() == merit._FAILED_WAVES or np.ptp(e) > 10:
+            continue
+        s = pp.pupil_statistics(system, f.hy, lam, field_x=f.hx,
+                                vignetting=f.vignetting)
+        assert s.rms / lam == pytest.approx(math.sqrt(np.sum((sw * e) ** 2)),
+                                            rel=1e-5, abs=1e-9)
 
 
 def test_results_do_not_depend_on_the_plotting_grid(lenses):

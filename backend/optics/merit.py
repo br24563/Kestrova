@@ -29,6 +29,7 @@ import numpy as np
 from . import raytrace as rt
 from .fields import ResolvedField, pupil_samples, resolve_fields, wavelength_weights
 from .models import ImagePlane, OpticalSystem
+from .pupil import without_piston_and_tilt
 
 #: Residual for a ray that cannot be traced: transverse (in entrance pupil
 #: diameters) and wavefront (in waves).
@@ -119,16 +120,10 @@ def _wavefront_errors(tracing, f, wl, seq, fo, rings, clip):
     px, py, pw = pupil_samples(rings, f.vignetting)
     px, py, w = px[1:], py[1:], pw[1:]
     W, ok, _ = rt.opd(tracing, f.hx, f.hy, px, py, wl, seq=seq, fo=fo, clip=clip)
-    sw = np.sqrt(w)
+    e = np.where(ok, 0.0, _FAILED_WAVES)
     if ok.sum() >= 3:
-        A = np.stack([np.ones_like(px), px, py], axis=1)
-        coef = np.linalg.lstsq(
-            (A * sw[:, None])[ok], (np.nan_to_num(W) * sw)[ok], rcond=None
-        )[0]
-        e = (np.nan_to_num(W) - A @ coef) / wl
-    else:
-        e = np.zeros_like(px)
-    return np.where(ok, e, _FAILED_WAVES), sw
+        e[ok] = without_piston_and_tilt(W[ok], px[ok], py[ok], w[ok]) / wl
+    return e, np.sqrt(w)
 
 
 def wavefront_residuals(
