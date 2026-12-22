@@ -72,7 +72,7 @@ class ThinLens(OpticalComponentBase):
             raise ValueError("Aperture diameter must be a number")
         if v <= 0:
             raise ValueError("Aperture diameter must be positive")
-        if v > 1e3:
+        if v > 1e3 and not math.isinf(v):  # infinite: never limits the beam
             raise ValueError(
                 "Aperture diameter must be within reasonable bounds (D <= 1000 m)"
             )
