@@ -13,6 +13,8 @@ Implements:
 from typing import Optional, Tuple
 import numpy as np
 
+from ..diffraction import AIRY_RADIUS
+
 
 @dataclass
 class TemporalCoherence:
@@ -50,8 +52,8 @@ class SpatialCoherence:
     def coherence_width(self) -> float:
         """Coherence width."""
         # distance to the first zero of the coherence of a uniform circular
-        # source of diameter source_size: 1.22 lambda z / D
-        return 1.22 * self.wavelength * self.distance / self.source_size
+        # source of diameter source_size: 1.2197 lambda z / D
+        return 2 * AIRY_RADIUS * self.wavelength * self.distance / self.source_size
 
     def degree_of_coherence(self, separation: float) -> float:
         """Degree of spatial coherence."""

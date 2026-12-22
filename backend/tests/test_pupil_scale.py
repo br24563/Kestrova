@@ -166,7 +166,7 @@ def test_radial_profile_uses_the_field_scale():
     s = perfect_lens()
     on = D.system_diffraction(s, 0.0, num_points=64)["encircled_energy"]
     off = D.system_diffraction(s, 1.0, num_points=64)["encircled_energy"]
-    airy = 0.61 * WL / pp.image_space_na(s, WL)
+    airy = D.AIRY_RADIUS * WL / pp.image_space_na(s, WL)
     # the same energy fraction needs a larger circle off axis
     assert np.interp(airy, off["r"], off["energy"]) < np.interp(
         airy, on["r"], on["energy"]

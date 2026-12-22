@@ -33,6 +33,7 @@ from scipy.special import j0, j1
 
 from . import pupil as pp
 from . import raytrace as rt
+from .diffraction import AIRY_RADIUS
 from .fields import resolve_fields, wavelength_weights
 from .illumination import relative_illumination
 from .models import ImagePlane, OpticalSystem
@@ -72,7 +73,7 @@ def field_psf(
     Polychromatic PSF of one field-table entry on an image_size^2 grid about
     the reference chief ray, with encircled and ensquared energy curves.
 
-    The view spans +-extent_airy Airy radii (0.61 lambda_ref / NA'); by
+    The view spans +-extent_airy Airy radii (0.6098 lambda_ref / NA'); by
     default it fits the energy: 1.3 x the 95 % encircled-energy radius, at
     least 8 Airy radii, at most the FFT window. ``exceeds_window`` reports
     a PSF wider than the diffraction calculation's window (over 1 % of the
@@ -86,7 +87,7 @@ def field_psf(
     weights = wavelength_weights(system)
     lam_ref = system.analysis_settings.wavelength
     na_ref = pp.image_space_na(tracing, lam_ref)
-    airy = 0.61 * lam_ref / na_ref
+    airy = AIRY_RADIUS * lam_ref / na_ref
     ref_x, ref_y = _chief_image(tracing, f.hx, f.hy, lam_ref)
 
     # pass 1: each wavelength's PSF on its native grid, unit energy

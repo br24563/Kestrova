@@ -42,6 +42,11 @@ All notable changes to this project will be documented in this file.
 - `optics.pupil.pupil_statistics` replaces `strehl_ratio`,
   `WavefrontGrid.rms` and `PSFResult.strehl`.
 
+### Fixed (Airy radius)
+- The Airy radius uses the exact first zero of J1, 0.609835 lambda / NA
+  (1.219670 lambda N), instead of 0.61 and 1.22: 0.03 % smaller. So do the
+  coherence width and the ghost analysis.
+
 ### Changed (ray aiming)
 - Aimed rays cross the stop at their target to round-off (about 1e-15 of
   the stop radius) instead of 1e-10, in the same time. Results change in

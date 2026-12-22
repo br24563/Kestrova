@@ -9,6 +9,7 @@ import math
 
 import numpy as np
 import pytest
+from scipy.special import j1
 from optics.models import (
     OpticalSystem, ThinLens, Object, ImagePlane, AnalysisSettings,
 )
@@ -40,15 +41,29 @@ class TestAiryDisk:
     """Tests for the Airy disk radius."""
 
     def test_explicit_f_number(self):
-        """r = 1.22 * lambda * F for explicit F-number."""
-        # F = 2, lambda = 550 nm => r = 1.22 * 550e-9 * 2
+        """r = 1.21967 * lambda * F for explicit F-number."""
         r = airy_disk_radius(na=None, f_number=2.0, wavelength=550e-9)
-        assert r == pytest.approx(1.22 * 550e-9 * 2.0, rel=1e-12)
+        assert r == pytest.approx(1.2196698912665045 * 550e-9 * 2.0, rel=1e-12)
 
     def test_explicit_na(self):
-        """r = 0.61 * lambda / NA."""
+        """r = 0.609835 * lambda / NA."""
         r = airy_disk_radius(na=0.5, wavelength=550e-9)
-        assert r == pytest.approx(0.61 * 550e-9 / 0.5, rel=1e-12)
+        assert r == pytest.approx(0.6098349456332522 * 550e-9 / 0.5, rel=1e-12)
+
+    def test_the_pattern_is_zero_there(self):
+        r = airy_disk_radius(na=0.5, wavelength=550e-9)
+        assert j1(2 * math.pi * 0.5 * r / 550e-9) == pytest.approx(0.0, abs=1e-15)
+
+    def test_one_constant_everywhere(self):
+        from optics.physical.coherence import SpatialCoherence
+        from optics.physical.diffraction import calculate_diffraction_limit
+
+        r = airy_disk_radius(na=None, f_number=10.0, wavelength=550e-9)
+        assert calculate_diffraction_limit(0.01, 0.1, 550e-9) == pytest.approx(
+            r, rel=1e-12)
+        # the coherence of a uniform disk is the Airy amplitude pattern
+        light = SpatialCoherence(550e-9, source_size=0.01, distance=0.1)
+        assert light.coherence_width == pytest.approx(r, rel=1e-12)
 
     def test_system_uses_analysis(self):
         """System-based radius is finite and positive."""
