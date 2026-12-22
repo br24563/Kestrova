@@ -62,10 +62,9 @@ As of version 0.6.0 (December 2026). Details and citations are in the research r
   **Done** for design work: the component editor and its panels, the
   old optimizer, tolerancer, component ghost analysis, batch, report and
   standards modules, and the unused AI endpoints are gone; the AI
-  assistant, optimizer and tolerancer all work on lens data. Left:
-  `surfaces.py`, `mechanical.py` and `glass_optimization.py` are used
-  only by their own tests, but `optics/__init__.py` exports their names,
-  so removing them changes the public engine API.
+  assistant, optimizer and tolerancer all work on lens data. The last
+  three unused modules, `surfaces.py`, `mechanical.py` and
+  `glass_optimization.py`, are removed as well (Decision 18).
 - Save projects as lens data. **Done:** projects keep the lens with its
   variables, solves, pickups, constraints and merit function.
 - Add a licence. **Done:** Apache-2.0 (LICENSE, NOTICE).

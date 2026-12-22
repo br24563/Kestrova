@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed (engine API)
+- `optics.surfaces`, `optics.mechanical` and `optics.glass_optimization`,
+  with the names `optics` exported from them (ROADMAP.md, Decision 18).
+  The app did not use them. `optics.glass_expert` picks glasses for a
+  lens, `optics.merit` builds merit functions, and
+  `optics.io.element_drawing` makes ISO 10110 drawings.
+
 ## [0.6.0] - 2026-12-21
 
 A release about trust. Kestrova is now compared with two other programs,
