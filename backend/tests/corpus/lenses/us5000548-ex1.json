@@ -1,33 +1,15 @@
 {
-  "id": "us5000548-ex1",
-  "name": "Microscope objective, 10x NA 0.25, 17.8 mm",
-  "form": "microscope objective (finite conjugate)",
-  "citation": "US 5,000,548 (Lockheed, Mercado, 1991), 'Microscope objective', the embodiment of FIG. 1 (Table I).",
-  "url": "https://patents.google.com/patent/US5000548A/en",
-  "index_line": "d (587.6 nm), as the patent states (N_d)",
-  "object_distance_mm": 8.489,
-  "object_height_mm": 0.9,
-  "epd_mm": 4.3842,
-  "notes": [
-    "Transcribed from the verbatim Table I text on Google Patents (millimetres). Glasses: Hoya LAC7 and calcium fluoride, each as a model glass with the printed N_d and V_d.",
-    "The object plane is 8.489 mm before the first surface (Table I, row 0). The image distance (170.000) is not an input: the last spacing is the paraxial image solve, and the printed 170.000 is checked against it.",
-    "The patent states no aperture stop or field. Both are inputs, not checks: the stop is the first surface, sized for the stated NA 0.25 (entrance pupil diameter 2 x 8.489 x tan(asin 0.25) = 4.3842 mm); the half field is 0.9 mm at the object, an 18 mm field number at 10x.",
-    "Magnification 10X is printed as an integer, so its check is coarse (half a unit)."
-  ],
-  "surfaces": [
-    {"r": 14.783, "t": 1.287, "nd": 1.65160, "vd": 58.38, "stop": true},
-    {"r": 5.761, "t": 0.050},
-    {"r": 5.842, "t": 3.122, "nd": 1.43388, "vd": 95.57},
-    {"r": -6.772, "t": 17.329},
-    {"r": 701.163, "t": 1.306, "nd": 1.65160, "vd": 58.38},
-    {"r": 10.413, "t": 0.050},
-    {"r": 9.934, "t": 3.225, "nd": 1.43388, "vd": 95.57},
-    {"r": -11.648, "t": null}
-  ],
-  "printed_decimals": {"t": 3},
-  "stated": {
-    "efl": {"printed": "17.8", "unit": "mm"},
-    "image_distance": {"printed": "170.000", "unit": "mm"},
-    "magnification": {"printed": "10", "unit": ""}
-  }
+"id":"us5000548-ex1",
+"name":"Microscope objective, 10x NA 0.25, 17.8 mm",
+"form":"microscope objective (finite conjugate)",
+"citation":"US 5,000,548 (Lockheed, Mercado, 1991), 'Microscope objective', the embodiment of FIG. 1 (Table I).",
+"url":"https://patents.google.com/patent/US5000548A/en",
+"index_line":"d (587.6 nm), as the patent states (N_d)",
+"object_distance_mm":8.489,
+"object_height_mm":0.9,
+"epd_mm":4.3842,
+"notes":["Transcribed from the verbatim Table I text on Google Patents (millimetres). Glasses: Hoya LAC7 and calcium fluoride, each as a model glass with the printed N_d and V_d.","The object plane is 8.489 mm before the first surface (Table I, row 0). The image distance (170.000) is not an input: the last spacing is the paraxial image solve, and the printed 170.000 is checked against it.","The patent states no aperture stop or field. Both are inputs, not checks: the stop is the first surface, sized for the stated NA 0.25 (entrance pupil diameter 2 x 8.489 x tan(asin 0.25) = 4.3842 mm); the half field is 0.9 mm at the object, an 18 mm field number at 10x.","Magnification 10X is printed as an integer, so its check is coarse (half a unit)."],
+"surfaces":[{"r":14.783,"t":1.287,"nd":1.6516,"vd":58.38,"stop":true},{"r":5.761,"t":0.05},{"r":5.842,"t":3.122,"nd":1.43388,"vd":95.57},{"r":-6.772,"t":17.329},{"r":701.163,"t":1.306,"nd":1.6516,"vd":58.38},{"r":10.413,"t":0.05},{"r":9.934,"t":3.225,"nd":1.43388,"vd":95.57},{"r":-11.648,"t":null}],
+"printed_decimals":{"t":3},
+"stated":{"efl":{"printed":"17.8","unit":"mm"},"image_distance":{"printed":"170.000","unit":"mm"},"magnification":{"printed":"10","unit":""}}
 }

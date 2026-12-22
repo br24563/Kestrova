@@ -20,12 +20,13 @@ Usage:
 Requires ``openpyxl``. Run from the ``backend`` directory.
 """
 
-import json
 import math
 import sys
 from pathlib import Path
 
 import openpyxl
+
+from compact_json import dumps
 
 OUT = Path(__file__).resolve().parent.parent / "optics" / "data" / "glass_catalog.json"
 
@@ -312,7 +313,7 @@ def main(src):
         "glasses": dict(sorted(glasses.items())),
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(payload, indent=1, ensure_ascii=False), encoding="utf-8")
+    OUT.write_text(dumps(payload, 2) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {len(glasses)} glasses to {OUT}")
 
 

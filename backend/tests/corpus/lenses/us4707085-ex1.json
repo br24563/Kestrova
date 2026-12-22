@@ -1,30 +1,16 @@
 {
-  "id": "us4707085-ex1",
-  "name": "F-theta scan lens, 106 deg scan, f = 100",
-  "form": "F-theta scan lens",
-  "citation": "US 4,707,085 (Ricoh, 1987), 'F-theta lens for use in light beam scanner', Example 1.",
-  "url": "https://patents.google.com/patent/US4707085A/en",
-  "index_line": "780 nm, the example's stated monochromatic wavelength",
-  "index_at_nm": 780.0,
-  "wavelengths_nm": [780.0],
-  "field_deg": 53.0,
-  "epd_mm": 2.0,
-  "notes": [
-    "Transcribed from the verbatim Example 1 text on Google Patents (standardised to f = 100.0). The printed R2/R4 = 1.2 agrees with the transcription.",
-    "The indices are for the stated 780 nm; no Abbe numbers are printed, so each glass is a model glass with V = 50 solved to the printed index at 780 nm, and the lens is traced at 780 nm only.",
-    "The deflection point, 21.62 before the first surface (stated below the table), is the stop. The image distance is not printed: the last spacing is the paraxial image solve.",
-    "Field and aperture are inputs, not checks: half field 53 deg (the effective deflection angle 106 deg); the stated example gives no F-number, so the entrance pupil is a 2 mm laser beam.",
-    "The F-theta characteristic and field curvature are only plotted, so only the focal length is checked."
-  ],
-  "surfaces": [
-    {"r": null, "t": 21.62, "stop": true, "label": "deflection point"},
-    {"r": -154.625, "t": 10.31, "nd": 1.51118, "vd": 50.0},
-    {"r": -91.854, "t": 2.58},
-    {"r": -302.756, "t": 14.17, "nd": 1.76605, "vd": 50.0},
-    {"r": -76.545, "t": null}
-  ],
-  "printed_decimals": {"r": 5, "t": 4},
-  "stated": {
-    "efl": {"printed": "100.0", "unit": "mm"}
-  }
+"id":"us4707085-ex1",
+"name":"F-theta scan lens, 106 deg scan, f = 100",
+"form":"F-theta scan lens",
+"citation":"US 4,707,085 (Ricoh, 1987), 'F-theta lens for use in light beam scanner', Example 1.",
+"url":"https://patents.google.com/patent/US4707085A/en",
+"index_line":"780 nm, the example's stated monochromatic wavelength",
+"index_at_nm":780.0,
+"wavelengths_nm":[780.0],
+"field_deg":53.0,
+"epd_mm":2.0,
+"notes":["Transcribed from the verbatim Example 1 text on Google Patents (standardised to f = 100.0). The printed R2/R4 = 1.2 agrees with the transcription.","The indices are for the stated 780 nm; no Abbe numbers are printed, so each glass is a model glass with V = 50 solved to the printed index at 780 nm, and the lens is traced at 780 nm only.","The deflection point, 21.62 before the first surface (stated below the table), is the stop. The image distance is not printed: the last spacing is the paraxial image solve.","Field and aperture are inputs, not checks: half field 53 deg (the effective deflection angle 106 deg); the stated example gives no F-number, so the entrance pupil is a 2 mm laser beam.","The F-theta characteristic and field curvature are only plotted, so only the focal length is checked."],
+"surfaces":[{"r":null,"t":21.62,"stop":true,"label":"deflection point"},{"r":-154.625,"t":10.31,"nd":1.51118,"vd":50.0},{"r":-91.854,"t":2.58},{"r":-302.756,"t":14.17,"nd":1.76605,"vd":50.0},{"r":-76.545,"t":null}],
+"printed_decimals":{"r":5,"t":4},
+"stated":{"efl":{"printed":"100.0","unit":"mm"}}
 }
