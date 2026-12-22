@@ -180,12 +180,13 @@ def otf(
 # ---------------------------------------------------------------------------
 
 
-def _radial_profile(psf2d: np.ndarray, x: np.ndarray, num_points: int):
-    X, Y = np.meshgrid(x, x)
+def _radial_profile(res: pp.PSFResult, num_points: int):
+    psf2d = res.intensity
+    X, Y = res.points()
     w = psf2d / psf2d.sum()
     cx, cy = float((X * w).sum()), float((Y * w).sum())
     R = np.hypot(X - cx, Y - cy)
-    rmax = 0.5 * (x[-1] - x[0]) * 0.9
+    rmax = 0.9 * res.window
     edges = np.linspace(0.0, rmax, num_points + 1)
     idx = np.digitize(R.ravel(), edges) - 1
     sel = (idx >= 0) & (idx < num_points)
@@ -210,7 +211,7 @@ def system_diffraction(
     """
     g = pp.wavefront_grid(system, field_fraction, grid, wavelength)
     pres = pp.psf(g, pad=4)
-    r, prof, enc = _radial_profile(pres.intensity, pres.x, num_points)
+    r, prof, enc = _radial_profile(pres, num_points)
     mres = pp.mtf(g)
     keep = mres.frequency <= mres.cutoff
     return {

@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (off-axis MTF and PSF): results change
+- Off-axis MTF, PSF and encircled energy use the field's own pupil scale.
+  They used the on-axis numerical aperture for every field, but off axis
+  the pupil is foreshortened, more along the field than across it, so the
+  MTF was too high and the PSF too small. The error grows with the field
+  angle: up to 0.27 in tangential MTF at the edge of an F-theta lens
+  (US 4,707,085, 53 degrees), now 0.003. **On-axis results do not change;
+  every off-axis MTF does.** The cutoff frequency reported is still the
+  on-axis one; off axis a perfect lens reaches zero below it.
+
 ### Fixed (optimizer and tolerancer)
 - Rays start near the lens while its clear apertures are not known yet.
   The optimizer and the tolerancer gave such surfaces a 100 m aperture,

@@ -12,8 +12,10 @@ Diffraction MTF by two independent methods, through focus and across field.
   (1957).
 
 Pupil coordinates are the normalised stop coordinates of
-:func:`optics.pupil.wavefront_grid`; a shift of 2 (the pupil diameter)
-corresponds to the cutoff frequency 2 NA' / lambda. Polychromatic OTFs are
+:func:`optics.pupil.wavefront_grid`; on axis a shift of 2 (the pupil
+diameter) corresponds to the cutoff frequency 2 NA' / lambda, off axis to
+that times the pupil's scale (:func:`optics.pupil.pupil_matrix`). The cutoff
+reported is the on-axis one. Polychromatic OTFs are
 the weighted sums of the complex OTFs of each wavelength, each normalised
 to 1 at zero frequency. Frequencies are in cycles/mm at the interface.
 """
@@ -267,6 +269,7 @@ def hopkins_otf(
     if not na > 0:
         raise ValueError("Image space is afocal: the MTF in cycles/mm is undefined")
     cutoff = 2.0 * na / wavelength
+    pupil_map = pp.pupil_matrix(system, field_x, field_y, seq, fo, na, vignetting)
     x, w = np.polynomial.legendre.leggauss(int(quadrature))
 
     chief = rt.chief_reference(system, field_x, field_y, seq, fo)
@@ -294,9 +297,11 @@ def hopkins_otf(
         return out
 
     def otf_along(angle: float) -> np.ndarray:
-        e = np.array([math.sin(angle), math.cos(angle)])  # (x, y) of the shift
+        g = pp.frequency_shift(pupil_map, angle)
+        scale = float(np.hypot(*g))
+        e = g / scale  # (x, y) direction of the pupil shift
         ep = np.array([e[1], -e[0]])
-        deltas = 2.0 * np.asarray(frequencies, dtype=float) / cutoff
+        deltas = 2.0 * scale * np.asarray(frequencies, dtype=float) / cutoff
         shifts = np.concatenate([[0.0], np.where(deltas < 2.0, deltas, 0.0) / 2.0])
 
         def pair(uu, vv, kk):

@@ -106,12 +106,11 @@ def field_psf(
         k = np.abs(np.arange(n) - n // 2)
         band = np.maximum(k[:, None], k[None, :]) > 0.4 * n
         edge_energy += w * float(frac[band].sum())
-        window = min(window, 0.5 * n * res.spacing)
-        xs = (np.arange(n) - n // 2) * res.spacing + (cx_w - ref_x)
-        ys = (np.arange(n) - n // 2) * res.spacing + (cy_w - ref_y)
-        NX, NY = np.meshgrid(xs, ys)
+        window = min(window, res.window)
+        dx, dy = cx_w - ref_x, cy_w - ref_y
+        NX, NY = res.points()
         waves.append(
-            (w, res, cx_w - ref_x, cy_w - ref_y, NX.ravel(), NY.ravel(), frac.ravel())
+            (w, res, dx, dy, (NX + dx).ravel(), (NY + dy).ravel(), frac.ravel())
         )
 
     # centroid and energies on the native grids (energy-conserving)
@@ -147,10 +146,11 @@ def field_psf(
     total = np.zeros(X.shape)
     for w, res, dx, dy, _, _, _ in waves:
         n = res.intensity.shape[0]
-        col = (X - dx) / res.spacing + n // 2
-        row = (Y - dy) / res.spacing + n // 2
+        inv = np.linalg.inv(res.basis)
+        col = inv[0, 0] * (X - dx) + inv[0, 1] * (Y - dy) + n // 2
+        row = inv[1, 0] * (X - dx) + inv[1, 1] * (Y - dy) + n // 2
         sampled = map_coordinates(res.intensity, [row, col], order=1, cval=0.0)
-        total += w * sampled / (res.intensity.sum() * res.spacing**2)
+        total += w * sampled / (res.intensity.sum() * res.cell_area)
     r_axis = np.linspace(0.0, half, int(energy_points))
     encircled, ensquared = energies(r_axis)
     limit = sum(w * diffraction_limited_ee(r_axis, na, wl) for w, na, wl in dl_ee_terms)
