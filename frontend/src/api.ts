@@ -719,8 +719,11 @@ export async function monteCarloLens(
 // Diffraction MTF (wavelength-weighted, over the field table)
 // ---------------------------------------------------------------------------
 
-/** FFT autocorrelation of the sampled pupil, or Hopkins direct integration. */
-export type MtfMethod = "fft" | "hopkins";
+/**
+ * FFT autocorrelation of the sampled pupil, Hopkins direct integration, or
+ * whichever suits the field. Results name the one that ran.
+ */
+export type MtfMethod = "auto" | "fft" | "hopkins";
 
 export interface MtfCurves {
   field: number;
@@ -730,6 +733,8 @@ export interface MtfCurves {
   sagittal: number[];
   diffraction_limit: number[];
   cutoff_cyc_per_mm: number;
+  /** False: the wavefront is too steep for the method to be accurate. */
+  resolved?: boolean;
 }
 
 export interface ThroughFocusMtf {

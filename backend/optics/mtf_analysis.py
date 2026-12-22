@@ -6,10 +6,14 @@ Diffraction MTF by two independent methods, through focus and across field.
 - **Hopkins direct integration** (:func:`hopkins_otf`): for each frequency,
   the overlap integral of the pupil function with its shifted copy,
   OTF(s) = (1/A) integral P(p + s/2) P*(p - s/2) dp, evaluated by
-  Gauss-Legendre quadrature over the exact overlap region, with the real
-  wavefront traced at the quadrature points themselves (no grid, no
-  interpolation, no aliasing). H. H. Hopkins, Proc. Phys. Soc. B 70, 449
-  (1957).
+  Gauss-Legendre quadrature over the exact overlap region (no grid, no
+  aliasing). H. H. Hopkins, Proc. Phys. Soc. B 70, 449 (1957). The
+  wavefront is a polynomial fitted to a few hundred traced rays and checked
+  against others; where rays are blocked or the fit is poor it is traced at
+  the quadrature points themselves, which is much slower.
+
+"auto", the default, integrates the fitted wavefront, and uses the FFT
+where that is not possible.
 
 Pupil coordinates are the normalised stop coordinates of
 :func:`optics.pupil.wavefront_grid`; on axis a shift of 2 (the pupil
@@ -23,10 +27,12 @@ to 1 at zero frequency. Frequencies are in cycles/mm at the interface.
 from __future__ import annotations
 
 import math
-from functools import lru_cache
+from dataclasses import dataclass
+from functools import lru_cache, partial
 from typing import Optional, Sequence, Union
 
 import numpy as np
+from numpy.polynomial.chebyshev import chebvander
 
 from . import pupil as pp
 from . import raytrace as rt
@@ -278,6 +284,169 @@ def _resolved(nodes: int, pv_waves: float) -> bool:
     return pv_waves <= (_NODES[1] - _NODES[0]) / 10.0 and nodes >= 8.0 * pv_waves
 
 
+#: Orders tried when fitting the wavefront. Higher ones are worse: the fit
+#: becomes ill-conditioned.
+_FIT_ORDERS = (12, 20, 30)
+#: Largest misfit (waves) at the check points: good enough to stop raising
+#: the order, and acceptable at all. The misfit bounds the error in the MTF
+#: on every corpus lens.
+_MISFIT_GOOD = 1e-7
+_MISFIT_ACCEPTED = 1e-3
+#: Array elements per batch of frequencies integrated together.
+_FIT_CHUNK = 2_000_000
+
+
+def _basis(u, v, order: int) -> np.ndarray:
+    """Chebyshev products T_i(u) T_j(v), i + j <= order, one per column."""
+    i, j = _fit_terms(order)
+    return chebvander(u, order)[:, i] * chebvander(v, order)[:, j]
+
+
+@lru_cache(maxsize=8)
+def _fit_terms(order: int) -> tuple:
+    return np.nonzero(np.add.outer(range(order + 1), range(order + 1)) <= order)
+
+
+@lru_cache(maxsize=8)
+def _fit_design(order: int) -> tuple:
+    """Rings of points in the unit circle, dense at its rim, and the
+    pseudo-inverse that fits :func:`_basis` to values there."""
+    rings, arms = order // 2 + 4, 2 * order + 3
+    r = np.sin(np.pi / 2 * (np.arange(rings) + 1) / rings)
+    t = np.arange(arms) * 2 * np.pi / arms
+    u = np.r_[0.0, np.outer(r, np.cos(t)).ravel()]
+    v = np.r_[0.0, np.outer(r, np.sin(t)).ravel()]
+    return u, v, np.linalg.pinv(_basis(u, v, order), rcond=1e-13)
+
+
+@lru_cache(maxsize=1)
+def _check_points() -> tuple:
+    """Points where a fit is compared with traced rays: 80 spread over the
+    unit circle and 64 on its rim, where a fit is worst."""
+    rng = np.random.default_rng(1)
+    r = np.r_[np.sqrt(rng.random(80)), np.ones(64)]
+    t = 2 * np.pi * np.r_[rng.random(80), (np.arange(64) + 0.5) / 64]
+    return r * np.cos(t), r * np.sin(t)
+
+
+@dataclass
+class _Fit:
+    """Wavefront (waves) as a polynomial over the unit-circle pupil."""
+
+    order: int
+    coefficients: np.ndarray  # of _basis
+    misfit: float  # largest difference from a traced ray, waves
+    pv: float  # peak to valley, waves
+
+    def along(self, e: np.ndarray) -> np.ndarray:
+        """Coefficients C[i, j] of T_i(u) T_j(v) with u along the unit vector
+        ``e`` and v across it. The rotated polynomial has the same order, so
+        fitting its values is exact."""
+        u, v, inverse = _fit_design(self.order)
+        rotated = _basis(u * e[0] + v * e[1], u * e[1] - v * e[0], self.order)
+        C = np.zeros((self.order + 1, self.order + 1))
+        C[_fit_terms(self.order)] = inverse @ (rotated @ self.coefficients)
+        return C
+
+
+def _fit_wavefront(waves) -> Optional[_Fit]:
+    """The wavefront fitted to traced rays, or None if any of them is blocked
+    or no order fits well."""
+    a, b = _check_points()
+    truth, ok = waves(a, b)
+    if not ok.all():
+        return None
+    best: Optional[_Fit] = None
+    for order in _FIT_ORDERS:
+        u, v, inverse = _fit_design(order)
+        W, ok = waves(u, v)
+        if not ok.all():
+            return None
+        c = inverse @ W
+        misfit = float(np.abs(_basis(a, b, order) @ c - truth).max())
+        if best is None or misfit < best.misfit:
+            best = _Fit(order, c, misfit, float(np.ptp(np.r_[W, truth])))
+        if misfit < _MISFIT_GOOD:
+            break
+    return best if best is not None and best.misfit < _MISFIT_ACCEPTED else None
+
+
+def _fitted_overlaps(C: np.ndarray, shifts: np.ndarray, nodes: int) -> np.ndarray:
+    """
+    :func:`_overlap_integrals` for the wavefront sum C[i, j] T_i(u) T_j(v).
+
+    Only W(u + s, v) - W(u - s, v) enters, and both points share v, so the
+    sum over i is done once per line of constant u. Lines at u and -u have
+    the same half-width and share the T_j(v) too.
+    """
+    order = C.shape[0] - 1
+    x, w = _gauss_rule(nodes)
+    out = np.zeros(len(shifts), dtype=complex)
+    batch = max(1, _FIT_CHUNK // ((nodes // 2) * nodes * (order + 1)))
+    for start in range(0, len(shifts), batch):
+        s = shifts[start : start + batch, None]
+        u, wu = _half_overlaps(s[:, 0], nodes)
+        half = u.shape[1] // 2
+        H = np.sqrt(np.clip(1.0 - (np.abs(u[:, half:]) + s) ** 2, 0.0, None))
+        line = (chebvander(u + s, order) - chebvander(u - s, order)) @ C
+        both = np.stack([line[:, half:], line[:, :half]], axis=-1)
+        dW = chebvander(H[:, :, None] * x, order) @ both  # (k, u, v, sign)
+        phase = np.exp(2j * np.pi * dW).sum(axis=-1)
+        out[start : start + batch] = ((phase @ w) * H * wu[:, half:]).sum(axis=1)
+    return out
+
+
+class _Pupil:
+    """The pupil of one field and wavelength, vignetting factors included, as
+    a unit circle: the rays' wavefront and what a frequency shifts it by."""
+
+    def __init__(self, system, wavelength, field_x, field_y, vignetting, clip=True):
+        if wavelength is None:
+            wavelength = system.analysis_settings.wavelength
+        seq = rt.build_sequence(system, wavelength)
+        fo = rt.first_order(system, seq=seq)
+        na = pp.image_space_na(system, wavelength, seq=seq, fo=fo)
+        if not na > 0:
+            raise ValueError("Image space is afocal: the MTF in cycles/mm is undefined")
+        self.cutoff = 2.0 * na / wavelength
+        self._map = pp.pupil_matrix(system, field_x, field_y, seq, fo, na, vignetting)
+        self._ellipse = pp.vignetted_pupil(vignetting)
+        self._trace = partial(
+            rt.opd,
+            system,
+            field_x,
+            field_y,
+            wavelength=wavelength,
+            seq=seq,
+            fo=fo,
+            chief=rt.chief_reference(system, field_x, field_y, seq, fo),
+            clip=clip,
+        )
+        self._wavelength = wavelength
+
+    def waves(self, u, v) -> tuple:
+        """(W in waves, passed) at points of the unit circle."""
+        cx, cy, ax, ay = self._ellipse
+        W, ok, _ = self._trace(cx + ax * u, cy + ay * v)
+        return W / self._wavelength, ok
+
+    def values(self, u, v) -> np.ndarray:
+        """exp(i k W) at points of the unit circle, 0 for failed rays."""
+        out = np.zeros(u.shape, dtype=complex)
+        for start in range(0, u.size, _CHUNK):
+            part = slice(start, start + _CHUNK)
+            W, ok = self.waves(u[part], v[part])
+            out[part] = np.where(ok, np.exp(2j * math.pi * np.nan_to_num(W)), 0)
+        return out
+
+    def shift(self, angle: float) -> tuple:
+        """Direction and length of the shift between the two copies of the
+        pupil per unit of frequency / cutoff, for lines across ``angle``."""
+        g = pp.frequency_shift(self._map, angle) / np.array(self._ellipse[2:])
+        scale = float(np.hypot(*g))
+        return g / scale, 2.0 * scale
+
+
 def hopkins_otf(
     system: OpticalSystem,
     frequencies: Values,
@@ -288,95 +457,81 @@ def hopkins_otf(
     vignetting: Optional[tuple] = None,
     quadrature: Optional[int] = None,
     clip: bool = True,
+    trace: bool = False,
 ) -> dict:
     """
     Monochromatic OTF by direct integration, tangential (along +y rotated
     by ``azimuth`` toward +x) and sagittal (across it), at ``frequencies``
     (cycles/m). ``quadrature`` is the number of nodes per axis, by default
     chosen from the wavefront. ``clip`` False lets rays pass every clear
-    aperture except the stop's.
+    aperture except the stop's. ``trace`` True traces the wavefront at every
+    quadrature point even where a fit would do.
 
     Returns the complex OTFs, the on-axis cutoff (cycles/m), the number of
-    nodes used and whether they resolve the wavefront.
+    nodes used, whether they resolve the wavefront, and whether that was
+    "fitted" (with its largest misfit in waves) or "traced".
     """
-    if wavelength is None:
-        wavelength = system.analysis_settings.wavelength
-    seq = rt.build_sequence(system, wavelength)
-    fo = rt.first_order(system, seq=seq)
-    na = pp.image_space_na(system, wavelength, seq=seq, fo=fo)
-    if not na > 0:
-        raise ValueError("Image space is afocal: the MTF in cycles/mm is undefined")
-    cutoff = 2.0 * na / wavelength
-    pupil_map = pp.pupil_matrix(system, field_x, field_y, seq, fo, na, vignetting)
-    # the vignetted pupil is an ellipse; in these coordinates, a unit circle
-    cx, cy, ax, ay = pp.vignetted_pupil(vignetting)
-    chief = rt.chief_reference(system, field_x, field_y, seq, fo)
+    pupil = _Pupil(system, wavelength, field_x, field_y, vignetting, clip)
+    fit = None if trace else _fit_wavefront(pupil.waves)
+    return _integrated_otf(pupil, fit, frequencies, azimuth, quadrature)
 
-    def waves(u, v):
-        """(W in waves, passed) at points of the unit-circle pupil."""
-        W, ok, _ = rt.opd(
-            system,
-            field_x,
-            field_y,
-            cx + ax * u,
-            cy + ay * v,
-            wavelength,
-            seq=seq,
-            fo=fo,
-            chief=chief,
-            clip=clip,
-        )
-        return W / wavelength, ok
 
-    def pupil_values(u, v):
-        """exp(i k W) at points of the unit-circle pupil, 0 for failed rays."""
-        out = np.zeros(u.shape, dtype=complex)
-        for start in range(0, u.size, _CHUNK):
-            part = slice(start, start + _CHUNK)
-            W, ok = waves(u[part], v[part])
-            out[part] = np.where(ok, np.exp(2j * math.pi * np.nan_to_num(W)), 0)
-        return out
-
-    gx, gy, _ = gaussian_pupil(10)
-    W, ok = waves(gx, gy)
-    if not ok.any():
-        raise ValueError("No rays reach the image for this field")
-    pv = float(np.ptp(W[ok]))
-    nodes = (
-        _automatic_nodes(pv, _NODES if ok.all() else _NODES_BLOCKED)
-        if quadrature is None
-        else int(quadrature)
-    )
+def _integrated_otf(
+    pupil: _Pupil,
+    fit: Optional[_Fit],
+    frequencies: Values,
+    azimuth: float,
+    quadrature: Optional[int],
+) -> dict:
+    """:func:`hopkins_otf` from the fitted wavefront, or tracing without one."""
+    limits = _NODES
+    if fit is not None:
+        pv = fit.pv
+    else:
+        gx, gy, _ = gaussian_pupil(10)
+        W, ok = pupil.waves(gx, gy)
+        if not ok.any():
+            raise ValueError("No rays reach the image for this field")
+        pv = float(np.ptp(W[ok]))
+        if not ok.all():
+            limits = _NODES_BLOCKED
+    nodes = _automatic_nodes(pv, limits) if quadrature is None else int(quadrature)
+    nu = np.asarray(frequencies, dtype=float)
 
     def otf_along(angle: float) -> np.ndarray:
-        g = pp.frequency_shift(pupil_map, angle) / (ax, ay)
-        scale = float(np.hypot(*g))
-        e = g / scale  # direction of the pupil shift
+        e, per_cutoff = pupil.shift(angle)
         ep = np.array([e[1], -e[0]])
-        deltas = 2.0 * scale * np.asarray(frequencies, dtype=float) / cutoff
-        shifts = np.concatenate([[0.0], np.where(deltas < 2.0, deltas, 0.0) / 2.0])
+        deltas = per_cutoff * nu / pupil.cutoff
+        inside = deltas < 2.0
+        shifts = np.concatenate([[0.0], deltas[inside] / 2.0])
 
         def pair(uu, vv, kk):
             """Pupil values at the two points sheared by +-shifts[kk]."""
             up = np.concatenate([uu + shifts[kk], uu - shifts[kk]])
             vp = np.concatenate([vv, vv])
-            both = pupil_values(up * e[0] + vp * ep[0], up * e[1] + vp * ep[1])
+            both = pupil.values(up * e[0] + vp * ep[0], up * e[1] + vp * ep[1])
             return both[: len(uu)], both[len(uu) :]
 
-        values = _overlap_integrals(pair, shifts, nodes)
+        if fit is not None:
+            values = _fitted_overlaps(fit.along(e), shifts, nodes)
+        else:
+            values = _overlap_integrals(pair, shifts, nodes)
         area = values[0].real
         if area <= 0:
             raise ValueError("No rays reach the image for this field")
-        otf = values[1:] / area
-        return np.where(deltas < 2.0, otf, 0.0)
+        otf = np.zeros(nu.shape, dtype=complex)
+        otf[inside] = values[1:] / area
+        return otf
 
     return {
-        "frequency": np.asarray(frequencies, dtype=float),
+        "frequency": nu,
         "tangential": otf_along(azimuth),
         "sagittal": otf_along(azimuth + math.pi / 2),
-        "cutoff": cutoff,
+        "cutoff": pupil.cutoff,
         "quadrature": nodes,
         "resolved": _resolved(nodes, pv),
+        "method": "traced" if fit is None else "fitted",
+        "misfit_waves": None if fit is None else fit.misfit,
     }
 
 
@@ -412,6 +567,17 @@ def _fft_otf(
     }
 
 
+def _automatic_otf(
+    system, frequencies, wavelength, field_x, field_y, azimuth, vignetting, quadrature
+) -> Optional[dict]:
+    """Hopkins OTF of the fitted wavefront, or None where it cannot be."""
+    pupil = _Pupil(system, wavelength, field_x, field_y, vignetting)
+    fit = _fit_wavefront(pupil.waves)
+    if fit is None:
+        return None
+    return _integrated_otf(pupil, fit, frequencies, azimuth, quadrature)
+
+
 def polychromatic_otf(
     system: OpticalSystem,
     frequencies: Values,
@@ -419,42 +585,58 @@ def polychromatic_otf(
     field_y: float = 0.0,
     azimuth: float = 0.0,
     vignetting: Optional[tuple] = None,
-    method: str = "fft",
+    method: str = "auto",
     grid: int = 64,
     quadrature: Optional[int] = None,
 ) -> dict:
-    """Weighted polychromatic OTF (frequencies in cycles/m) by either method,
-    plus the polychromatic diffraction limit of the unvignetted pupil and
-    whether the wavefront was sampled finely enough at every wavelength."""
-    if method not in ("fft", "hopkins"):
-        raise ValueError("method must be 'fft' or 'hopkins'")
-    weights = wavelength_weights(system)
+    """
+    Weighted polychromatic OTF (frequencies in cycles/m), plus the
+    polychromatic diffraction limit of the unvignetted pupil and whether the
+    wavefront was sampled finely enough at every wavelength.
+
+    ``method`` is "hopkins", "fft" (on a ``grid`` of pupil samples) or
+    "auto": Hopkins, unless a surface blocks rays or the wavefront cannot be
+    fitted at some wavelength, then the FFT for all of them. The result's
+    "method" is the one used.
+    """
+    if method not in ("auto", "fft", "hopkins"):
+        raise ValueError("method must be 'auto', 'fft' or 'hopkins'")
     f = np.asarray(frequencies, dtype=float)
+    field = (field_x, field_y, azimuth, vignetting)
+    wavelengths = system.wavelengths
+    results: list = []
+    if method == "auto":
+        for wl in wavelengths:
+            r = _automatic_otf(system, f, wl, *field, quadrature)
+            if r is None:
+                break
+            results.append(r)
+        method = "hopkins" if len(results) == len(wavelengths) else "fft"
+    if method == "fft":
+        results = [_fft_otf(system, f, wl, *field, grid) for wl in wavelengths]
+    elif not results:
+        results = [hopkins_otf(system, f, wl, *field, quadrature) for wl in wavelengths]
     tan = np.zeros(f.size, dtype=complex)
     sag = np.zeros(f.size, dtype=complex)
     limit = np.zeros(f.size)
-    cutoff = 0.0
-    resolved = True
-    for wl, wt in zip(system.wavelengths, weights):
-        if method == "hopkins":
-            r = hopkins_otf(
-                system, f, wl, field_x, field_y, azimuth, vignetting, quadrature
-            )
-        else:
-            r = _fft_otf(system, f, wl, field_x, field_y, azimuth, vignetting, grid)
+    for r, wt in zip(results, wavelength_weights(system)):
         tan += wt * r["tangential"]
         sag += wt * r["sagittal"]
         limit += wt * diffraction_limited_mtf(f / r["cutoff"])
-        cutoff = max(cutoff, r["cutoff"])
-        resolved = resolved and r["resolved"]
     return {
         "frequency": f,
         "tangential": tan,
         "sagittal": sag,
         "diffraction_limit": limit,
-        "cutoff": cutoff,
-        "resolved": resolved,
+        "cutoff": max(r["cutoff"] for r in results),
+        "resolved": all(r["resolved"] for r in results),
+        "method": method,
     }
+
+
+def _method_used(results: list) -> str:
+    """One name for a scan: the FFT if any of its points needed it."""
+    return "fft" if any(r["method"] == "fft" for r in results) else "hopkins"
 
 
 def _field(system: OpticalSystem, index: int):
@@ -468,7 +650,7 @@ def mtf_curves(
     system: OpticalSystem,
     index: int = 0,
     frequencies_mm: Optional[Values] = None,
-    method: str = "fft",
+    method: str = "auto",
     grid: int = 64,
     quadrature: Optional[int] = None,
 ) -> dict:
@@ -486,7 +668,7 @@ def mtf_curves(
     )
     return {
         "field": index,
-        "method": method,
+        "method": r["method"],
         "frequency_cyc_per_mm": fm.tolist(),
         "tangential": np.abs(r["tangential"]).tolist(),
         "sagittal": np.abs(r["sagittal"]).tolist(),
@@ -541,7 +723,7 @@ def through_focus_mtf(
     index: int = 0,
     defocus_range: Optional[tuple] = None,
     points: int = 21,
-    method: str = "fft",
+    method: str = "auto",
     grid: int = 48,
     quadrature: Optional[int] = None,
 ) -> dict:
@@ -595,9 +777,12 @@ def through_focus_mtf(
     else:
         auto = False
 
+    results: list = []
+
     def scan(rng):
         zz = np.linspace(rng[0], rng[1], int(points))
         tt, ss = [], []
+        results.clear()
         for d in zz:
             r = polychromatic_otf(
                 _defocused(tracing, float(d)),
@@ -610,6 +795,7 @@ def through_focus_mtf(
                 grid,
                 quadrature,
             )
+            results.append(r)
             tt.append(float(abs(r["tangential"][0])))
             ss.append(float(abs(r["sagittal"][0])))
         return zz, np.array(tt), np.array(ss)
@@ -628,7 +814,8 @@ def through_focus_mtf(
     above = z[mean >= 0.5 * mean.max()]
     return {
         "field": index,
-        "method": method,
+        "method": _method_used(results),
+        "resolved": all(r["resolved"] for r in results),
         "frequency_cyc_per_mm": frequency_mm,
         "defocus_mm": (z * 1e3).tolist(),
         "tangential": tan,
@@ -660,7 +847,7 @@ def mtf_vs_field(
     system: OpticalSystem,
     frequencies_mm: Sequence[float] = (10.0, 30.0, 50.0),
     points: int = 11,
-    method: str = "fft",
+    method: str = "auto",
     grid: int = 48,
     quadrature: Optional[int] = None,
 ) -> dict:
@@ -678,6 +865,7 @@ def mtf_vs_field(
     fm = np.asarray(frequencies_mm, dtype=float)
     tan = np.zeros((fracs.size, fm.size))
     sag = np.zeros((fracs.size, fm.size))
+    results: list = []
     for i, h in enumerate(fracs):
         r = polychromatic_otf(
             tracing,
@@ -690,10 +878,12 @@ def mtf_vs_field(
             grid,
             quadrature,
         )
+        results.append(r)
         tan[i] = np.abs(r["tangential"])
         sag[i] = np.abs(r["sagittal"])
     return {
-        "method": method,
+        "method": _method_used(results),
+        "resolved": all(r["resolved"] for r in results),
         "field_fraction": (fracs / (r_far if r_far > 0 else 1.0)).tolist(),
         "frequencies_cyc_per_mm": fm.tolist(),
         "tangential": tan.T.tolist(),  # one row per frequency

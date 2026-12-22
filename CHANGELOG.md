@@ -14,6 +14,20 @@ All notable changes to this project will be documented in this file.
   every off-axis MTF does.** The cutoff frequency reported is still the
   on-axis one; off axis a perfect lens reaches zero below it.
 
+### Changed (MTF method): results change
+- The MTF uses Hopkins integration by default instead of the FFT, whose
+  64-sample grid is good to about 3e-3 for a nearly perfect lens but
+  aliases for an aberrated one: on axis at 10 cycles/mm the double Gauss
+  US 2,784,643 showed 0.52 where the MTF is 0.05. Where surfaces block rays it still
+  uses the FFT. This is the new method "auto" of the MTF endpoints, the MTF
+  panel, the scripting API, reports and corpus snapshots; results name the
+  method that ran. "fft" and "hopkins" can still be chosen.
+- Hopkins integration is much faster on an unclipped pupil: it fits the
+  wavefront to several hundred rays instead of tracing every quadrature
+  point.
+- Removed `optics.pupil.polychromatic_mtf`;
+  `optics.mtf_analysis.polychromatic_otf` replaces it.
+
 ### Changed (Hopkins MTF)
 - The integration converges to round-off on an unclipped pupil. It stalled
   near 3.5e-5 for every lens. The number of nodes is now chosen from the

@@ -75,9 +75,11 @@ fraction; plus `weighted_rms_spot` = sqrt(sum w rms^2 / sum w).
 #### POST /api/analyze/mtf, /through-focus-mtf, /mtf-vs-field
 
 Wavelength-weighted diffraction MTF over the field table, by `method`
-"fft" (pupil autocorrelation) or "hopkins" (direct integration of the pupil
-overlap with the real wavefront; matches the diffraction-limited closed
-form to ~1e-4). `/mtf` gives tangential, sagittal and diffraction-limit
+"fft" (pupil autocorrelation), "hopkins" (direct integration of the pupil
+overlap; matches the diffraction-limited closed form to round-off, but is
+slow where surfaces block rays) or "auto" (default: Hopkins, or the FFT
+where surfaces block rays). Results give the `method` that ran, and
+`resolved`: false when the wavefront is too steep for it. `/mtf` gives tangential, sagittal and diffraction-limit
 curves for a `field`; `/through-focus-mtf` the MTF at `frequency_mm` against
 image-plane shift (default scan finds the peak, flags `peak_at_scan_edge`);
 `/mtf-vs-field` the MTF at `frequencies_mm` from axis to edge.
@@ -657,7 +659,7 @@ Delete a project.
 
 - `POST /api/analyze/through-focus-mtf`: `{ "system", "frequency_mm",
   "field": 0, "defocus_min_mm": null, "defocus_max_mm": null,
-  "points": 21, "method": "fft" | "hopkins" }` → the wavelength-weighted
+  "points": 21, "method": "auto" | "fft" | "hopkins" }` → the wavelength-weighted
   MTF at one frequency against image-plane position (default ±4 λ N'²)
   and the best focus.
 - `POST /api/analyze/mtf-vs-field`: `{ "system", "frequencies_mm":

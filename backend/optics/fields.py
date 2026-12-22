@@ -31,7 +31,7 @@ import numpy as np
 
 from . import raytrace as rt
 from .models import Object, OpticalSystem
-from .pupil import polychromatic_mtf, vignetted_pupil
+from .pupil import image_space_na, vignetted_pupil
 
 DEFAULT_FRACTIONS = (0.0, 0.7, 1.0)
 
@@ -295,30 +295,34 @@ def field_mtf(
     """
     Polychromatic (wavelength-weighted) diffraction MTF of one field point,
     tangential along the field's image direction and sagittal across it,
-    within its vignetted pupil. ``frequencies`` in cycles/mm.
+    within its vignetted pupil. ``frequencies`` in cycles/mm (default: 101
+    up to the cutoff). The method is chosen automatically
+    (:func:`optics.mtf_analysis.polychromatic_otf`); ``grid`` is the pupil
+    sampling where that is the FFT.
     """
+    from .mtf_analysis import polychromatic_otf  # which imports this module
+
     tracing, fields = resolve_fields(system)
     if not 0 <= index < len(fields):
         raise ValueError(f"Field {index} does not exist ({len(fields)} fields)")
     f = fields[index]
-    freqs = None if frequencies is None else np.asarray(frequencies, dtype=float) * 1e3
-    res = polychromatic_mtf(
-        tracing,
-        f.hy,
-        wavelengths=list(system.wavelengths),
-        weights=wavelength_weights(system),
-        n=grid,
-        frequencies=freqs,
-        field_x=f.hx,
-        vignetting=f.vignetting,
-        azimuth=f.azimuth,
+    if frequencies is None:
+        cutoff = max(
+            2.0 * image_space_na(tracing, wl) / wl for wl in system.wavelengths
+        )
+        freqs = np.linspace(0.0, cutoff, 101)
+    else:
+        freqs = np.asarray(frequencies, dtype=float) * 1e3
+    res = polychromatic_otf(
+        tracing, freqs, f.hx, f.hy, f.azimuth, f.vignetting, grid=grid
     )
     return {
         "field": index,
         "frequency_cyc_per_mm": (np.asarray(res["frequency"]) / 1e3).tolist(),
-        "tangential": np.asarray(res["tangential"]).tolist(),
-        "sagittal": np.asarray(res["sagittal"]).tolist(),
+        "tangential": np.abs(res["tangential"]).tolist(),
+        "sagittal": np.abs(res["sagittal"]).tolist(),
         "cutoff_cyc_per_mm": res["cutoff"] / 1e3,
+        "method": res["method"],
         "azimuth": f.azimuth,
     }
 

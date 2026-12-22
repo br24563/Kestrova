@@ -205,14 +205,29 @@ real-ray wavefront W. Kestrova computes it two independent ways
   sagittal directions. Fast; its accuracy is limited by the grid.
 - **Hopkins direct integration** (Hopkins 1957): for each frequency, the
   overlap integral (1/A) of P(p + s/2) P*(p - s/2) over the lens-shaped
-  overlap of the pupil and its shifted copy, by Gauss-Legendre quadrature,
-  with W traced at the quadrature points themselves. No grid and no
-  aliasing.
+  overlap of the pupil and its shifted copy, by Gauss-Legendre quadrature.
+  No grid and no aliasing. The overlap is split at its kink and its
+  square-root ends are mapped away, so the quadrature converges to
+  round-off; the number of nodes follows the wavefront's peak-to-valley.
+  W is a polynomial (Chebyshev products up to order 30) fitted to several
+  hundred traced rays and compared with 144 others. The largest misfit
+  was larger than the error in the MTF in every case tried. Where it exceeds 1e-3
+  waves, or a surface blocks rays, W is traced at the quadrature points
+  themselves, which is hundreds of times slower.
 
-A shift of one pupil diameter corresponds to the cutoff 2 NA' / lambda.
-For an aberration-free circular pupil both match
-(2/pi)(acos x - x sqrt(1 - x^2)), x = nu / nu_c: Hopkins to about 1e-4 with
-48 nodes per axis, the FFT to about 3e-3 on a 64-sample grid. With a
+The default, "auto", is Hopkins on the fitted wavefront, and the FFT where
+that is not possible. Beyond about 21 waves of peak-to-valley the integral
+is not resolved, nor is the FFT where W changes by half a wave between
+samples; the result then says `resolved: false`.
+
+On axis a shift of one pupil diameter corresponds to the cutoff
+2 NA' / lambda. Off axis the pupil is foreshortened, differently along and
+across the field, so the shift is scaled by the matrix M that relates pupil
+coordinates to direction cosines, d(alpha, beta) = NA' M d(px, py), taken
+from the field's own edge rays; the PSF is scaled by it too.
+For an aberration-free circular pupil both methods match
+(2/pi)(acos x - x sqrt(1 - x^2)), x = nu / nu_c: Hopkins to 1e-9 with
+32 nodes per axis, the FFT to about 3e-3 on a 64-sample grid. With a
 quarter wave of defocus both agree with the analytic defocus OTF to 2e-3.
 Polychromatic MTF is the weighted sum of each wavelength's complex OTF.
 

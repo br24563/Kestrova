@@ -1030,7 +1030,7 @@ class MtfRequest(BaseModel):
     frequencies_mm: Optional[list[float]] = Field(
         None, description="cycles/mm (default: 41 up to the cutoff)"
     )
-    method: Literal["fft", "hopkins"] = "fft"
+    method: Literal["auto", "fft", "hopkins"] = "auto"
     grid: int = Field(64, ge=16, le=256, description="FFT pupil grid")
     quadrature: Optional[int] = Field(
         None,
@@ -1047,14 +1047,14 @@ class ThroughFocusRequest(BaseModel):
     defocus_min_mm: Optional[float] = None
     defocus_max_mm: Optional[float] = None
     points: int = Field(21, ge=3, le=101)
-    method: Literal["fft", "hopkins"] = "fft"
+    method: Literal["auto", "fft", "hopkins"] = "auto"
 
 
 class MtfVsFieldRequest(BaseModel):
     system: OpticalSystem
     frequencies_mm: list[float] = Field(default_factory=lambda: [10.0, 30.0, 50.0])
     points: int = Field(11, ge=2, le=41)
-    method: Literal["fft", "hopkins"] = "fft"
+    method: Literal["auto", "fft", "hopkins"] = "auto"
 
 
 @app.post("/api/analyze/mtf")
@@ -1063,7 +1063,9 @@ async def analyze_mtf(request: MtfRequest):
     Wavelength-weighted diffraction MTF of one field-table entry,
     tangential and sagittal, with the diffraction limit. ``method`` "fft"
     autocorrelates the sampled pupil; "hopkins" integrates the pupil overlap
-    directly with the real wavefront at each quadrature point.
+    directly; "auto" is Hopkins, or the FFT where surfaces block rays. The
+    result's ``method`` is the one used, and ``resolved`` is false when the
+    wavefront is too steep for it.
     """
     from optics.mtf_analysis import mtf_curves
 

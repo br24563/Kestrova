@@ -96,6 +96,45 @@ class TestHopkins:
         for name in ("tangential", "sagittal"):
             np.testing.assert_allclose(auto[name], twice[name], atol=1e-9)
 
+    @pytest.mark.parametrize("lens", ["geiser-triplet", "us4707085-ex1"])
+    @pytest.mark.parametrize("field", [0, -1])
+    def test_fitted_wavefront_matches_tracing_every_point(self, lens, field):
+        s, f = corpus_field(lens, field)
+        nu = np.array([0.1, 0.4]) * cutoff(s)
+        args = (s, nu, WL, f.hx, f.hy, f.azimuth)
+        fitted = M.hopkins_otf(*args, clip=False)
+        traced = M.hopkins_otf(*args, clip=False, trace=True)
+        assert fitted["method"] == "fitted" and traced["method"] == "traced"
+        assert fitted["misfit_waves"] < 1e-7
+        for name in ("tangential", "sagittal"):
+            np.testing.assert_allclose(fitted[name], traced[name], atol=1e-8)
+
+    def test_vignetting_factors_are_fitted(self):
+        # factors make the pupil an ellipse; inside the stop, no ray is blocked
+        s = parabola(1e-4)
+        vig = (0.1, 0.1, 0.3, 0.2)
+        nu = np.array([0.1, 0.3, 0.5]) * cutoff(s)
+        fitted = M.hopkins_otf(s, nu, WL, vignetting=vig)
+        traced = M.hopkins_otf(s, nu, WL, vignetting=vig, trace=True)
+        assert fitted["method"] == "fitted"
+        for name in ("tangential", "sagittal"):
+            np.testing.assert_allclose(fitted[name], traced[name], atol=1e-8)
+
+    def test_a_poor_fit_falls_back(self, monkeypatch):
+        monkeypatch.setattr(M, "_MISFIT_ACCEPTED", 0.0)
+        s = parabola(1e-4)
+        assert M.hopkins_otf(s, [1e4], WL)["method"] == "traced"
+        assert M.mtf_curves(s, 0, [10.0])["method"] == "fft"
+
+    def test_large_batches_are_split_without_changing_the_result(self, monkeypatch):
+        s = parabola(1e-4)
+        nu = np.linspace(0.05, 0.9, 12) * cutoff(s)
+        whole = M.hopkins_otf(s, nu, WL)
+        monkeypatch.setattr(M, "_FIT_CHUNK", 1)
+        split = M.hopkins_otf(s, nu, WL)
+        np.testing.assert_allclose(split["tangential"], whole["tangential"],
+                                   atol=1e-13)
+
     def test_a_wavefront_too_steep_to_integrate_is_reported(self):
         # 3 mm out of focus at f/5: about 25 waves
         far = M.hopkins_otf(parabola(3e-3), [1e4], WL)
@@ -191,6 +230,24 @@ class TestCurvesFocusField:
     def test_invalid_input(self):
         with pytest.raises(ValueError):
             M.polychromatic_otf(parabola(), [1e3], method="magic")
+
+    def test_automatic_method(self):
+        # Hopkins where every ray passes, the FFT where surfaces block some
+        s = parabola(1e-4)
+        auto, hopkins = (M.mtf_curves(s, 0, [50.0, 100.0], method=m)
+                         for m in ("auto", "hopkins"))
+        assert auto["method"] == "hopkins"
+        assert auto["tangential"] == hopkins["tangential"]
+        assert M.mtf_curves(s, 0, [50.0])["method"] == "hopkins"
+        assert M.through_focus_mtf(s, 50.0, points=3)["method"] == "hopkins"
+        assert M.mtf_vs_field(s, [50.0], points=2)["method"] == "hopkins"
+        clipped = ld.to_system(dict(all_lenses())["geiser-triplet"])
+        auto, fft = (M.mtf_curves(clipped, 2, [50.0], method=m)
+                     for m in ("auto", "fft"))
+        assert auto["method"] == "fft"
+        assert auto["tangential"] == fft["tangential"]
+
+    def test_unknown_field(self):
         with pytest.raises(ValueError):
             M.mtf_curves(parabola(), 7)
 

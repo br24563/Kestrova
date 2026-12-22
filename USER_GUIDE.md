@@ -129,7 +129,7 @@ lens:
 | Ray Fan | Transverse ray errors, tangential and sagittal, per field |
 | OPD | Optical path difference fans |
 | Field Curvature | Tangential and sagittal focus against field |
-| MTF | Polychromatic diffraction MTF (FFT or Hopkins), against frequency, through focus and across the field |
+| MTF | Polychromatic diffraction MTF (Hopkins or FFT, chosen automatically by default), against frequency, through focus and across the field |
 | PSF | Diffraction PSF and encircled energy |
 | Distortion & Colour | Distortion, F-theta distortion, lateral colour and relative illumination against field |
 | Polarization | Transmittance, diattenuation and retardance over the pupil, and transmittance per wavelength (Fresnel losses and coatings) |
