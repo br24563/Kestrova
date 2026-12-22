@@ -279,7 +279,8 @@ async def validation_exception_handler(request, exc):
 
 @app.exception_handler(ValueError)
 async def value_error_handler(request, exc):
-    """Handle ValueError exceptions."""
+    """The engine reports invalid input as a ValueError, so endpoints need no
+    handling of their own: it becomes a 400 with the message."""
     return JSONResponse(
         status_code=400,
         content={"detail": str(exc)},
@@ -439,15 +440,12 @@ def trace_rays(request: TraceRequest):
     Returns:
         RayTraceResult with ray paths and image information.
     """
-    try:
-        result = trace_system(
-            request.system,
-            num_rays=request.num_rays,
-            aperture_fraction=request.aperture_fraction,
-        )
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    result = trace_system(
+        request.system,
+        num_rays=request.num_rays,
+        aperture_fraction=request.aperture_fraction,
+    )
+    return result
 
 
 @app.post("/api/analyze", response_model=AnalysisResult)
@@ -465,15 +463,12 @@ def analyze(request: AnalyzeRequest):
     Returns:
         AnalysisResult with all calculated optical properties.
     """
-    try:
-        result = analyze_system(
-            request.system,
-            num_rays=request.num_rays,
-            aperture_fraction=request.aperture_fraction,
-        )
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    result = analyze_system(
+        request.system,
+        num_rays=request.num_rays,
+        aperture_fraction=request.aperture_fraction,
+    )
+    return result
 
 
 @app.post("/api/analyze/aberration")
@@ -490,14 +485,11 @@ def analyze_aberration(request: AberrationRequest):
     Returns:
         Dict with wavelengths, image_positions, image_heights, lca, tca.
     """
-    try:
-        result = chromatic_aberration_analysis(
-            request.system,
-            wavelengths=request.wavelengths,
-        )
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    result = chromatic_aberration_analysis(
+        request.system,
+        wavelengths=request.wavelengths,
+    )
+    return result
 
 
 def _make_serializable(obj):
@@ -521,26 +513,23 @@ def analyze_diffraction(request: AnalyzeRequest):
         Dict with psf, encircled_energy, mtf, otf, airy_disk_radius,
         and diffraction_limited assessment.
     """
-    try:
-        result = run_diffraction(
-            request.system,
-            wavelength=request.system.analysis_settings.wavelength,
+    result = run_diffraction(
+        request.system,
+        wavelength=request.system.analysis_settings.wavelength,
+    )
+    # Convert complex OTF to magnitude/phase for JSON serialization
+    if "otf" in result and "otf" in result["otf"]:
+        otf_complex = result["otf"]["otf"]
+        result["otf"]["otf_mag"] = (
+            [abs(v) for v in otf_complex]
+            if not isinstance(otf_complex[0], complex)
+            else [abs(v) for v in otf_complex]
         )
-        # Convert complex OTF to magnitude/phase for JSON serialization
-        if "otf" in result and "otf" in result["otf"]:
-            otf_complex = result["otf"]["otf"]
-            result["otf"]["otf_mag"] = (
-                [abs(v) for v in otf_complex]
-                if not isinstance(otf_complex[0], complex)
-                else [abs(v) for v in otf_complex]
-            )
-            result["otf"]["otf_phase"] = [0.0] * len(
-                otf_complex
-            )  # aberration-free => zero phase
-            del result["otf"]["otf"]  # remove complex array
-        return _make_serializable(result)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        result["otf"]["otf_phase"] = [0.0] * len(
+            otf_complex
+        )  # aberration-free => zero phase
+        del result["otf"]["otf"]  # remove complex array
+    return _make_serializable(result)
 
 
 @app.post("/api/analyze/seidel")
@@ -559,11 +548,8 @@ def analyze_seidel(request: AnalyzeRequest):
         Dict with spherical_aberration, coma, astigmatism, field_curvature,
         distortion, paraxial_image_position, and paraxial_image_height.
     """
-    try:
-        result = run_seidel(request.system)
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    result = run_seidel(request.system)
+    return result
 
 
 @app.post("/api/analyze/ray-fan")
@@ -575,13 +561,10 @@ def analyze_ray_fan(request: FieldAnalysisRequest):
     for vignetted rays) against normalised pupil coordinate, plus the full
     field extent the ``field_fraction`` refers to.
     """
-    try:
-        require_finite_image(request.system)
-        result = run_ray_fan(request.system, request.num_rays, request.field_fraction)
-        result.update(field_extent(request.system))
-        return _make_serializable(result)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    require_finite_image(request.system)
+    result = run_ray_fan(request.system, request.num_rays, request.field_fraction)
+    result.update(field_extent(request.system))
+    return _make_serializable(result)
 
 
 @app.post("/api/analyze/opd-fan")
@@ -591,13 +574,10 @@ def analyze_opd_fan(request: FieldAnalysisRequest):
     the system image plane (meters), with the 2D-pupil RMS, peak-to-valley
     and Strehl ratio.
     """
-    try:
-        require_finite_image(request.system)
-        result = run_opd_fan(request.system, request.num_rays, request.field_fraction)
-        result.update(field_extent(request.system))
-        return _make_serializable(result)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    require_finite_image(request.system)
+    result = run_opd_fan(request.system, request.num_rays, request.field_fraction)
+    result.update(field_extent(request.system))
+    return _make_serializable(result)
 
 
 @app.post("/api/analyze/field-curves")
@@ -609,13 +589,10 @@ def analyze_field_curves(request: FieldCurvesRequest):
     (meters, positive in the direction of travel); distortion is a fraction
     of the paraxial image height.
     """
-    try:
-        require_finite_image(request.system)
-        result = run_field_curves(request.system, request.num_fields)
-        result.update(field_extent(request.system))
-        return _make_serializable(result)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    require_finite_image(request.system)
+    result = run_field_curves(request.system, request.num_fields)
+    result.update(field_extent(request.system))
+    return _make_serializable(result)
 
 
 # ---------------------------------------------------------------------------
@@ -676,10 +653,7 @@ def _first_order_summary(system: OpticalSystem) -> dict:
 @app.post("/api/lens/from-system")
 def lens_from_system(request: LensFromSystemRequest):
     """Surface-by-surface prescription of a component-based system."""
-    try:
-        return {"lens": _ld.from_system(request.system)}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return {"lens": _ld.from_system(request.system)}
 
 
 @app.post("/api/lens/resolve")
@@ -689,17 +663,14 @@ def lens_resolve(request: LensRequest):
     resolved prescription with its component-based system (for every other
     analysis endpoint) and its first-order properties.
     """
-    try:
-        resolved = _ld.resolve(request.lens)
-        system = _ld.configuration_system(request.lens, request.configuration)
-        return {
-            "lens": resolved,
-            "system": system,
-            "first_order": _first_order_summary(system),
-            "configuration": request.configuration,
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    resolved = _ld.resolve(request.lens)
+    system = _ld.configuration_system(request.lens, request.configuration)
+    return {
+        "lens": resolved,
+        "system": system,
+        "first_order": _first_order_summary(system),
+        "configuration": request.configuration,
+    }
 
 
 class LensGlobalRequest(BaseModel):
@@ -733,22 +704,19 @@ def lens_global_optimize(request: LensGlobalRequest):
             out[key] = (pair[0], pair[1])
         return out
 
-    try:
-        result = global_optimize(
-            request.lens,
-            starts=request.starts,
-            max_evaluations=request.max_evaluations,
-            bounds=pairs(request.bounds),
-            ranges=pairs(request.ranges),
-            seed=request.seed,
-            keep=request.keep,
-            workers=request.workers,
-        )
-        for s in result["solutions"]:
-            s["first_order"] = _first_order_summary(_ld.to_system(s["lens"]))
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    result = global_optimize(
+        request.lens,
+        starts=request.starts,
+        max_evaluations=request.max_evaluations,
+        bounds=pairs(request.bounds),
+        ranges=pairs(request.ranges),
+        seed=request.seed,
+        keep=request.keep,
+        workers=request.workers,
+    )
+    for s in result["solutions"]:
+        s["first_order"] = _first_order_summary(_ld.to_system(s["lens"]))
+    return result
 
 
 class GlassSubstitutionRequest(BaseModel):
@@ -770,21 +738,18 @@ def lens_substitute_glasses(request: GlassSubstitutionRequest):
     """
     from optics.glass_expert import substitute_glasses
 
-    try:
-        result = substitute_glasses(
-            request.lens,
-            surfaces=request.surfaces,
-            candidates=request.candidates,
-            vendors=request.vendors,
-            include_inquiry=request.include_inquiry,
-            max_evaluations=request.max_evaluations,
-            passes=request.passes,
-        )
-        result["system"] = _ld.to_system(result["lens"])
-        result["first_order"] = _first_order_summary(result["system"])
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    result = substitute_glasses(
+        request.lens,
+        surfaces=request.surfaces,
+        candidates=request.candidates,
+        vendors=request.vendors,
+        include_inquiry=request.include_inquiry,
+        max_evaluations=request.max_evaluations,
+        passes=request.passes,
+    )
+    result["system"] = _ld.to_system(result["lens"])
+    result["first_order"] = _first_order_summary(result["system"])
+    return result
 
 
 @app.post("/api/lens/merit")
@@ -796,30 +761,24 @@ def lens_merit(request: LensRequest):
     """
     from optics.lens_optimize import merit_report
 
-    try:
-        return merit_report(request.lens)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return merit_report(request.lens)
 
 
 @app.post("/api/lens/configurations")
 def lens_configurations(request: LensRequest):
     """First-order properties of every configuration of the lens."""
-    try:
-        out = []
-        for k in range(request.lens.num_configurations):
-            system = _ld.configuration_system(request.lens, k)
-            names = request.lens.configuration_names
-            out.append(
-                {
-                    "configuration": k,
-                    "name": names[k] if names else "1",
-                    "first_order": _first_order_summary(system),
-                }
-            )
-        return {"configurations": out}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    out = []
+    for k in range(request.lens.num_configurations):
+        system = _ld.configuration_system(request.lens, k)
+        names = request.lens.configuration_names
+        out.append(
+            {
+                "configuration": k,
+                "name": names[k] if names else "1",
+                "first_order": _first_order_summary(system),
+            }
+        )
+    return {"configurations": out}
 
 
 @app.post("/api/lens/optimize")
@@ -829,34 +788,31 @@ def lens_optimize(request: LensOptimizeRequest):
     transverse ray errors (mean-square spot over fields 0, 0.7, 1 and all
     wavelengths) with solves and pickups held.
     """
-    try:
-        bounds = {}
-        for key, pair in request.bounds.items():
-            if len(pair) != 2:
-                raise ValueError(f"Bound '{key}' needs [low, high]")
-            bounds[key] = (pair[0], pair[1])
-        result = _ld.optimize(
-            request.lens, bounds=bounds, max_evaluations=request.max_evaluations
-        )
-        from optics.lens_optimize import merit_report
+    bounds = {}
+    for key, pair in request.bounds.items():
+        if len(pair) != 2:
+            raise ValueError(f"Bound '{key}' needs [low, high]")
+        bounds[key] = (pair[0], pair[1])
+    result = _ld.optimize(
+        request.lens, bounds=bounds, max_evaluations=request.max_evaluations
+    )
+    from optics.lens_optimize import merit_report
 
-        k = request.configuration
-        before = merit_report(request.lens)
-        after = merit_report(result["lens"])
-        result["merit_report_before"] = before
-        result["merit_report"] = after
-        # the image term of the shown configuration: RMS spot (m) or wavefront (waves)
-        result["rms_spot_before"] = before["configurations"][k]["image_rms"]
-        result["rms_spot_after"] = after["configurations"][k]["image_rms"]
-        result["image_kind"] = request.lens.merit.kind
-        if request.lens.num_configurations > 1:
-            result["system"] = _ld.configuration_system(
-                result["lens"], request.configuration
-            )
-        result["first_order"] = _first_order_summary(result["system"])
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    k = request.configuration
+    before = merit_report(request.lens)
+    after = merit_report(result["lens"])
+    result["merit_report_before"] = before
+    result["merit_report"] = after
+    # the image term of the shown configuration: RMS spot (m) or wavefront (waves)
+    result["rms_spot_before"] = before["configurations"][k]["image_rms"]
+    result["rms_spot_after"] = after["configurations"][k]["image_rms"]
+    result["image_kind"] = request.lens.merit.kind
+    if request.lens.num_configurations > 1:
+        result["system"] = _ld.configuration_system(
+            result["lens"], request.configuration
+        )
+    result["first_order"] = _first_order_summary(result["system"])
+    return result
 
 
 class LensToleranceRequest(BaseModel):
@@ -889,11 +845,8 @@ class LensMonteCarloRequest(BaseModel):
 @app.post("/api/lens/tolerance/defaults")
 def lens_tolerance_defaults(request: LensRequest):
     """A starting tolerance set for every element (edit before use)."""
-    try:
-        lens = _configured(request.lens, request.configuration)
-        return {"tolerances": _tol.default_tolerances(lens)}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    lens = _configured(request.lens, request.configuration)
+    return {"tolerances": _tol.default_tolerances(lens)}
 
 
 @app.post("/api/lens/tolerance")
@@ -903,41 +856,35 @@ def lens_tolerance(request: LensToleranceRequest):
     error (waves) to each tolerance at its limits with compensators, and the
     predicted distribution over random builds.
     """
-    try:
-        lens = _configured(request.lens, request.configuration)
-        tols = request.tolerances or _tol.default_tolerances(lens)
-        a = _tol.analyze(
-            lens,
-            tols,
-            request.compensators,
-            trials=request.trials,
-            rings=request.rings,
-            seed=request.seed,
-        )
-        out = a.to_dict()
-        if request.rss_budget is not None:
-            out["inverse_limits"] = _tol.inverse_limits(a, request.rss_budget)
-        return out
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    lens = _configured(request.lens, request.configuration)
+    tols = request.tolerances or _tol.default_tolerances(lens)
+    a = _tol.analyze(
+        lens,
+        tols,
+        request.compensators,
+        trials=request.trials,
+        rings=request.rings,
+        seed=request.seed,
+    )
+    out = a.to_dict()
+    if request.rss_budget is not None:
+        out["inverse_limits"] = _tol.inverse_limits(a, request.rss_budget)
+    return out
 
 
 @app.post("/api/lens/tolerance/monte-carlo")
 def lens_tolerance_monte_carlo(request: LensMonteCarloRequest):
     """Exact Monte Carlo: every trial traced and its compensators re-optimized."""
-    try:
-        lens = _configured(request.lens, request.configuration)
-        tols = request.tolerances or _tol.default_tolerances(lens)
-        return _tol.monte_carlo(
-            lens,
-            tols,
-            request.compensators,
-            trials=request.trials,
-            rings=request.rings,
-            seed=request.seed,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    lens = _configured(request.lens, request.configuration)
+    tols = request.tolerances or _tol.default_tolerances(lens)
+    return _tol.monte_carlo(
+        lens,
+        tols,
+        request.compensators,
+        trials=request.trials,
+        rings=request.rings,
+        seed=request.seed,
+    )
 
 
 class SnapGlassesRequest(BaseModel):
@@ -953,10 +900,7 @@ def lens_constraints(request: LensRequest):
     """Each constraint of the lens with its current value and whether it is met."""
     from optics.lens_optimize import evaluate_constraints
 
-    try:
-        return {"constraints": evaluate_constraints(request.lens)}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return {"constraints": evaluate_constraints(request.lens)}
 
 
 @app.post("/api/lens/snap-glasses")
@@ -968,13 +912,8 @@ def lens_snap_glasses(request: SnapGlassesRequest):
     """
     from optics.lens_optimize import snap_glasses
 
-    try:
-        lens, subs = snap_glasses(
-            request.lens, request.vendors, request.include_inquiry
-        )
-        return {"lens": lens, "substitutions": subs}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    lens, subs = snap_glasses(request.lens, request.vendors, request.include_inquiry)
+    return {"lens": lens, "substitutions": subs}
 
 
 # ---------------------------------------------------------------------------
@@ -1004,10 +943,7 @@ def analyze_fields(request: FieldsRequest):
     """
     from optics.fields import field_summary
 
-    try:
-        return field_summary(request.system, rings=request.rings)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return field_summary(request.system, rings=request.rings)
 
 
 @app.post("/api/analyze/field-mtf")
@@ -1016,12 +952,7 @@ def analyze_field_mtf(request: FieldMtfRequest):
     along its image direction and sagittal across it."""
     from optics.fields import field_mtf
 
-    try:
-        return field_mtf(
-            request.system, request.field, request.frequencies, request.grid
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return field_mtf(request.system, request.field, request.frequencies, request.grid)
 
 
 class MtfRequest(BaseModel):
@@ -1069,17 +1000,14 @@ def analyze_mtf(request: MtfRequest):
     """
     from optics.mtf_analysis import mtf_curves
 
-    try:
-        return mtf_curves(
-            request.system,
-            request.field,
-            request.frequencies_mm,
-            request.method,
-            request.grid,
-            request.quadrature,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return mtf_curves(
+        request.system,
+        request.field,
+        request.frequencies_mm,
+        request.method,
+        request.grid,
+        request.quadrature,
+    )
 
 
 @app.post("/api/analyze/through-focus-mtf")
@@ -1091,17 +1019,14 @@ def analyze_through_focus_mtf(request: ThroughFocusRequest):
     rng = None
     if request.defocus_min_mm is not None and request.defocus_max_mm is not None:
         rng = (request.defocus_min_mm * 1e-3, request.defocus_max_mm * 1e-3)
-    try:
-        return tf_mtf(
-            request.system,
-            request.frequency_mm,
-            request.field,
-            rng,
-            request.points,
-            request.method,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return tf_mtf(
+        request.system,
+        request.frequency_mm,
+        request.field,
+        rng,
+        request.points,
+        request.method,
+    )
 
 
 @app.post("/api/analyze/mtf-vs-field")
@@ -1110,12 +1035,9 @@ def analyze_mtf_vs_field(request: MtfVsFieldRequest):
     from the axis to the largest field (vignetting from the field table)."""
     from optics.mtf_analysis import mtf_vs_field
 
-    try:
-        return mtf_vs_field(
-            request.system, request.frequencies_mm, request.points, request.method
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return mtf_vs_field(
+        request.system, request.frequencies_mm, request.points, request.method
+    )
 
 
 class FieldPsfRequest(BaseModel):
@@ -1140,16 +1062,13 @@ def analyze_psf(request: FieldPsfRequest):
     energy."""
     from optics.image_quality import field_psf
 
-    try:
-        return field_psf(
-            request.system,
-            request.field,
-            request.grid,
-            image_size=request.image_size,
-            extent_airy=request.extent_airy,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return field_psf(
+        request.system,
+        request.field,
+        request.grid,
+        image_size=request.image_size,
+        extent_airy=request.extent_airy,
+    )
 
 
 class PolarizationRequest(BaseModel):
@@ -1171,24 +1090,21 @@ def analyze_polarization(request: PolarizationRequest):
 
     from optics.polarization_trace import pupil_map, transmittance
 
-    try:
-        m = pupil_map(request.system, request.field, request.wavelength, request.grid)
-        summary = transmittance(request.system, request.field)
+    m = pupil_map(request.system, request.field, request.wavelength, request.grid)
+    summary = transmittance(request.system, request.field)
 
-        def grid(a):
-            return [[None if _math.isnan(v) else float(v) for v in row] for row in a]
+    def grid(a):
+        return [[None if _math.isnan(v) else float(v) for v in row] for row in a]
 
-        return {
-            "pupil": m["pupil"].tolist(),
-            "field": m["field"],
-            "wavelength": m["wavelength"],
-            "transmittance": grid(m["transmittance"]),
-            "diattenuation": grid(m["diattenuation"]),
-            "retardance": grid(m["retardance"]),
-            "summary": summary,
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return {
+        "pupil": m["pupil"].tolist(),
+        "field": m["field"],
+        "wavelength": m["wavelength"],
+        "transmittance": grid(m["transmittance"]),
+        "diattenuation": grid(m["diattenuation"]),
+        "retardance": grid(m["retardance"]),
+        "summary": summary,
+    }
 
 
 class EnvironmentRequest(BaseModel):
@@ -1214,27 +1130,24 @@ def lens_environment(request: EnvironmentRequest):
     """
     from optics.environment import environment_system, environment_table
 
-    try:
-        out: dict = {
-            "rows": environment_table(
-                request.lens,
-                request.temperatures,
-                request.pressure,
-                request.mount_cte,
-                request.configuration,
-            )
-        }
-        if request.system_at is not None:
-            out["system"] = environment_system(
-                request.lens,
-                request.system_at,
-                request.pressure,
-                request.mount_cte,
-                request.configuration,
-            )
-        return out
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    out: dict = {
+        "rows": environment_table(
+            request.lens,
+            request.temperatures,
+            request.pressure,
+            request.mount_cte,
+            request.configuration,
+        )
+    }
+    if request.system_at is not None:
+        out["system"] = environment_system(
+            request.lens,
+            request.system_at,
+            request.pressure,
+            request.mount_cte,
+            request.configuration,
+        )
+    return out
 
 
 class GhostTraceRequest(BaseModel):
@@ -1251,16 +1164,13 @@ def analyze_ghost_trace(request: GhostTraceRequest):
     traced exactly, with coating or Fresnel reflectances; brightest first."""
     from optics.ghost_trace import ghost_analysis
 
-    try:
-        return ghost_analysis(
-            request.system,
-            request.field,
-            request.wavelength,
-            request.rings,
-            request.top,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return ghost_analysis(
+        request.system,
+        request.field,
+        request.wavelength,
+        request.rings,
+        request.top,
+    )
 
 
 class BeamRequest(BaseModel):
@@ -1279,16 +1189,13 @@ def analyze_gaussian_beam(request: BeamRequest):
     output waist size and position, beam radius at the image plane."""
     from optics.beam_lens import beam_through
 
-    try:
-        return beam_through(
-            request.system,
-            request.waist_radius,
-            request.waist_distance,
-            request.wavelength,
-            request.m2,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return beam_through(
+        request.system,
+        request.waist_radius,
+        request.waist_distance,
+        request.wavelength,
+        request.m2,
+    )
 
 
 class LensReportRequest(BaseModel):
@@ -1312,20 +1219,17 @@ def lens_report(request: LensReportRequest):
     """
     from optics.lens_report import lens_report_html
 
-    try:
-        html = lens_report_html(
-            request.lens,
-            title=request.title,
-            configuration=request.configuration,
-            mtf=request.mtf,
-            tolerances=request.tolerances,
-            trials=request.trials,
-            drawings=request.drawings,
-            author=request.author,
-        )
-        return {"html": html}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    html = lens_report_html(
+        request.lens,
+        title=request.title,
+        configuration=request.configuration,
+        mtf=request.mtf,
+        tolerances=request.tolerances,
+        trials=request.trials,
+        drawings=request.drawings,
+        author=request.author,
+    )
+    return {"html": html}
 
 
 class LensDrawingsRequest(BaseModel):
@@ -1347,17 +1251,14 @@ def lens_drawings(request: LensDrawingsRequest):
     and the surface and material data table."""
     from optics.io.element_drawing import element_drawings
 
-    try:
-        return {
-            "drawings": element_drawings(
-                _configured(request.lens, request.configuration),
-                request.tolerances,
-                request.edge_margin,
-                request.notes,
-            )
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return {
+        "drawings": element_drawings(
+            _configured(request.lens, request.configuration),
+            request.tolerances,
+            request.edge_margin,
+            request.notes,
+        )
+    }
 
 
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -1445,16 +1346,13 @@ def lens_layout_view(request: LensLayoutRequest):
     (3D points through every surface) for the 2D and 3D layout views."""
     from optics.lens_layout import lens_layout
 
-    try:
-        return lens_layout(
-            request.lens,
-            request.configuration,
-            request.rays,
-            request.pupil,
-            request.wavelength,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return lens_layout(
+        request.lens,
+        request.configuration,
+        request.rays,
+        request.pupil,
+        request.wavelength,
+    )
 
 
 @app.post("/api/analyze/field-plots")
@@ -1463,10 +1361,7 @@ def analyze_field_plots(request: FieldPlotsRequest):
     per wavelength and relative illumination against field."""
     from optics.image_quality import field_plots
 
-    try:
-        return field_plots(request.system, request.points)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return field_plots(request.system, request.points)
 
 
 class LensExportRequest(BaseModel):
@@ -1496,10 +1391,7 @@ def lens_import(file: UploadFile = File(...)):
     from optics.io.lensfile import decode_lens_file
 
     raw = file.file.read()
-    try:
-        text = decode_lens_file(raw)  # OpticStudio saves UTF-16
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    text = decode_lens_file(raw)  # OpticStudio saves UTF-16
     try:
         result = read_lens_file(text, file.filename or "")
         return {"lens": result.lens, "warnings": result.warnings}
@@ -1547,17 +1439,14 @@ def lens_export(request: LensExportRequest):
     from optics.io.cad_export import write_iges, write_step
     from optics.io.lensfile import write_codev, write_zemax
 
-    try:
-        if request.format in ("step", "igs"):
-            cad = write_step if request.format == "step" else write_iges
-            content, warnings = cad(
-                request.lens, request.edge_margin, request.mirror_thickness
-            )
-        else:
-            write = write_codev if request.format == "seq" else write_zemax
-            content, warnings = write(request.lens)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    if request.format in ("step", "igs"):
+        cad = write_step if request.format == "step" else write_iges
+        content, warnings = cad(
+            request.lens, request.edge_margin, request.mirror_thickness
+        )
+    else:
+        write = write_codev if request.format == "seq" else write_zemax
+        content, warnings = write(request.lens)
     stem = (
         "".join(
             ch if ch.isalnum() or ch in "-_" else "_"
@@ -1656,10 +1545,7 @@ async def load_system(system_id: int):
     if saved["lens_json"] is not None:
         # stored as a project document of any version up to the current
         # one; returned as the lens itself, upgraded
-        try:
-            lens = project.loads(saved["lens_json"])
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+        lens = project.loads(saved["lens_json"])
         saved = {**saved, "lens_json": lens.model_dump_json()}
     return SavedSystemResponse(**saved)
 
@@ -1687,20 +1573,16 @@ def ai_interpret(request: AIInterpretRequest):
     Uses the rule-based parser, then Ollama if enabled. The commands are
     not executed here; POST each to /api/ai/command.
     """
-    try:
-        provider = LensLLMProvider(
-            use_ollama=os.environ.get("OLLAMA_ENABLED", "").lower()
-            in ("1", "true", "yes"),
-            model=os.environ.get("OLLAMA_MODEL", "llama3.2"),
-            ollama_url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
-        )
-        commands = provider.interpret(request.prompt, lens_context(request.lens))
-        return AIInterpretResponse(
-            commands=commands,
-            message=f"Interpreted {len(commands)} command(s).",
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    provider = LensLLMProvider(
+        use_ollama=os.environ.get("OLLAMA_ENABLED", "").lower() in ("1", "true", "yes"),
+        model=os.environ.get("OLLAMA_MODEL", "llama3.2"),
+        ollama_url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
+    )
+    commands = provider.interpret(request.prompt, lens_context(request.lens))
+    return AIInterpretResponse(
+        commands=commands,
+        message=f"Interpreted {len(commands)} command(s).",
+    )
 
 
 @app.post("/api/ai/command", response_model=AICommandResponse)
@@ -1713,20 +1595,15 @@ def ai_command(request: AICommandRequest):
     Returns the resolved lens, its component system, whether the lens
     changed, warnings, any result and a message.
     """
-    try:
-        result = execute_lens_command(request.lens, request.command)
-        return AICommandResponse(
-            lens=result["lens"],
-            system=result["system"],
-            changed=result["changed"],
-            warnings=result["warnings"],
-            result=(
-                _json_safe(result["result"]) if result["result"] is not None else None
-            ),
-            message=result["message"],
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    result = execute_lens_command(request.lens, request.command)
+    return AICommandResponse(
+        lens=result["lens"],
+        system=result["system"],
+        changed=result["changed"],
+        warnings=result["warnings"],
+        result=(_json_safe(result["result"]) if result["result"] is not None else None),
+        message=result["message"],
+    )
 
 
 @app.delete("/api/systems/{system_id}")
@@ -1943,12 +1820,9 @@ def export_design(request: ExportRequest):
     if request.format in ("zmx", "seq"):
         from optics.io.lensfile import write_codev, write_zemax
 
-        try:
-            lens = _ld.from_system(request.system)
-            write = write_codev if request.format == "seq" else write_zemax
-            content, warnings = write(lens)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+        lens = _ld.from_system(request.system)
+        write = write_codev if request.format == "seq" else write_zemax
+        content, warnings = write(lens)
         return {
             "format": request.format,
             "content": content,
