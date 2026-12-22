@@ -75,10 +75,10 @@ def test_hopkins_matches_the_closed_form_off_axis():
     h = M.hopkins_otf(s, frequencies(s), WL, field_y=1.0)
     limit = M.diffraction_limited_mtf
     np.testing.assert_allclose(
-        np.abs(h["tangential"]), limit(FRACTIONS / k_t), atol=1e-4
+        np.abs(h["tangential"]), limit(FRACTIONS / k_t), atol=1e-9
     )
     np.testing.assert_allclose(
-        np.abs(h["sagittal"]), limit(FRACTIONS / k_s), atol=1e-4
+        np.abs(h["sagittal"]), limit(FRACTIONS / k_s), atol=1e-9
     )
 
 

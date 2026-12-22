@@ -214,6 +214,7 @@ def strehl_ratio(grid: WavefrontGrid) -> float:
 
 
 def _pupil_field(grid: WavefrontGrid, pad: int):
+    """(pupil function, padded size, direction-cosine step on axis, map)."""
     n = grid.W.shape[0]
     N = pad * n
     P = np.zeros((N, N), dtype=complex)
@@ -229,7 +230,7 @@ def _pupil_field(grid: WavefrontGrid, pad: int):
     if grid.pupil_map is None:
         raise ValueError("The pupil's edge rays cannot be traced for this field")
     d_alpha = 2.0 * grid.na_image / (n - 1)
-    return P, N, d_alpha
+    return P, N, d_alpha, grid.pupil_map
 
 
 def frequency_shift(pupil_map: np.ndarray, angle: float) -> np.ndarray:
@@ -271,12 +272,12 @@ class PSFResult:
 
 def psf(grid: WavefrontGrid, pad: int = 4) -> PSFResult:
     """FFT point spread function of a wavefront grid."""
-    P, N, d_alpha = _pupil_field(grid, pad)
+    P, N, d_alpha, pupil_map = _pupil_field(grid, pad)
     F = np.fft.fftshift(np.fft.fft2(P))
     I = np.abs(F) ** 2
     ideal_peak = float(grid.mask.sum()) ** 2
     I = I / ideal_peak if ideal_peak > 0 else I
-    B = np.linalg.inv(grid.pupil_map).T * grid.wavelength / (N * d_alpha)
+    B = np.linalg.inv(pupil_map).T * grid.wavelength / (N * d_alpha)
     k = np.arange(N) - N // 2
     return PSFResult(k * B[0, 0], k * B[1, 1], I, strehl_ratio(grid), B)
 
@@ -322,7 +323,7 @@ def mtf(grid: WavefrontGrid, pad: int = 2, azimuth: float = 0.0) -> MTFResult:
     direction of the field point for a field off the y axis); azimuth 0
     gives the y (tangential) and x (sagittal) axes.
     """
-    P, N, d_alpha = _pupil_field(grid, pad)
+    P, N, d_alpha, pupil_map = _pupil_field(grid, pad)
     F = np.fft.fft2(P)
     otf = np.fft.ifft2(np.abs(F) ** 2)
     otf = otf / otf[0, 0]
@@ -332,7 +333,7 @@ def mtf(grid: WavefrontGrid, pad: int = 2, azimuth: float = 0.0) -> MTFResult:
     freq = k * d_alpha / grid.wavelength
     cutoff = 2.0 * grid.na_image / grid.wavelength
     tan, sag = (
-        _otf_along(otf, k, frequency_shift(grid.pupil_map, angle), n)
+        _otf_along(otf, k, frequency_shift(pupil_map, angle), n)
         for angle in (azimuth, azimuth + math.pi / 2)
     )
     return MTFResult(freq, np.abs(tan), np.abs(sag), cutoff, tan, sag)

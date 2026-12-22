@@ -30,7 +30,7 @@ import numpy as np
 
 from . import pupil as pp
 from . import raytrace as rt
-from .fields import resolve_fields, wavelength_weights
+from .fields import gaussian_pupil, resolve_fields, wavelength_weights
 from .models import ImagePlane, OpticalSystem
 
 #: Frequencies or other values: a list or a NumPy array.
@@ -57,11 +57,6 @@ def _defocused(system: OpticalSystem, defocus: float, wavelength=None):
             )
         }
     )
-
-
-def _inside(px, py, vignetting) -> np.ndarray:
-    cx, cy, ax, ay = pp.vignetted_pupil(vignetting)
-    return ((px - cx) / ax) ** 2 + ((py - cy) / ay) ** 2 <= 1.0 + 1e-12
 
 
 #: Pupil points traced per call (bounds the memory of a large batch).
@@ -96,7 +91,24 @@ def _runs(ok_row) -> list:
     return runs
 
 
-def _overlap_integrals(pair, shifts, x, w, bisections: int = 16) -> np.ndarray:
+def _half_overlaps(shifts: np.ndarray, nodes: int) -> tuple:
+    """
+    Quadrature in u over the overlaps |u| <= h = 1 - shifts[k] of two unit
+    pupils sheared by +-shifts[k]: nodes (K, 2 (nodes // 2)) and weights.
+
+    The integrand has a kink at u = 0 and square-root ends at |u| = h, which
+    hold a plain Gauss rule to a power law. So each half has its own rule,
+    in tau with u = h (1 - tau^2), which makes both smooth.
+    """
+    h = 1.0 - shifts[:, None]
+    x, w = _gauss_rule(max(nodes // 2, 1))
+    tau = 0.5 * (x + 1.0)
+    u = h * (1.0 - tau * tau)
+    wu = h * tau * w  # du = 2 h tau dtau, dtau = w / 2
+    return np.concatenate([-u, u], axis=1), np.concatenate([wu, wu], axis=1)
+
+
+def _overlap_integrals(pair, shifts, nodes: int, bisections: int = 16) -> np.ndarray:
     """
     Integrals of a conj(b) over the overlaps of two unit pupils sheared by
     +-shifts[k] along u (|u| <= 1 - shifts[k]), for every k at once, by
@@ -115,7 +127,8 @@ def _overlap_integrals(pair, shifts, x, w, bisections: int = 16) -> np.ndarray:
     together.
     """
     shifts = np.asarray(shifts, dtype=float)
-    K, nq = len(shifts), len(x)
+    x, w = _gauss_rule(nodes)
+    K, nq = len(shifts), nodes
     halves = 1.0 - shifts
     out = np.zeros(K, dtype=complex)
     if K == 0:
@@ -127,10 +140,9 @@ def _overlap_integrals(pair, shifts, x, w, bisections: int = 16) -> np.ndarray:
     def passes(a, b):
         return (np.abs(a) > 0) & (np.abs(b) > 0)
 
-    # plain Gauss rule for every overlap
-    u = halves[:, None] * x[None, :]
-    wu = halves[:, None] * w[None, :]
-    ks = np.repeat(np.arange(K), nq * nq)
+    # product rule for every overlap
+    u, wu = _half_overlaps(shifts, nq)
+    ks = np.repeat(np.arange(K), u.shape[1] * nq)
     H = h_of(u, np.arange(K)[:, None])
     U = np.repeat(u[:, :, None], nq, axis=2)
     V = H[:, :, None] * x[None, None, :]
@@ -154,7 +166,7 @@ def _overlap_integrals(pair, shifts, x, w, bisections: int = 16) -> np.ndarray:
         return passes(a, b).reshape(len(us), M)
 
     # panels in u: split where the number of unblocked pieces changes
-    ub = u[blocked]
+    ub = halves[blocked, None] * x
     kb = np.repeat(blocked, nq)
     counts = np.array([len(_runs(r)) for r in probe(ub.ravel(), kb)]).reshape(
         len(blocked), nq
@@ -246,6 +258,26 @@ def _overlap_integrals(pair, shifts, x, w, bisections: int = 16) -> np.ndarray:
     return out
 
 
+#: Nodes per axis when none are asked for: 48 for a perfect wavefront and 10
+#: more per wave of its peak-to-valley, which resolves the integrand to
+#: round-off (measured on the corpus) up to the largest number. Where rays
+#: are blocked the edges limit the accuracy, and each node costs a trace.
+_NODES = (48, 256)
+_NODES_BLOCKED = (48, 96)
+
+
+def _automatic_nodes(pv_waves: float, limits: tuple = _NODES) -> int:
+    n = min(max(limits[0] + 10.0 * pv_waves, limits[0]), limits[1])
+    return 2 * math.ceil(n / 2.0)
+
+
+def _resolved(nodes: int, pv_waves: float) -> bool:
+    """Whether ``nodes`` per axis integrate a wavefront of this
+    peak-to-valley to 1e-4 or better; beyond about 21 waves no number of
+    nodes in use here does."""
+    return pv_waves <= (_NODES[1] - _NODES[0]) / 10.0 and nodes >= 8.0 * pv_waves
+
+
 def hopkins_otf(
     system: OpticalSystem,
     frequencies: Values,
@@ -254,12 +286,18 @@ def hopkins_otf(
     field_y: float = 0.0,
     azimuth: float = 0.0,
     vignetting: Optional[tuple] = None,
-    quadrature: int = 48,
+    quadrature: Optional[int] = None,
+    clip: bool = True,
 ) -> dict:
     """
     Monochromatic OTF by direct integration, tangential (along +y rotated
     by ``azimuth`` toward +x) and sagittal (across it), at ``frequencies``
-    (cycles/m). Returns the complex OTFs and the cutoff (cycles/m).
+    (cycles/m). ``quadrature`` is the number of nodes per axis, by default
+    chosen from the wavefront. ``clip`` False lets rays pass every clear
+    aperture except the stop's.
+
+    Returns the complex OTFs, the on-axis cutoff (cycles/m), the number of
+    nodes used and whether they resolve the wavefront.
     """
     if wavelength is None:
         wavelength = system.analysis_settings.wavelength
@@ -270,50 +308,62 @@ def hopkins_otf(
         raise ValueError("Image space is afocal: the MTF in cycles/mm is undefined")
     cutoff = 2.0 * na / wavelength
     pupil_map = pp.pupil_matrix(system, field_x, field_y, seq, fo, na, vignetting)
-    x, w = np.polynomial.legendre.leggauss(int(quadrature))
-
+    # the vignetted pupil is an ellipse; in these coordinates, a unit circle
+    cx, cy, ax, ay = pp.vignetted_pupil(vignetting)
     chief = rt.chief_reference(system, field_x, field_y, seq, fo)
 
-    def pupil_values(px, py):
-        """exp(i k W) at pupil points, 0 outside the pupil or for failed rays."""
-        inside = np.flatnonzero(_inside(px, py, vignetting))
-        out = np.zeros(px.shape, dtype=complex)
-        for start in range(0, inside.size, _CHUNK):
-            idx = inside[start : start + _CHUNK]
-            W, ok, _ = rt.opd(
-                system,
-                field_x,
-                field_y,
-                px[idx],
-                py[idx],
-                wavelength,
-                seq=seq,
-                fo=fo,
-                chief=chief,
-            )
-            out[idx] = np.where(
-                ok, np.exp(2j * math.pi * np.nan_to_num(W) / wavelength), 0
-            )
+    def waves(u, v):
+        """(W in waves, passed) at points of the unit-circle pupil."""
+        W, ok, _ = rt.opd(
+            system,
+            field_x,
+            field_y,
+            cx + ax * u,
+            cy + ay * v,
+            wavelength,
+            seq=seq,
+            fo=fo,
+            chief=chief,
+            clip=clip,
+        )
+        return W / wavelength, ok
+
+    def pupil_values(u, v):
+        """exp(i k W) at points of the unit-circle pupil, 0 for failed rays."""
+        out = np.zeros(u.shape, dtype=complex)
+        for start in range(0, u.size, _CHUNK):
+            part = slice(start, start + _CHUNK)
+            W, ok = waves(u[part], v[part])
+            out[part] = np.where(ok, np.exp(2j * math.pi * np.nan_to_num(W)), 0)
         return out
 
+    gx, gy, _ = gaussian_pupil(10)
+    W, ok = waves(gx, gy)
+    if not ok.any():
+        raise ValueError("No rays reach the image for this field")
+    pv = float(np.ptp(W[ok]))
+    nodes = (
+        _automatic_nodes(pv, _NODES if ok.all() else _NODES_BLOCKED)
+        if quadrature is None
+        else int(quadrature)
+    )
+
     def otf_along(angle: float) -> np.ndarray:
-        g = pp.frequency_shift(pupil_map, angle)
+        g = pp.frequency_shift(pupil_map, angle) / (ax, ay)
         scale = float(np.hypot(*g))
-        e = g / scale  # (x, y) direction of the pupil shift
+        e = g / scale  # direction of the pupil shift
         ep = np.array([e[1], -e[0]])
         deltas = 2.0 * scale * np.asarray(frequencies, dtype=float) / cutoff
         shifts = np.concatenate([[0.0], np.where(deltas < 2.0, deltas, 0.0) / 2.0])
 
         def pair(uu, vv, kk):
             """Pupil values at the two points sheared by +-shifts[kk]."""
-            px, py = uu * e[0] + vv * ep[0], uu * e[1] + vv * ep[1]
-            sx, sy = shifts[kk] * e[0], shifts[kk] * e[1]
-            both = pupil_values(
-                np.concatenate([px + sx, px - sx]), np.concatenate([py + sy, py - sy])
-            )
-            return both[: len(px)], both[len(px) :]
+            up = np.concatenate([uu + shifts[kk], uu - shifts[kk]])
+            vp = np.concatenate([vv, vv])
+            both = pupil_values(up * e[0] + vp * ep[0], up * e[1] + vp * ep[1])
+            return both[: len(uu)], both[len(uu) :]
 
-        values = _overlap_integrals(pair, shifts, x, w)
+        values = _overlap_integrals(pair, shifts, nodes)
         area = values[0].real
         if area <= 0:
             raise ValueError("No rays reach the image for this field")
@@ -325,7 +375,18 @@ def hopkins_otf(
         "tangential": otf_along(azimuth),
         "sagittal": otf_along(azimuth + math.pi / 2),
         "cutoff": cutoff,
+        "quadrature": nodes,
+        "resolved": _resolved(nodes, pv),
     }
+
+
+def _sampled_finely(grid: pp.WavefrontGrid) -> bool:
+    """Whether the wavefront changes by less than half a wave between
+    neighbouring pupil samples; if not, the pupil function is aliased."""
+    W = np.where(grid.mask, grid.W, np.nan) / grid.wavelength
+    steps = np.concatenate([np.diff(W, axis=0).ravel(), np.diff(W, axis=1).ravel()])
+    steps = steps[np.isfinite(steps)]
+    return bool(steps.size == 0 or np.abs(steps).max() < 0.5)
 
 
 def _fft_otf(
@@ -347,6 +408,7 @@ def _fft_otf(
         "tangential": interp(r.otf_tangential),
         "sagittal": interp(r.otf_sagittal),
         "cutoff": r.cutoff,
+        "resolved": _sampled_finely(g),
     }
 
 
@@ -359,10 +421,11 @@ def polychromatic_otf(
     vignetting: Optional[tuple] = None,
     method: str = "fft",
     grid: int = 64,
-    quadrature: int = 48,
+    quadrature: Optional[int] = None,
 ) -> dict:
     """Weighted polychromatic OTF (frequencies in cycles/m) by either method,
-    plus the polychromatic diffraction limit of the unvignetted pupil."""
+    plus the polychromatic diffraction limit of the unvignetted pupil and
+    whether the wavefront was sampled finely enough at every wavelength."""
     if method not in ("fft", "hopkins"):
         raise ValueError("method must be 'fft' or 'hopkins'")
     weights = wavelength_weights(system)
@@ -371,6 +434,7 @@ def polychromatic_otf(
     sag = np.zeros(f.size, dtype=complex)
     limit = np.zeros(f.size)
     cutoff = 0.0
+    resolved = True
     for wl, wt in zip(system.wavelengths, weights):
         if method == "hopkins":
             r = hopkins_otf(
@@ -382,12 +446,14 @@ def polychromatic_otf(
         sag += wt * r["sagittal"]
         limit += wt * diffraction_limited_mtf(f / r["cutoff"])
         cutoff = max(cutoff, r["cutoff"])
+        resolved = resolved and r["resolved"]
     return {
         "frequency": f,
         "tangential": tan,
         "sagittal": sag,
         "diffraction_limit": limit,
         "cutoff": cutoff,
+        "resolved": resolved,
     }
 
 
@@ -404,7 +470,7 @@ def mtf_curves(
     frequencies_mm: Optional[Values] = None,
     method: str = "fft",
     grid: int = 64,
-    quadrature: int = 48,
+    quadrature: Optional[int] = None,
 ) -> dict:
     """Polychromatic MTF of one field-table entry (cycles/mm)."""
     tracing, f = _field(system, index)
@@ -426,6 +492,7 @@ def mtf_curves(
         "sagittal": np.abs(r["sagittal"]).tolist(),
         "diffraction_limit": r["diffraction_limit"].tolist(),
         "cutoff_cyc_per_mm": r["cutoff"] / 1e3,
+        "resolved": r["resolved"],
     }
 
 
@@ -476,7 +543,7 @@ def through_focus_mtf(
     points: int = 21,
     method: str = "fft",
     grid: int = 48,
-    quadrature: int = 32,
+    quadrature: Optional[int] = None,
 ) -> dict:
     """
     Polychromatic MTF at one frequency against image-plane position, for one
@@ -595,7 +662,7 @@ def mtf_vs_field(
     points: int = 11,
     method: str = "fft",
     grid: int = 48,
-    quadrature: int = 32,
+    quadrature: Optional[int] = None,
 ) -> dict:
     """
     Polychromatic tangential and sagittal MTF at each frequency from the

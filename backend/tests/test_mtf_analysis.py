@@ -26,7 +26,9 @@ from scipy.integrate import quad
 from optics import lens_data as ld
 from optics import mtf_analysis as M
 from optics import pupil as pp
+from optics.fields import resolve_fields
 from optics.lens_data import LensData, LensSurface
+from tests.corpus import all_lenses
 
 WL = 587.56e-9
 
@@ -39,6 +41,13 @@ def parabola(dz=0.0, field_deg=0.05, wavelengths=(WL,)):
         object_distance=None, field_angle=math.radians(field_deg),
         wavelengths=list(wavelengths), analysis_settings={"wavelength": WL},
     ))
+
+
+def corpus_field(lens_id, index):
+    """The system of a corpus lens and one entry of its field table."""
+    lens = dict(all_lenses())[lens_id]
+    system, fields = resolve_fields(ld.to_system(lens))
+    return system, fields[index]
 
 
 def cutoff(system, wl=WL):
@@ -66,12 +75,35 @@ class TestHopkins:
         np.testing.assert_allclose(np.abs(g["tangential"]), ref, atol=4e-3)
 
     def test_converges_with_quadrature_order(self):
+        # fast: the integrand is split at its kink (u = 0) and mapped to
+        # remove its square-root ends, so few nodes reach round-off
         s = parabola()
         f = np.linspace(0.1, 0.9, 5) * cutoff(s)
         ref = M.diffraction_limited_mtf(f / cutoff(s))
-        errs = [np.max(np.abs(np.abs(M.hopkins_otf(s, f, WL, quadrature=q)["tangential"])
-                              - ref)) for q in (12, 24, 48)]
-        assert errs[2] < errs[1] < errs[0]
+        for q, bound in ((12, 1e-6), (24, 1e-9), (32, 1e-9), (48, 1e-9)):
+            h = M.hopkins_otf(s, f, WL, quadrature=q)
+            for name in ("tangential", "sagittal"):
+                assert np.max(np.abs(np.abs(h[name]) - ref)) < bound, (q, name)
+
+    @pytest.mark.parametrize("field", [0, -1])
+    def test_automatic_order_resolves_an_aberrated_lens(self, field):
+        s, f = corpus_field("geiser-triplet", field)
+        nu = np.array([0.1, 0.3, 0.5]) * cutoff(s)
+        auto = M.hopkins_otf(s, nu, WL, f.hx, f.hy, clip=False)
+        assert auto["resolved"]
+        twice = M.hopkins_otf(s, nu, WL, f.hx, f.hy, clip=False,
+                              quadrature=2 * auto["quadrature"])
+        for name in ("tangential", "sagittal"):
+            np.testing.assert_allclose(auto[name], twice[name], atol=1e-9)
+
+    def test_a_wavefront_too_steep_to_integrate_is_reported(self):
+        # 3 mm out of focus at f/5: about 25 waves
+        far = M.hopkins_otf(parabola(3e-3), [1e4], WL)
+        assert not far["resolved"]
+        for method in ("fft", "hopkins"):
+            assert not M.mtf_curves(parabola(3e-3), 0, [10.0], method)["resolved"]
+            assert M.mtf_curves(parabola(), 0, [10.0], method)["resolved"]
+        assert M.hopkins_otf(parabola(), [1e4], WL)["resolved"]
 
     def test_defocus_matches_the_analytic_integral(self):
         s = parabola(30e-6)

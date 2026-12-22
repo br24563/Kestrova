@@ -1032,7 +1032,12 @@ class MtfRequest(BaseModel):
     )
     method: Literal["fft", "hopkins"] = "fft"
     grid: int = Field(64, ge=16, le=256, description="FFT pupil grid")
-    quadrature: int = Field(48, ge=8, le=128, description="Hopkins nodes per axis")
+    quadrature: Optional[int] = Field(
+        None,
+        ge=8,
+        le=256,
+        description="Hopkins nodes per axis (default: from the wavefront)",
+    )
 
 
 class ThroughFocusRequest(BaseModel):

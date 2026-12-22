@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
   every off-axis MTF does.** The cutoff frequency reported is still the
   on-axis one; off axis a perfect lens reaches zero below it.
 
+### Changed (Hopkins MTF)
+- The integration converges to round-off on an unclipped pupil. It stalled
+  near 3.5e-5 for every lens. The number of nodes is now chosen from the
+  wavefront (a fixed 48 was off by up to 0.04 at 13 waves); a number can
+  still be given, up to 256. Results carry `resolved`, which is false when
+  the wavefront is too steep for the method, Hopkins or FFT.
+
 ### Fixed (optimizer and tolerancer)
 - Rays start near the lens while its clear apertures are not known yet.
   The optimizer and the tolerancer gave such surfaces a 100 m aperture,
