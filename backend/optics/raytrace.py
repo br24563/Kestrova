@@ -1766,33 +1766,40 @@ def _cross(u, v) -> np.ndarray:
     )
 
 
+def _collimated_frame(fo: FirstOrder, hx: float, hy: float):
+    """Direction of the collimated beam of field (hx, hy), and two unit
+    vectors e1, e2 along its wavefront."""
+    t = math.tan(fo.field_angle)
+    dvec = np.array([t * hx, t * hy, 1.0])
+    dvec /= np.linalg.norm(dvec)
+    e1 = _cross((0.0, 1.0, 0.0), dvec)
+    e1 /= np.linalg.norm(e1)
+    return dvec, e1, _cross(dvec, e1)
+
+
 def _start_rays(seq: Sequence, fo: FirstOrder, hx: float, hy: float, a, b):
     """
     Start points and directions for rays from field (hx, hy) (fractions of
     the object height) parameterised by (a, b): for a finite object, the
-    direction tangents; at infinity, positions on the incident wavefront.
+    direction tangents; at infinity, positions on the incident wavefront,
+    measured from the ray through the centre of the paraxial entrance pupil.
+    That origin keeps (a, b) independent of how far ahead of the lens the
+    start plane is, so aiming, which extrapolates them from field to field,
+    is as well.
     """
     a = np.asarray(a, dtype=float)
     b = np.asarray(b, dtype=float)
     N = a.size
     if seq.object_infinite:
-        theta = fo.field_angle
-        ux, uy = math.tan(theta) * hx, math.tan(theta) * hy
-        dvec = np.array([ux, uy, 1.0])
-        dvec /= np.linalg.norm(dvec)
-        z_ref = seq.surfaces[0].z - _start_offset(seq)
+        dvec, e1, e2 = _collimated_frame(fo, hx, hy)
+        z_ref = seq.surfaces[0].z - _start_offset(seq, fo)
         # points on the plane through (0,0,z_ref) perpendicular to dvec,
         # moved back along dvec when, at wide angles, that plane would cut
         # into the lens (see _start_setback)
-        e1 = _cross((0.0, 1.0, 0.0), dvec)
-        if np.linalg.norm(e1) < 1e-12:
-            e1 = np.array([1.0, 0.0, 0.0])
-        e1 /= np.linalg.norm(e1)
-        e2 = _cross(dvec, e1)
-        origin = np.array([0.0, 0.0, z_ref])
-        back = _start_setback(seq, dvec, z_ref)
-        if back > 0.0:
-            origin = origin - back * dvec
+        ep_z = _entrance_pupil_plane(seq, fo)
+        back = _start_setback(seq, fo, dvec, z_ref)
+        origin = np.array([0.0, 0.0, ep_z])
+        origin -= ((ep_z - z_ref) * dvec[2] + back) * dvec
         p = origin[None, :] + a[:, None] * e1[None, :] + b[:, None] * e2[None, :]
         d = np.tile(dvec, (N, 1))
     else:
@@ -1804,12 +1811,35 @@ def _start_rays(seq: Sequence, fo: FirstOrder, hx: float, hy: float, a, b):
     return p, d
 
 
-def _start_offset(seq: Sequence) -> float:
-    span = max((s.semi_aperture or 0.0) for s in seq.surfaces)
-    return max(span, 1e-3) * 2.0
+#: Half-width allowed for the beam at a surface whose aperture is unlimited,
+#: over the paraxial one (marginal plus chief ray height).
+_BEAM_MARGIN = 1.5
 
 
-def _start_setback(seq: Sequence, dvec, z_ref: float) -> float:
+def _entrance_pupil_plane(seq: Sequence, fo: FirstOrder) -> float:
+    """z of the paraxial entrance pupil, or of the stop if it is at infinity."""
+    ep_z = fo.entrance_pupil_z
+    return ep_z if math.isfinite(ep_z) else seq.surfaces[seq.stop_index].z
+
+
+def _start_span(seq: Sequence, fo: FirstOrder) -> float:
+    """The largest semi-aperture of the lens. A surface with an unlimited
+    aperture (lens_data's placeholder, while the clear apertures are not
+    known) counts with the beam's own size there."""
+    span = 1e-3
+    for i, s in enumerate(seq.surfaces):
+        semi = s.semi_aperture or 0.0
+        if math.isinf(semi):
+            semi = _BEAM_MARGIN * (abs(fo.marginal.y[i]) + abs(fo.chief.y[i]))
+        span = max(span, float(semi))
+    return span
+
+
+def _start_offset(seq: Sequence, fo: FirstOrder) -> float:
+    return 2.0 * _start_span(seq, fo)
+
+
+def _start_setback(seq: Sequence, fo: FirstOrder, dvec, z_ref: float) -> float:
     """
     How far to move the start plane of a collimated beam (perpendicular to
     dvec through (0, 0, z_ref)) back along -dvec so that it clears the
@@ -1823,7 +1853,7 @@ def _start_setback(seq: Sequence, dvec, z_ref: float) -> float:
     apertures sized for the nominal field. All rays of a field share the
     plane, so the setback adds the same optical path to each of them.
     """
-    span = max(max((s.semi_aperture or 0.0) for s in seq.surfaces), 1e-3)
+    span = _start_span(seq, fo)
     z_lo = seq.surfaces[0].z
     depth = z_lo - z_ref  # 2 span
     cos_t = float(dvec[2])
@@ -1894,18 +1924,9 @@ def aim_rays(
     # Paraxial initial guess: aim at the paraxial entrance pupil.
     ep_z, ep_r = fo.entrance_pupil_z, fo.entrance_pupil_semi_diameter
     if seq.object_infinite:
-        theta = fo.field_angle
-        dvec = np.array([math.tan(theta) * hx, math.tan(theta) * hy, 1.0])
-        dvec /= np.linalg.norm(dvec)
-        z_ref = seq.surfaces[0].z - _start_offset(seq)
-        e1 = _cross((0.0, 1.0, 0.0), dvec)
-        e1 /= np.linalg.norm(e1)
-        e2 = _cross(dvec, e1)
-        zt = ep_z if math.isfinite(ep_z) else seq.surfaces[seq.stop_index].z
-        X = np.stack([px * ep_r, py * ep_r, np.full(px.shape, zt)], axis=1)
-        rel = X - np.array([0.0, 0.0, z_ref])
-        a = rel @ e1
-        b = rel @ e2
+        _, e1, e2 = _collimated_frame(fo, hx, hy)
+        a = ep_r * (px * e1[0] + py * e1[1])
+        b = ep_r * (px * e2[0] + py * e2[1])
     elif math.isfinite(ep_z) and abs(ep_z - seq.object_z) > 1e-12:
         dz = ep_z - seq.object_z
         a = (px * ep_r - hx * seq.object_height) / dz
@@ -2066,16 +2087,7 @@ def _paraxial_chief_guess(seq, fo, hx, hy):
     """(a, b) aiming the chief ray of field (hx, hy) at the paraxial
     entrance pupil centre (the guess aim_rays starts from)."""
     if seq.object_infinite:
-        theta = fo.field_angle
-        dvec = np.array([math.tan(theta) * hx, math.tan(theta) * hy, 1.0])
-        dvec /= np.linalg.norm(dvec)
-        e1 = _cross((0.0, 1.0, 0.0), dvec)
-        e1 /= np.linalg.norm(e1)
-        e2 = _cross(dvec, e1)
-        ep_z = fo.entrance_pupil_z
-        zt = ep_z if math.isfinite(ep_z) else seq.surfaces[seq.stop_index].z
-        rel = np.array([0.0, 0.0, zt - (seq.surfaces[0].z - _start_offset(seq))])
-        return float(rel @ e1), float(rel @ e2)
+        return 0.0, 0.0  # (a, b) are measured from that ray
     ep_z = fo.entrance_pupil_z
     if math.isfinite(ep_z) and abs(ep_z - seq.object_z) > 1e-12:
         dz = ep_z - seq.object_z

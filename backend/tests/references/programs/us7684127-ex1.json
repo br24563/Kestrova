@@ -3,6 +3,6 @@
 "units":"mm",
 "wavelength_um":0.5875618,
 "pupil_points":[[0.0,0.0],[0.0,0.7],[0.0,-0.7],[0.7,0.0],[0.0,0.98],[0.0,-0.98]],
-"inputs_sha256":{"seq":"8d5889623642bd8808602b0cf18e47d059dd393b4db923800db85354dbf3780b","zmx":"4cef152da0fef907414fa1b4d882e46c30582440169e244b324c4bd06cc7b6a1"},
+"inputs_sha256":{"seq":"d40bc044924122a672cd6a877fc99104289c4e386e0d33485b74a551fc87c7dc","zmx":"45c40510d732f34cc7555580699ffdcd3a8a5180376eb495643a82ffec2b3b2f"},
 "programs":{"rayoptics":{"version":"0.9.12","first_order":{"efl":1.76086924758982,"image_distance":0.5045559237985987,"paraxial_image_height":10.301509391525402},"stop_semi_diameter":1.203914711581383,"rays":[[[0.0,0.0],[0.0,-0.010588728711402562],[0.0,0.01058872871139938],[-0.010588728711402562,0.0],[0.0,-0.024706020194811974],[0.0,0.0247060201948111]],[null,null,null,null,null,null],[null,null,null,null,null,null]]},"optiland":{"version":"0.7.0","first_order":{"efl":1.7608692475898255,"image_distance":0.5045559237986074,"paraxial_image_height":10.301509391525434},"stop_semi_diameter":1.203914711581382,"rays":[[[0.0,0.0],[0.0,-0.010588728711400264],[0.0,0.010588728711396087],[-0.010588728711400264,0.0],[0.0,-0.02470602019481223],[0.0,0.02470602019481223]],[null,null,null,null,null,null],[null,null,null,null,null,null]]}}
 }

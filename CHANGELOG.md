@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (optimizer and tolerancer)
+- Rays start near the lens while its clear apertures are not known yet.
+  The optimizer and the tolerancer gave such surfaces a 100 m aperture,
+  which put the start of the rays 200 m from the lens. Round-off there
+  made good rays fail and most of the trace time went into retrying them.
+  In the corpus, the merit of US 10,330,892 falls 189-fold because no ray
+  fails any more, and US 7,046,458 and US 7,684,127 can be optimized at
+  all. Optimizing gives different (better) results where rays failed.
+- Aiming at wide angles no longer depends on where the rays start, and
+  reaches further: US 7,280,289 traces to 80 degrees instead of 71.
+- Automatic clear apertures change on two corpus lenses, where rays failed
+  before: the front surface of US 7,684,127 goes from 25.5 mm (more than
+  its radius) to 6.4 mm, and US 10,330,892 changes by up to 2.5 %.
+
 ### Removed (engine API)
 - `optics.surfaces`, `optics.mechanical` and `optics.glass_optimization`,
   with the names `optics` exported from them (ROADMAP.md, Decision 18).

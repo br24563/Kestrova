@@ -42,12 +42,13 @@ def _tolerance(seq, fo, p0):
 
 
 # Each lens to the widest field its prescription can be traced at. For
-# US 7,280,289 that is about 71 deg: beyond it the chief ray reaches the
-# height (3.43 mm) where surfaces 2 and 3 of the transcription cross.
+# US 7,280,289 that is about 76 deg for the whole pupil: at 80 deg its chief
+# ray is within 0.02 mm of the height where surfaces 2 and 3 of the
+# transcription cross.
 CASES = [
     ("us7046458-ex1", [40.0, 50.0, 60.0, 70.0, 80.0, 85.0, 89.0]),
     ("us7684127-ex1", [50.0, 60.0, 70.0, 80.0, 85.0, 89.0]),
-    ("us7280289-ex1", [50.0, 60.0, 65.0, 70.0]),
+    ("us7280289-ex1", [50.0, 60.0, 65.0, 70.0, 75.0]),
 ]
 
 
@@ -84,10 +85,10 @@ def test_off_meridian_field_at_a_wide_angle():
 
 
 def test_rays_the_lens_cannot_pass_stay_unconverged():
-    # beyond 71 deg the chief ray of US 7,280,289 would have to cross the
-    # point where two surfaces of the transcription intersect: no start
+    # just beyond 80 deg the chief ray of US 7,280,289 would have to cross
+    # the point where two surfaces of the transcription intersect: no start
     # point reaches the stop centre, and aiming must say so
-    seq, fo = _setup("us7280289-ex1", 75.0)
+    seq, fo = _setup("us7280289-ex1", 85.0)
     _, _, conv = rt.aim_rays(seq, fo, 0.0, 1.0, np.zeros(1), np.zeros(1))
     assert not conv[0]
 
@@ -112,9 +113,9 @@ def test_ordinary_lenses_keep_the_plain_iteration(monkeypatch):
 
 def test_start_plane_moves_only_at_wide_angles():
     seq, fo = _setup("us7046458-ex1", 89.0)
-    z_ref = seq.surfaces[0].z - rt._start_offset(seq)
+    z_ref = seq.surfaces[0].z - rt._start_offset(seq, fo)
     for deg in (0.0, 30.0, 63.0):
         d = np.array([0.0, math.sin(math.radians(deg)), math.cos(math.radians(deg))])
-        assert rt._start_setback(seq, d, z_ref) == 0.0
+        assert rt._start_setback(seq, fo, d, z_ref) == 0.0
     d = np.array([0.0, math.sin(math.radians(64.0)), math.cos(math.radians(64.0))])
-    assert rt._start_setback(seq, d, z_ref) > 0.0
+    assert rt._start_setback(seq, fo, d, z_ref) > 0.0

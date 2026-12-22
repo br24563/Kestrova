@@ -92,7 +92,7 @@ def generate_rays(
             kind = "fill"
         if seq.object_infinite:
             u = fo.chief.u_object_space
-            z0 = seq.surfaces[0].z - rt._start_offset(seq)
+            z0 = seq.surfaces[0].z - rt._start_offset(seq, fo)
             # ray through the pupil point (p * ep_r) at ep_z with the field slope
             y0 = p * ep_r + u * (z0 - ep_z)
             rays.append(Ray(y=y0, theta=u, z=z0, wavelength=wavelength, ray_type=kind))

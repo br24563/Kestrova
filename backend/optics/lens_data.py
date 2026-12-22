@@ -69,9 +69,10 @@ from .models import (
 #: Object distance used for an object at infinity (beyond the engine's
 #: INFINITE_OBJECT_DISTANCE, so it is traced as collimated).
 FAR_OBJECT = 1.0e6
-#: Aperture given to surfaces without a clear aperture while solving, large
-#: enough never to limit the beam.
-_PLACEHOLDER_SEMI = 100.0
+#: Aperture given to surfaces without a clear aperture while solving: it
+#: never limits the beam. Infinite, so that the ray trace can tell it from a
+#: real aperture and size the start of the rays from the beam instead.
+_PLACEHOLDER_SEMI = math.inf
 
 SurfaceType = Literal[
     "standard",
