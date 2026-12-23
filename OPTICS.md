@@ -205,14 +205,29 @@ real-ray wavefront W. Kestrova computes it two independent ways
   sagittal directions. Fast; its accuracy is limited by the grid.
 - **Hopkins direct integration** (Hopkins 1957): for each frequency, the
   overlap integral (1/A) of P(p + s/2) P*(p - s/2) over the lens-shaped
-  overlap of the pupil and its shifted copy, by Gauss-Legendre quadrature,
-  with W traced at the quadrature points themselves. No grid and no
-  aliasing.
+  overlap of the pupil and its shifted copy, by Gauss-Legendre quadrature.
+  No grid and no aliasing. The overlap is split at its kink and its
+  square-root ends are mapped away, so the quadrature converges to
+  round-off; the number of nodes follows the wavefront's peak-to-valley.
+  W is a polynomial (Chebyshev products up to order 30) fitted to several
+  hundred traced rays and compared with 144 others. The largest misfit
+  was larger than the error in the MTF in every case tried. Where it exceeds 1e-3
+  waves, or a surface blocks rays, W is traced at the quadrature points
+  themselves, which is hundreds of times slower.
 
-A shift of one pupil diameter corresponds to the cutoff 2 NA' / lambda.
-For an aberration-free circular pupil both match
-(2/pi)(acos x - x sqrt(1 - x^2)), x = nu / nu_c: Hopkins to about 1e-4 with
-48 nodes per axis, the FFT to about 3e-3 on a 64-sample grid. With a
+The default, "auto", is Hopkins on the fitted wavefront, and the FFT where
+that is not possible. Beyond about 21 waves of peak-to-valley the integral
+is not resolved, nor is the FFT where W changes by half a wave between
+samples; the result then says `resolved: false`.
+
+On axis a shift of one pupil diameter corresponds to the cutoff
+2 NA' / lambda. Off axis the pupil is foreshortened, differently along and
+across the field, so the shift is scaled by the matrix M that relates pupil
+coordinates to direction cosines, d(alpha, beta) = NA' M d(px, py), taken
+from the field's own edge rays; the PSF is scaled by it too.
+For an aberration-free circular pupil both methods match
+(2/pi)(acos x - x sqrt(1 - x^2)), x = nu / nu_c: Hopkins to 1e-9 with
+32 nodes per axis, the FFT to about 3e-3 on a 64-sample grid. With a
 quarter wave of defocus both agree with the analytic defocus OTF to 2e-3.
 Polychromatic MTF is the weighted sum of each wavelength's complex OTF.
 
@@ -257,6 +272,15 @@ does.
 
 **Performance** is the RMS wavefront error with piston and tilt removed,
 over the field table and wavelengths, on a Gaussian pupil quadrature.
+
+**Fields that do not pass the whole pupil.** At the edge of the field of many
+lenses the outer rays miss a surface or reflect totally, whatever the clear
+apertures. The pupil of such a field is reduced to the ellipse (Code V's
+vignetting factors) that the lens passes as designed and at every tolerance
+limit, with a margin of 2 % of the pupil, and every trace of the run uses it.
+The result lists these fields. A limit that alone costs more than a quarter
+of a field's pupil is an error naming the tolerance. A stop or cover touching
+the back of an element is moved 1 µm away, so that the element can tilt.
 
 **The fast method** traces each tolerance at ±limit and each compensator by
 central differences. This gives a model of the wavefront residual vector
@@ -547,10 +571,13 @@ No small-angle approximation is made in these analyses.
 
 A compiled kernel (`optics/_fasttrace.py`, Numba) traces every surface
 type of the lens data editor, refracting or reflecting and in any frame.
-It performs the same operations as the NumPy trace, ray by ray. Small
-batches run serially and large ones (4096+ rays) in parallel. Without
-Numba, or with `OPTICS_NO_NUMBA=1`, everything uses NumPy and gives the
-same results.
+It performs the same operations as the NumPy trace, ray by ray, and runs
+the Newton iteration that aims rays at the stop around the same loop.
+Small batches run serially and large ones (rays times surfaces of 1,500
+or more) in parallel, with identical results. The transverse merit aims
+and traces all the fields of a wavelength in one batch. Without Numba, or
+with `OPTICS_NO_NUMBA=1`, everything uses NumPy and gives the same results
+to round-off.
 
 Surface slopes are analytic for every type:
 
@@ -624,8 +651,12 @@ in r^2, each ray weighted by its share of the pupil area.
 - **OPD** is W = OPL(chief) - OPL(ray) on a reference sphere centred on
   the chief ray's image point and passing through the exit pupil (a plane
   wave for an image at infinity).
-- **PSF and MTF** are FFTs of the pupil function built from the real-ray
-  OPD. The Strehl ratio is |sum P|^2 / (sum A)^2 over the pupil.
+- **RMS wavefront error** has piston and tilt removed (tilt only moves the
+  image), in the analyses, the merit function and tolerancing alike. It and
+  the Strehl ratio are integrated by Gaussian quadrature over the pupil.
+- **PSF and MTF** come from the pupil function built from the real-ray
+  OPD. The Strehl ratio is |int P|^2 / (int |P|)^2 over the pupil: the
+  intensity at the chief ray's image point relative to a perfect lens.
 - **Diffraction limited** means Strehl >= 0.8 (Maréchal criterion,
   about lambda/14 RMS wavefront error).
 - **Relative illumination** is the projected solid angle of the real ray

@@ -21,6 +21,7 @@ from typing import Optional
 import numpy as np
 from scipy.stats import qmc
 
+from . import _fasttrace
 from .lens_data import LensData, resolve
 from .lens_optimize import (
     _PARAM_SCALE,
@@ -163,6 +164,7 @@ def global_optimize(
         with ProcessPoolExecutor(
             max_workers=min(int(workers), len(jobs)),
             mp_context=multiprocessing.get_context("spawn"),
+            initializer=_fasttrace.use_one_thread,  # the workers share the cores
         ) as pool:
             results = list(pool.map(_run_start, jobs))
     else:

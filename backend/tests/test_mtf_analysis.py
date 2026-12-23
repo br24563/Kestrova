@@ -26,7 +26,9 @@ from scipy.integrate import quad
 from optics import lens_data as ld
 from optics import mtf_analysis as M
 from optics import pupil as pp
+from optics.fields import resolve_fields
 from optics.lens_data import LensData, LensSurface
+from tests.corpus import all_lenses
 
 WL = 587.56e-9
 
@@ -39,6 +41,13 @@ def parabola(dz=0.0, field_deg=0.05, wavelengths=(WL,)):
         object_distance=None, field_angle=math.radians(field_deg),
         wavelengths=list(wavelengths), analysis_settings={"wavelength": WL},
     ))
+
+
+def corpus_field(lens_id, index):
+    """The system of a corpus lens and one entry of its field table."""
+    lens = dict(all_lenses())[lens_id]
+    system, fields = resolve_fields(ld.to_system(lens))
+    return system, fields[index]
 
 
 def cutoff(system, wl=WL):
@@ -66,12 +75,89 @@ class TestHopkins:
         np.testing.assert_allclose(np.abs(g["tangential"]), ref, atol=4e-3)
 
     def test_converges_with_quadrature_order(self):
+        # fast: the integrand is split at its kink (u = 0) and mapped to
+        # remove its square-root ends, so few nodes reach round-off
         s = parabola()
         f = np.linspace(0.1, 0.9, 5) * cutoff(s)
         ref = M.diffraction_limited_mtf(f / cutoff(s))
-        errs = [np.max(np.abs(np.abs(M.hopkins_otf(s, f, WL, quadrature=q)["tangential"])
-                              - ref)) for q in (12, 24, 48)]
-        assert errs[2] < errs[1] < errs[0]
+        for q, bound in ((12, 1e-6), (24, 1e-9), (32, 1e-9), (48, 1e-9)):
+            h = M.hopkins_otf(s, f, WL, quadrature=q)
+            for name in ("tangential", "sagittal"):
+                assert np.max(np.abs(np.abs(h[name]) - ref)) < bound, (q, name)
+
+    @pytest.mark.parametrize("field", [0, -1])
+    def test_automatic_order_resolves_an_aberrated_lens(self, field):
+        s, f = corpus_field("geiser-triplet", field)
+        nu = np.array([0.1, 0.3, 0.5]) * cutoff(s)
+        auto = M.hopkins_otf(s, nu, WL, f.hx, f.hy, clip=False)
+        assert auto["resolved"]
+        twice = M.hopkins_otf(s, nu, WL, f.hx, f.hy, clip=False,
+                              quadrature=2 * auto["quadrature"])
+        for name in ("tangential", "sagittal"):
+            np.testing.assert_allclose(auto[name], twice[name], atol=1e-9)
+
+    @pytest.mark.parametrize("lens", ["geiser-triplet", "us4707085-ex1"])
+    @pytest.mark.parametrize("field", [0, -1])
+    def test_fitted_wavefront_matches_tracing_every_point(self, lens, field):
+        s, f = corpus_field(lens, field)
+        nu = np.array([0.1, 0.4]) * cutoff(s)
+        args = (s, nu, WL, f.hx, f.hy, f.azimuth)
+        fitted = M.hopkins_otf(*args, clip=False)
+        traced = M.hopkins_otf(*args, clip=False, trace=True)
+        assert fitted["method"] == "fitted" and traced["method"] == "traced"
+        assert fitted["misfit_waves"] < 1e-7
+        for name in ("tangential", "sagittal"):
+            np.testing.assert_allclose(fitted[name], traced[name], atol=1e-8)
+
+    def test_vignetting_factors_are_fitted(self):
+        # factors make the pupil an ellipse; inside the stop, no ray is blocked
+        s = parabola(1e-4)
+        vig = (0.1, 0.1, 0.3, 0.2)
+        nu = np.array([0.1, 0.3, 0.5]) * cutoff(s)
+        fitted = M.hopkins_otf(s, nu, WL, vignetting=vig)
+        traced = M.hopkins_otf(s, nu, WL, vignetting=vig, trace=True)
+        assert fitted["method"] == "fitted"
+        for name in ("tangential", "sagittal"):
+            np.testing.assert_allclose(fitted[name], traced[name], atol=1e-8)
+
+    @pytest.mark.parametrize("order", M._FIT_ORDERS)
+    def test_fitting_does_not_amplify_round_off(self, order):
+        # a steep, smooth wavefront (300 waves) disturbed by 1e-9 waves
+        def wavefront(u, v):
+            return 300 * np.cos(1.3 * u + 0.4) * np.exp(0.8 * v * u)
+
+        u, v, _, _ = M._fit_design(order)
+        a, b = M._check_points()
+        noise = 1e-9 * np.random.default_rng(0).uniform(-1, 1, u.size)
+        fit, disturbed = (M._basis(a, b, order) @ M._fit_coefficients(order, w)
+                          for w in (wavefront(u, v), wavefront(u, v) + noise))
+        assert np.abs(fit - disturbed).max() < 1e-8
+        if order > 12:
+            assert np.abs(fit - wavefront(a, b)).max() < 1e-8
+
+    def test_a_poor_fit_falls_back(self, monkeypatch):
+        monkeypatch.setattr(M, "_MISFIT_ACCEPTED", 0.0)
+        s = parabola(1e-4)
+        assert M.hopkins_otf(s, [1e4], WL)["method"] == "traced"
+        assert M.mtf_curves(s, 0, [10.0])["method"] == "fft"
+
+    def test_large_batches_are_split_without_changing_the_result(self, monkeypatch):
+        s = parabola(1e-4)
+        nu = np.linspace(0.05, 0.9, 12) * cutoff(s)
+        whole = M.hopkins_otf(s, nu, WL)
+        monkeypatch.setattr(M, "_FIT_CHUNK", 1)
+        split = M.hopkins_otf(s, nu, WL)
+        np.testing.assert_allclose(split["tangential"], whole["tangential"],
+                                   atol=1e-13)
+
+    def test_a_wavefront_too_steep_to_integrate_is_reported(self):
+        # 3 mm out of focus at f/5: about 25 waves
+        far = M.hopkins_otf(parabola(3e-3), [1e4], WL)
+        assert not far["resolved"]
+        for method in ("fft", "hopkins"):
+            assert not M.mtf_curves(parabola(3e-3), 0, [10.0], method)["resolved"]
+            assert M.mtf_curves(parabola(), 0, [10.0], method)["resolved"]
+        assert M.hopkins_otf(parabola(), [1e4], WL)["resolved"]
 
     def test_defocus_matches_the_analytic_integral(self):
         s = parabola(30e-6)
@@ -159,6 +245,24 @@ class TestCurvesFocusField:
     def test_invalid_input(self):
         with pytest.raises(ValueError):
             M.polychromatic_otf(parabola(), [1e3], method="magic")
+
+    def test_automatic_method(self):
+        # Hopkins where every ray passes, the FFT where surfaces block some
+        s = parabola(1e-4)
+        auto, hopkins = (M.mtf_curves(s, 0, [50.0, 100.0], method=m)
+                         for m in ("auto", "hopkins"))
+        assert auto["method"] == "hopkins"
+        assert auto["tangential"] == hopkins["tangential"]
+        assert M.mtf_curves(s, 0, [50.0])["method"] == "hopkins"
+        assert M.through_focus_mtf(s, 50.0, points=3)["method"] == "hopkins"
+        assert M.mtf_vs_field(s, [50.0], points=2)["method"] == "hopkins"
+        clipped = ld.to_system(dict(all_lenses())["geiser-triplet"])
+        auto, fft = (M.mtf_curves(clipped, 2, [50.0], method=m)
+                     for m in ("auto", "fft"))
+        assert auto["method"] == "fft"
+        assert auto["tangential"] == fft["tangential"]
+
+    def test_unknown_field(self):
         with pytest.raises(ValueError):
             M.mtf_curves(parabola(), 7)
 

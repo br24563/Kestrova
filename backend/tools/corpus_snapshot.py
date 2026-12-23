@@ -14,11 +14,11 @@ it shows exactly which results moved and by how much.
 
 from __future__ import annotations
 
-import json
 import sys
 import warnings
 
 from tests.corpus import SNAPSHOT_DIR, all_lenses, snapshot, snapshot_path
+from tools.compact_json import dumps
 
 
 def main(argv: list[str]) -> int:
@@ -32,7 +32,7 @@ def main(argv: list[str]) -> int:
             warnings.simplefilter("ignore")
             data = snapshot(lens)
         path = snapshot_path(lens_id)
-        path.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        path.write_text(dumps(data, 3) + "\n", encoding="utf-8", newline="\n")
         print(f"wrote {path.relative_to(SNAPSHOT_DIR.parent.parent.parent)}")
         written += 1
     unknown = wanted - {i for i, _ in all_lenses()}

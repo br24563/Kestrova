@@ -127,6 +127,22 @@ class TestSolves:
         assert resolved.surfaces[1].thickness == pytest.approx(0.6, rel=1e-9)
         assert rt.first_order(ld.to_system(lens)).efl == pytest.approx(2.0, rel=1e-9)
 
+    def test_ideal_lens_without_an_aperture_is_solved(self):
+        # an unlimited aperture while solving, then the beam's own size
+        lens = LensData(
+            surfaces=[
+                LensSurface(surface_type="paraxial", focal_length=0.1, is_stop=True,
+                            semi_diameter=0.01, thickness=0.05),
+                LensSurface(surface_type="paraxial", focal_length=0.1, thickness=0.1,
+                            solves={"thickness": Solve(kind="marginal_height")}),
+            ],
+            object_distance=None, wavelengths=[WL], analysis_settings={"wavelength": WL},
+        )
+        resolved = ld.resolve(lens)
+        # 1/s' = 1/f - 1/s with s = -50 mm
+        assert resolved.surfaces[1].thickness == pytest.approx(1 / 30, rel=1e-9)
+        assert ld.to_system(resolved).components[-1].aperture_diameter < 0.1
+
     def test_solve_through_a_parallel_ray_is_rejected(self):
         # An afocal pair leaves the marginal ray parallel: no image solve.
         lens = LensData(

@@ -154,14 +154,6 @@ def system_numerical_aperture(system: OpticalSystem) -> float:
     return seq.n_image * _real_marginal_sin(system, image_side=True)
 
 
-def object_numerical_aperture(system: OpticalSystem) -> float:
-    """Object-space numerical aperture n sin U (0 for an object at infinity)."""
-    seq = rt.build_sequence(system, _wl(system))
-    if seq.object_infinite:
-        return 0.0
-    return seq.n_object * _real_marginal_sin(system, image_side=False)
-
-
 # ---------------------------------------------------------------------------
 # Real-ray spot
 # ---------------------------------------------------------------------------

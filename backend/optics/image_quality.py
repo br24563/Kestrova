@@ -33,6 +33,7 @@ from scipy.special import j0, j1
 
 from . import pupil as pp
 from . import raytrace as rt
+from .diffraction import AIRY_RADIUS
 from .fields import resolve_fields, wavelength_weights
 from .illumination import relative_illumination
 from .models import ImagePlane, OpticalSystem
@@ -72,7 +73,7 @@ def field_psf(
     Polychromatic PSF of one field-table entry on an image_size^2 grid about
     the reference chief ray, with encircled and ensquared energy curves.
 
-    The view spans +-extent_airy Airy radii (0.61 lambda_ref / NA'); by
+    The view spans +-extent_airy Airy radii (0.6098 lambda_ref / NA'); by
     default it fits the energy: 1.3 x the 95 % encircled-energy radius, at
     least 8 Airy radii, at most the FFT window. ``exceeds_window`` reports
     a PSF wider than the diffraction calculation's window (over 1 % of the
@@ -86,7 +87,7 @@ def field_psf(
     weights = wavelength_weights(system)
     lam_ref = system.analysis_settings.wavelength
     na_ref = pp.image_space_na(tracing, lam_ref)
-    airy = 0.61 * lam_ref / na_ref
+    airy = AIRY_RADIUS * lam_ref / na_ref
     ref_x, ref_y = _chief_image(tracing, f.hx, f.hy, lam_ref)
 
     # pass 1: each wavelength's PSF on its native grid, unit energy
@@ -98,7 +99,10 @@ def field_psf(
             tracing, f.hy, grid, wl, field_x=f.hx, vignetting=f.vignetting
         )
         res = pp.psf(g, pad=pad)
-        strehls.append({"wavelength": wl, "strehl": float(res.strehl)})
+        stats = pp.pupil_statistics(
+            tracing, f.hy, wl, field_x=f.hx, vignetting=f.vignetting
+        )
+        strehls.append({"wavelength": wl, "strehl": stats.strehl})
         dl_ee_terms.append((w, g.na_image, wl))
         cx_w, cy_w = _chief_image(tracing, f.hx, f.hy, wl)
         n = res.intensity.shape[0]
@@ -106,12 +110,11 @@ def field_psf(
         k = np.abs(np.arange(n) - n // 2)
         band = np.maximum(k[:, None], k[None, :]) > 0.4 * n
         edge_energy += w * float(frac[band].sum())
-        window = min(window, 0.5 * n * res.spacing)
-        xs = (np.arange(n) - n // 2) * res.spacing + (cx_w - ref_x)
-        ys = (np.arange(n) - n // 2) * res.spacing + (cy_w - ref_y)
-        NX, NY = np.meshgrid(xs, ys)
+        window = min(window, res.window)
+        dx, dy = cx_w - ref_x, cy_w - ref_y
+        NX, NY = res.points()
         waves.append(
-            (w, res, cx_w - ref_x, cy_w - ref_y, NX.ravel(), NY.ravel(), frac.ravel())
+            (w, res, dx, dy, (NX + dx).ravel(), (NY + dy).ravel(), frac.ravel())
         )
 
     # centroid and energies on the native grids (energy-conserving)
@@ -147,10 +150,11 @@ def field_psf(
     total = np.zeros(X.shape)
     for w, res, dx, dy, _, _, _ in waves:
         n = res.intensity.shape[0]
-        col = (X - dx) / res.spacing + n // 2
-        row = (Y - dy) / res.spacing + n // 2
+        inv = np.linalg.inv(res.basis)
+        col = inv[0, 0] * (X - dx) + inv[0, 1] * (Y - dy) + n // 2
+        row = inv[1, 0] * (X - dx) + inv[1, 1] * (Y - dy) + n // 2
         sampled = map_coordinates(res.intensity, [row, col], order=1, cval=0.0)
-        total += w * sampled / (res.intensity.sum() * res.spacing**2)
+        total += w * sampled / (res.intensity.sum() * res.cell_area)
     r_axis = np.linspace(0.0, half, int(energy_points))
     encircled, ensquared = energies(r_axis)
     limit = sum(w * diffraction_limited_ee(r_axis, na, wl) for w, na, wl in dl_ee_terms)

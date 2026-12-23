@@ -156,11 +156,11 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | First order and real rays | Published lenses: first-order data, paraxial rays, Seidel sums and exact rays through even and odd aspheres against ray-optics' printed output; designers' focal lengths; COMSOL's best focus; Hubble's focal length and aplanatism | `test_reference_lenses` |
 | Lenses and surfaces | Lensmaker equation, thick-lens EFL and BFL, mirror sag h²/4R, paraboloid without spherical aberration, Snell's law and TIR | `test_scientific_validation`, `test_surfaces`, `test_rays` |
 | Surface types | Closed-form sags (conic, Q-type with Gauss-Legendre normalisation, Zernike, XY, toroid), DOE grating equation | `test_surface_types` |
-| Aberrations | Third-order aberrations against real rays at small aperture, Petzval sum from curvatures | `test_seidel`, `test_high_order` |
+| Aberrations | Third-order aberrations against real rays at small aperture, Petzval sum from curvatures; ray fans, field curves, wavefront and Zernike terms of a spherical mirror in closed form | `test_seidel`, `test_high_order` |
 | Diffraction | Airy radius, 83.8% encircled energy at the first dark ring, MTF 0.391 at half cutoff, the obscured-pupil MTF | `test_diffraction`, `test_mtf_analysis`, `test_image_quality` |
 | Illumination | Exact off-axis irradiance of a disk | `test_scientific_validation`, `test_illumination` |
 | Optimization | Constraints met exactly; a two-group zoom reaching the focal lengths of the closed form; global search returning both independently bracketed optima of an achromat's bending | `test_lens_optimize`, `test_merit`, `test_configurations`, `test_global_lens` |
-| Tolerancing | The predicted distribution against exact Monte Carlo builds | `test_tolerancing` |
+| Tolerancing | The predicted distribution against exact Monte Carlo builds, also where the lens passes only part of the pupil | `test_tolerancing`, `test_tolerancing_vignetting` |
 | Polarization and coatings | Fresnel equations, the quarter-wave AR layer, ideal mirror phases | `test_polarization_trace`, `test_coatings` |
 | Environment and ghosts | The Edlén / Birch-Downs air index, a singlet's thermal focal shift, a plate's ghost focus 2t/n before the image | `test_environment_ghost_beam` |
 | Gaussian beams | S. A. Self's thin-lens waist formulas | `test_environment_ghost_beam` |
@@ -168,7 +168,10 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | CAD | Element volumes against the closed form (cylinder plus spherical segments); STEP shells closed (every edge used once in each sense); IGES fixed-format records; when OpenCascade is installed, the files read back as valid solids with the right volumes | `test_cad_layout` |
 | Drawings and reports | Edge thickness from the sphere sag, ISO 10110 CX/CC sense, tolerance codes | `test_scripting_reports` |
 | Script console | Isolation, time limit, and refusal of non-loopback clients, Host headers and Origins | `test_scripting_reports` |
-| Compiled trace | The Numba kernel against the NumPy trace, ray by ray | `test_fasttrace` |
+| Compiled trace | The Numba kernel, its ray aiming and the merit against the NumPy trace, ray by ray; serial and parallel runs identical | `test_fasttrace`, `test_fasttrace_parallel` |
+| Pupil integrals | RMS wavefront error and Strehl ratio over the round pupil, and the off-axis MTF frequency scale, against closed forms and finer sampling | `test_pupil_statistics`, `test_pupil_scale` |
+| Merit system | Rays lost per corpus lens, and a merit that does not depend on where rays start or on apertures not known yet | `test_start_plane` |
+| Server | Other requests answered while one calculates; invalid input answered with 400 and the reason | `test_api_concurrency`, `test_api_errors` |
 | Ray aiming | Aimed rays, traced on their own, cross the real stop at the requested point: ordinary lenses, and the corpus fisheye and wide-angles out to 89 degrees | `test_fasttrace`, `test_wide_angle_aiming` |
 | Patent lenses | Focal lengths, back focus, image distance, magnification, element and group focal lengths, Petzval sums, exit pupil and lens length stated in 18 expired patents (telephoto, Gauss, fisheye, wide-angles, retrofocus, Tessar, Cooke triplet, apochromat, telescope objective, microscope objective, eyepiece, F-theta, CRT projection with plastic aspheres, aspheric camera lenses, two zooms, a catadioptric) | `test_corpus_published` |
 | Closed forms of prescriptions | Welford's thin-lens Seidel sums over bending and conjugates; a plate's exact real-ray focus shift and Seidel sums; an ellipsoidal mirror imaging focus to focus | `test_closed_forms` |

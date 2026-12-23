@@ -11,11 +11,16 @@ function is P = A exp(2 pi i W / lambda) with A = 1 inside the traced
     Strehl  = PSF peak / peak of the aberration-free PSF of the same pupil
             = |sum P|^2 / |sum A|^2
 
-Sampling: the normalised pupil (-1..1) is mapped onto image-space direction
-cosines (-NA'..NA'), with NA' the real marginal-ray numerical aperture. This
-linear mapping is exact for an aplanatic pupil and is the standard
-assumption of FFT diffraction codes. Image-plane spacing is
-lambda / (N * d_alpha) for an N-point FFT with pupil spacing d_alpha.
+Sampling: the normalised pupil is mapped linearly onto image-space direction
+cosines, which is exact for an aplanatic pupil and is the standard
+assumption of FFT diffraction codes. On axis (-1..1) maps to (-NA'..NA'),
+with NA' the real marginal-ray numerical aperture. Off axis the pupil is
+foreshortened, differently along and across the field, so the map is a
+matrix M measured from the real edge rays of the field (pupil_matrix): a
+pupil displacement dp changes the direction cosines by NA' M dp. A frequency
+nu along the image direction e is then the pupil shift M^-1 e lambda nu / NA',
+and output m of an N-point FFT with pupil spacing dp is the image point
+M^-T m lambda / (N NA' dp).
 
 All lengths are in meters, frequencies in cycles per meter.
 """
@@ -40,17 +45,13 @@ class WavefrontGrid:
     na_image: float  # real image-space NA (n' sin U')
     field_fraction: float
     first_order: rt.FirstOrder
+    # pupil_matrix of the field; None without one (afocal image space, or a
+    # field whose edge rays the lens cannot pass)
+    pupil_map: Optional[np.ndarray] = None
 
     @property
     def values(self) -> np.ndarray:
         return self.W[self.mask]
-
-    @property
-    def rms(self) -> float:
-        v = self.values
-        if v.size == 0:
-            return 0.0
-        return float(np.sqrt(np.mean((v - v.mean()) ** 2)))
 
     @property
     def peak_to_valley(self) -> float:
@@ -85,6 +86,78 @@ def vignetted_pupil(vignetting: Optional[tuple]) -> tuple:
     return (vlx - vux) / 2, (vly - vuy) / 2, (2 - vux - vlx) / 2, (2 - vuy - vly) / 2
 
 
+#: Fractions of the pupil tried where the lens cannot pass its edge; 0 is
+#: the chief ray.
+_PUPIL_FRACTIONS = np.array([1.0, 0.95, 0.9, 0.8, 0.7, 0.6, 0.5, 0.35, 0.2, 0.1, 0.0])
+
+
+def pupil_matrix(
+    system: OpticalSystem,
+    hx: float,
+    hy: float,
+    seq: rt.Sequence,
+    fo: rt.FirstOrder,
+    na: float,
+    vignetting: Optional[tuple] = None,
+) -> np.ndarray:
+    """
+    The 2 x 2 matrix M by which a displacement dp in the pupil (stop units)
+    changes the image-space direction cosines: d(alpha, beta) = NA' M dp.
+
+    M is measured across the whole pupil, from the real rays at its edges
+    along and across the field, not from the derivative at its centre: that
+    keeps the on-axis scale NA' exactly and represents an aberrated pupil
+    better. The rays are not clipped. Where the lens cannot pass the edge of
+    the full pupil, the outermost ray it passes on that side is used.
+    """
+    cx, cy, ax, ay = vignetted_pupil(vignetting)
+    r = math.hypot(hx, hy)
+    s, c = (hx / r, hy / r) if r > 0 else (0.0, 1.0)
+    # pupil directions along and across the field (columns), to the edge
+    edge = np.array([[ax * s, ax * c], [ay * c, -ay * s]])
+
+    def directions(q):
+        """Direction cosines and success of the rays at the fractions q of
+        the edge: +along, -along, +across, -across, for each q."""
+        d = np.concatenate(
+            [edge[:, [0]], -edge[:, [0]], edge[:, [1]], -edge[:, [1]]], 1
+        )
+        px = cx + np.outer(q, d[0]).ravel()
+        py = cy + np.outer(q, d[1]).ravel()
+        b, _, _ = rt.trace_field_rays(
+            system, hx, hy, px, py, seq=seq, fo=fo, clip=False
+        )
+        alpha = (b.directions @ seq.image_rotation)[:, :2] * seq.n_image
+        return alpha.reshape(-1, 4, 2), b.valid.reshape(-1, 4)
+
+    q = np.ones(1)
+    alpha, ok = directions(q)
+    if not ok.all():
+        q = _PUPIL_FRACTIONS
+        alpha, ok = directions(q)
+    first = np.argmax(ok, axis=0)  # the outermost ray that passes, per side
+    a = alpha[first, np.arange(4)]
+    span = np.array([q[first[0]] + q[first[1]], q[first[2]] + q[first[3]]])
+    if not (ok.any(axis=0).all() and span.all()):
+        raise ValueError("The pupil's edge rays cannot be traced for this field")
+    M = np.stack([a[0] - a[1], a[2] - a[3]], axis=1) @ np.linalg.inv(edge * span) / na
+    # converging rays run against the pupil coordinates; the sign only sets
+    # the orientation of the image, kept that of the pupil
+    return M if M[1, 1] > 0 else -M
+
+
+def defocused(
+    system: OpticalSystem, defocus: float, wavelength: Optional[float] = None
+) -> OpticalSystem:
+    """The system with its image plane moved by ``defocus`` (m) along the
+    direction of travel."""
+    if not defocus:
+        return system
+    seq = rt.build_sequence(system, wavelength)
+    position = system.image_plane.position + defocus * seq.image_direction
+    return system.model_copy(update={"image_plane": ImagePlane(position=position)})
+
+
 def wavefront_grid(
     system: OpticalSystem,
     field_fraction: float = 0.0,
@@ -104,16 +177,7 @@ def wavefront_grid(
     """
     if wavelength is None:
         wavelength = system.analysis_settings.wavelength
-    if defocus:
-        seq0 = rt.build_sequence(system, wavelength)
-        system = system.model_copy(
-            update={
-                "image_plane": ImagePlane(
-                    position=system.image_plane.position
-                    + defocus * seq0.image_direction
-                )
-            }
-        )
+    system = defocused(system, defocus, wavelength)
     seq = rt.build_sequence(system, wavelength)
     fo = rt.first_order(system, seq=seq)
     g = np.linspace(-1.0, 1.0, n)
@@ -128,18 +192,85 @@ def wavefront_grid(
     W[inside] = vals
     mask = np.isfinite(W)
     na = image_space_na(system, seq=seq, fo=fo)
-    return WavefrontGrid(PX, PY, W, mask, wavelength, na, field_fraction, fo)
+    M = None
+    if na > 0:
+        try:
+            M = pupil_matrix(system, field_x, field_fraction, seq, fo, na, vignetting)
+        except ValueError:
+            pass  # the wavefront itself does not need it
+    return WavefrontGrid(PX, PY, W, mask, wavelength, na, field_fraction, fo, M)
 
 
-def strehl_ratio(grid: WavefrontGrid) -> float:
-    """Exact Strehl ratio |sum P|^2 / (sum A)^2 of the sampled pupil."""
-    if not grid.mask.any():
-        return 0.0
-    phase = 2.0 * math.pi * grid.W[grid.mask] / grid.wavelength
-    return float(abs(np.sum(np.exp(1j * phase))) ** 2 / grid.mask.sum() ** 2)
+@dataclass(frozen=True)
+class PupilStatistics:
+    """Integrals over the area of a field's pupil; 0 if no ray passes."""
+
+    rms: float  # RMS wavefront error, piston and tilt removed (m)
+    strehl: float  # |integral of P|^2 / (integral of |P|)^2
+
+
+def without_piston_and_tilt(W, px, py, weights) -> np.ndarray:
+    """W minus its weighted least-squares plane over the pupil points. Tilt
+    only moves the image, so it is not a wavefront error."""
+    A = np.stack([np.ones_like(px), px, py], axis=1)
+    sw = np.sqrt(weights)
+    plane = np.linalg.lstsq(A * sw[:, None], W * sw, rcond=None)[0]
+    return W - A @ plane
+
+
+def pupil_statistics(
+    system: OpticalSystem,
+    field_fraction: float = 0.0,
+    wavelength: Optional[float] = None,
+    defocus: float = 0.0,
+    field_x: float = 0.0,
+    vignetting: Optional[tuple] = None,
+) -> PupilStatistics:
+    """
+    RMS wavefront error and Strehl ratio of one field (arguments as for
+    :func:`wavefront_grid`), by Gaussian quadrature over the pupil.
+
+    The number of rings follows the peak-to-valley of a first, coarse pass;
+    with it the results are converged to about 1e-8 (1e-6 for strong
+    aspheres or over 10 waves). Where surfaces block rays the rings cross an
+    edge, and 40 of them or more are good to about 1e-3.
+
+    The RMS has piston and tilt removed, as in the merit function. The
+    Strehl ratio does not: it is the intensity at the reference (chief) ray's
+    image point, so coma, which moves the peak away from it, lowers it.
+    """
+    from .fields import gaussian_pupil  # which imports this module
+
+    if wavelength is None:
+        wavelength = system.analysis_settings.wavelength
+    system = defocused(system, defocus, wavelength)
+    seq = rt.build_sequence(system, wavelength)
+    fo = rt.first_order(system, seq=seq)
+    chief = rt.chief_reference(system, field_x, field_fraction, seq, fo)
+    cx, cy, ax, ay = vignetted_pupil(vignetting)
+
+    def sample(rings: int):
+        u, v, w = gaussian_pupil(rings)
+        px, py = cx + ax * u, cy + ay * v
+        W, ok, _ = rt.opd(
+            system, field_x, field_fraction, px, py, seq=seq, fo=fo, chief=chief
+        )
+        ok = ok & np.isfinite(W)
+        return W[ok], w[ok], bool(ok.all()), px[ok], py[ok]
+
+    W, w, clear, _, _ = sample(10)
+    if W.size == 0:
+        return PupilStatistics(0.0, 0.0)
+    rings = min(80, math.ceil(16 + 2.5 * float(np.ptp(W)) / wavelength))
+    W, w, _, px, py = sample(rings if clear else max(rings, 40))
+    w = w / w.sum()
+    rms = math.sqrt(float(w @ without_piston_and_tilt(W, px, py, w) ** 2))
+    amplitude = w @ np.exp(2j * math.pi * W / wavelength)
+    return PupilStatistics(rms, float(abs(amplitude)) ** 2)
 
 
 def _pupil_field(grid: WavefrontGrid, pad: int):
+    """(pupil function, padded size, direction-cosine step on axis, map)."""
     n = grid.W.shape[0]
     N = pad * n
     P = np.zeros((N, N), dtype=complex)
@@ -152,28 +283,58 @@ def _pupil_field(grid: WavefrontGrid, pad: int):
             "Image space is afocal (no image-space NA): the PSF and MTF "
             "in image-plane units are undefined"
         )
+    if grid.pupil_map is None:
+        raise ValueError("The pupil's edge rays cannot be traced for this field")
     d_alpha = 2.0 * grid.na_image / (n - 1)
-    return P, N, d_alpha
+    return P, N, d_alpha, grid.pupil_map
+
+
+def frequency_shift(pupil_map: np.ndarray, angle: float) -> np.ndarray:
+    """The pupil shift (x, y; stop units) that a frequency along the image
+    direction ``angle`` (from +y toward +x) couples, per lambda nu / NA'."""
+    return np.linalg.solve(pupil_map, [math.sin(angle), math.cos(angle)])
 
 
 @dataclass
 class PSFResult:
-    x: np.ndarray  # image-plane coordinates (meters), centred
+    # image-plane coordinates (meters) of the samples along the FFT's two
+    # axes, centred. Off the y axis the FFT grid is sheared in the image:
+    # sample (row j, column i) is at basis @ (i - N//2, j - N//2), which
+    # these axes give only when basis is diagonal.
+    x: np.ndarray
+    y: np.ndarray
     intensity: np.ndarray  # (N, N), normalised so the unaberrated peak = 1
-    strehl: float
-    spacing: float
+    basis: np.ndarray
+
+    def points(self) -> tuple:
+        """(X, Y), each (N, N): the image points of the samples."""
+        n = np.arange(self.intensity.shape[0]) - self.intensity.shape[0] // 2
+        i, j = np.meshgrid(n, n)
+        B = self.basis
+        return B[0, 0] * i + B[0, 1] * j, B[1, 0] * i + B[1, 1] * j
+
+    @property
+    def cell_area(self) -> float:
+        """Image area of one sample (m^2)."""
+        return abs(float(np.linalg.det(self.basis)))
+
+    @property
+    def window(self) -> float:
+        """Radius of the largest circle inside the sampled image area."""
+        rows = np.linalg.norm(np.linalg.inv(self.basis), axis=1)
+        return 0.5 * self.intensity.shape[0] / float(rows.max())
 
 
 def psf(grid: WavefrontGrid, pad: int = 4) -> PSFResult:
     """FFT point spread function of a wavefront grid."""
-    P, N, d_alpha = _pupil_field(grid, pad)
+    P, N, d_alpha, pupil_map = _pupil_field(grid, pad)
     F = np.fft.fftshift(np.fft.fft2(P))
     I = np.abs(F) ** 2
     ideal_peak = float(grid.mask.sum()) ** 2
     I = I / ideal_peak if ideal_peak > 0 else I
-    dx = grid.wavelength / (N * d_alpha)
-    x = (np.arange(N) - N // 2) * dx
-    return PSFResult(x, I, strehl_ratio(grid), dx)
+    B = np.linalg.inv(pupil_map).T * grid.wavelength / (N * d_alpha)
+    k = np.arange(N) - N // 2
+    return PSFResult(k * B[0, 0], k * B[1, 1], I, B)
 
 
 @dataclass
@@ -181,28 +342,32 @@ class MTFResult:
     frequency: np.ndarray  # cycles/m
     tangential: np.ndarray  # MTF along y (meridional)
     sagittal: np.ndarray  # MTF along x
-    cutoff: float  # 2 NA' / lambda
+    # 2 NA' / lambda, the cutoff on axis. Off axis a perfect lens reaches
+    # zero at this times the pupil's scale in that direction (pupil_matrix).
+    cutoff: float
     otf_tangential: np.ndarray  # complex
     otf_sagittal: np.ndarray
 
 
-def _otf_along(otf: np.ndarray, k: np.ndarray, angle: float) -> np.ndarray:
-    """OTF at shifts k samples along direction ``angle`` (from +y toward +x),
-    by bilinear interpolation of the periodic OTF array."""
+def _otf_along(otf: np.ndarray, k: np.ndarray, step: np.ndarray, n: int) -> np.ndarray:
+    """OTF at the pupil shifts k * step (x, y; in samples), by bilinear
+    interpolation of the periodic OTF array of an n-point pupil: zero where
+    the shift leaves the pupil grid, before the array repeats."""
     N = otf.shape[0]
-    fy, fx = k * math.cos(angle), k * math.sin(angle)
+    fy, fx = k * step[1], k * step[0]
     y0, x0 = np.floor(fy).astype(int), np.floor(fx).astype(int)
     ty, tx = fy - y0, fx - x0
 
     def at(iy, ix):
         return otf[iy % N, ix % N]
 
-    return (
+    values = (
         (1 - ty) * (1 - tx) * at(y0, x0)
         + ty * (1 - tx) * at(y0 + 1, x0)
         + (1 - ty) * tx * at(y0, x0 + 1)
         + ty * tx * at(y0 + 1, x0 + 1)
     )
+    return np.where(np.maximum(np.abs(fx), np.abs(fy)) <= n - 1 + 1e-9, values, 0.0)
 
 
 def mtf(grid: WavefrontGrid, pad: int = 2, azimuth: float = 0.0) -> MTFResult:
@@ -211,24 +376,21 @@ def mtf(grid: WavefrontGrid, pad: int = 2, azimuth: float = 0.0) -> MTFResult:
     the tangential and sagittal frequency directions up to the cutoff. The
     tangential direction is +y rotated by ``azimuth`` toward +x (the image
     direction of the field point for a field off the y axis); azimuth 0
-    gives the y (tangential) and x (sagittal) axes exactly.
+    gives the y (tangential) and x (sagittal) axes.
     """
-    P, N, d_alpha = _pupil_field(grid, pad)
+    P, N, d_alpha, pupil_map = _pupil_field(grid, pad)
     F = np.fft.fft2(P)
     otf = np.fft.ifft2(np.abs(F) ** 2)
     otf = otf / otf[0, 0]
     n = grid.W.shape[0]
-    # shift by k pupil samples = frequency k * d_alpha / lambda
-    k = np.arange(n)
+    # on axis, a shift by k pupil samples is the frequency k * d_alpha / lambda
+    k = np.arange(n, dtype=float)
     freq = k * d_alpha / grid.wavelength
     cutoff = 2.0 * grid.na_image / grid.wavelength
-    if azimuth == 0.0:
-        tan = otf[k, 0]
-        sag = otf[0, k]
-    else:
-        kf = k.astype(float)
-        tan = _otf_along(otf, kf, azimuth)
-        sag = _otf_along(otf, kf, azimuth + math.pi / 2)
+    tan, sag = (
+        _otf_along(otf, k, frequency_shift(pupil_map, angle), n)
+        for angle in (azimuth, azimuth + math.pi / 2)
+    )
     return MTFResult(freq, np.abs(tan), np.abs(sag), cutoff, tan, sag)
 
 
@@ -238,53 +400,3 @@ def mtf_at(result: MTFResult, frequency: float, direction: str = "tangential") -
     if frequency >= result.cutoff:
         return 0.0
     return float(np.interp(frequency, result.frequency, curve))
-
-
-def polychromatic_mtf(
-    system: OpticalSystem,
-    field_fraction: float = 0.0,
-    wavelengths: Optional[list] = None,
-    weights: Optional[list] = None,
-    n: int = 64,
-    frequencies: Optional[np.ndarray] = None,
-    field_x: float = 0.0,
-    vignetting: Optional[tuple] = None,
-    azimuth: float = 0.0,
-) -> dict:
-    """
-    Polychromatic MTF: weighted sum of the complex OTFs of each wavelength
-    (each normalised to 1 at zero frequency), interpolated onto common
-    frequencies. Weights default to the system's wavelength weights.
-    """
-    if wavelengths is None:
-        wavelengths = list(system.wavelengths)
-        if weights is None and system.wavelength_weights is not None:
-            weights = list(system.wavelength_weights)
-    if weights is None:
-        weights = [1.0] * len(wavelengths)
-    wsum = float(sum(weights))
-    results = [
-        mtf(
-            wavefront_grid(
-                system, field_fraction, n, wl, field_x=field_x, vignetting=vignetting
-            ),
-            azimuth=azimuth,
-        )
-        for wl in wavelengths
-    ]
-    fmax = max(r.cutoff for r in results)
-    if frequencies is None:
-        frequencies = np.linspace(0.0, fmax, 101)
-    tan = np.zeros(len(frequencies), dtype=complex)
-    sag = np.zeros(len(frequencies), dtype=complex)
-    for r, w in zip(results, weights):
-        for acc, otf in ((tan, r.otf_tangential), (sag, r.otf_sagittal)):
-            re = np.interp(frequencies, r.frequency, otf.real, right=0.0)
-            im = np.interp(frequencies, r.frequency, otf.imag, right=0.0)
-            acc += w / wsum * (re + 1j * im)
-    return {
-        "frequency": np.asarray(frequencies),
-        "tangential": np.abs(tan),
-        "sagittal": np.abs(sag),
-        "cutoff": fmax,
-    }

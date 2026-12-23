@@ -1766,50 +1766,90 @@ def _cross(u, v) -> np.ndarray:
     )
 
 
+def _collimated_frame(fo: FirstOrder, hx: float, hy: float):
+    """Direction of the collimated beam of field (hx, hy), and two unit
+    vectors e1, e2 along its wavefront."""
+    t = math.tan(fo.field_angle)
+    dvec = np.array([t * hx, t * hy, 1.0])
+    dvec /= np.linalg.norm(dvec)
+    e1 = _cross((0.0, 1.0, 0.0), dvec)
+    e1 /= np.linalg.norm(e1)
+    return dvec, e1, _cross(dvec, e1)
+
+
+def _start_frame(seq: Sequence, fo: FirstOrder, hx: float, hy: float) -> np.ndarray:
+    """
+    Rows (origin, e1, e2, d) giving the rays of field (hx, hy) (fractions of
+    the object height) from two parameters (a, b): for a finite object, rays
+    from the origin along a e1 + b e2 + d, so (a, b) are direction tangents;
+    at infinity, rays along d from origin + a e1 + b e2, positions on the
+    incident wavefront measured from the ray through the centre of the
+    paraxial entrance pupil. That origin keeps (a, b) independent of how far
+    ahead of the lens the start plane is, so aiming, which extrapolates them
+    from field to field, is as well.
+    """
+    if not seq.object_infinite:
+        h = seq.object_height
+        return np.vstack([[hx * h, hy * h, seq.object_z], np.eye(3)])
+    dvec, e1, e2 = _collimated_frame(fo, hx, hy)
+    z_ref = seq.surfaces[0].z - _start_offset(seq, fo)
+    # points on the plane through (0,0,z_ref) perpendicular to dvec, moved
+    # back along dvec when, at wide angles, that plane would cut into the
+    # lens (see _start_setback)
+    ep_z = _entrance_pupil_plane(seq, fo)
+    back = _start_setback(seq, fo, dvec, z_ref)
+    origin = np.array([0.0, 0.0, ep_z])
+    origin -= ((ep_z - z_ref) * dvec[2] + back) * dvec
+    return np.stack([origin, e1, e2, dvec])
+
+
+def _frame_rays(frames: np.ndarray, infinite: bool, a, b):
+    """Start points and unit directions of the rays (a, b), each in its own
+    frame (see _start_frame)."""
+    across = a[:, None] * frames[:, 1] + b[:, None] * frames[:, 2]
+    if infinite:
+        return frames[:, 0] + across, frames[:, 3].copy()
+    d = across + frames[:, 3]
+    return frames[:, 0].copy(), d / np.linalg.norm(d, axis=1, keepdims=True)
+
+
 def _start_rays(seq: Sequence, fo: FirstOrder, hx: float, hy: float, a, b):
-    """
-    Start points and directions for rays from field (hx, hy) (fractions of
-    the object height) parameterised by (a, b): for a finite object, the
-    direction tangents; at infinity, positions on the incident wavefront.
-    """
-    a = np.asarray(a, dtype=float)
-    b = np.asarray(b, dtype=float)
-    N = a.size
-    if seq.object_infinite:
-        theta = fo.field_angle
-        ux, uy = math.tan(theta) * hx, math.tan(theta) * hy
-        dvec = np.array([ux, uy, 1.0])
-        dvec /= np.linalg.norm(dvec)
-        z_ref = seq.surfaces[0].z - _start_offset(seq)
-        # points on the plane through (0,0,z_ref) perpendicular to dvec,
-        # moved back along dvec when, at wide angles, that plane would cut
-        # into the lens (see _start_setback)
-        e1 = _cross((0.0, 1.0, 0.0), dvec)
-        if np.linalg.norm(e1) < 1e-12:
-            e1 = np.array([1.0, 0.0, 0.0])
-        e1 /= np.linalg.norm(e1)
-        e2 = _cross(dvec, e1)
-        origin = np.array([0.0, 0.0, z_ref])
-        back = _start_setback(seq, dvec, z_ref)
-        if back > 0.0:
-            origin = origin - back * dvec
-        p = origin[None, :] + a[:, None] * e1[None, :] + b[:, None] * e2[None, :]
-        d = np.tile(dvec, (N, 1))
-    else:
-        p = np.tile(
-            [hx * seq.object_height, hy * seq.object_height, seq.object_z], (N, 1)
-        )
-        d = np.stack([a, b, np.ones(N)], axis=1)
-        d /= np.linalg.norm(d, axis=1, keepdims=True)
-    return p, d
+    """Start points and directions of the rays (a, b) of field (hx, hy)."""
+    a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    frame = _start_frame(seq, fo, hx, hy)
+    frames = np.broadcast_to(frame, (a.size, 4, 3))
+    return _frame_rays(frames, seq.object_infinite, a, b)
 
 
-def _start_offset(seq: Sequence) -> float:
-    span = max((s.semi_aperture or 0.0) for s in seq.surfaces)
-    return max(span, 1e-3) * 2.0
+#: Half-width allowed for the beam at a surface whose aperture is unlimited,
+#: over the paraxial one (marginal plus chief ray height).
+_BEAM_MARGIN = 1.5
 
 
-def _start_setback(seq: Sequence, dvec, z_ref: float) -> float:
+def _entrance_pupil_plane(seq: Sequence, fo: FirstOrder) -> float:
+    """z of the paraxial entrance pupil, or of the stop if it is at infinity."""
+    ep_z = fo.entrance_pupil_z
+    return ep_z if math.isfinite(ep_z) else seq.surfaces[seq.stop_index].z
+
+
+def _start_span(seq: Sequence, fo: FirstOrder) -> float:
+    """The largest semi-aperture of the lens. A surface with an unlimited
+    aperture (lens_data's placeholder, while the clear apertures are not
+    known) counts with the beam's own size there."""
+    span = 1e-3
+    for i, s in enumerate(seq.surfaces):
+        semi = s.semi_aperture or 0.0
+        if math.isinf(semi):
+            semi = _BEAM_MARGIN * (abs(fo.marginal.y[i]) + abs(fo.chief.y[i]))
+        span = max(span, float(semi))
+    return span
+
+
+def _start_offset(seq: Sequence, fo: FirstOrder) -> float:
+    return 2.0 * _start_span(seq, fo)
+
+
+def _start_setback(seq: Sequence, fo: FirstOrder, dvec, z_ref: float) -> float:
     """
     How far to move the start plane of a collimated beam (perpendicular to
     dvec through (0, 0, z_ref)) back along -dvec so that it clears the
@@ -1823,7 +1863,7 @@ def _start_setback(seq: Sequence, dvec, z_ref: float) -> float:
     apertures sized for the nominal field. All rays of a field share the
     plane, so the setback adds the same optical path to each of them.
     """
-    span = max(max((s.semi_aperture or 0.0) for s in seq.surfaces), 1e-3)
+    span = _start_span(seq, fo)
     z_lo = seq.surfaces[0].z
     depth = z_lo - z_ref  # 2 span
     cos_t = float(dvec[2])
@@ -1881,107 +1921,114 @@ def aim_rays(
     """
     Starting rays for field (hx, hy) that cross the real stop at
     (px, py) * stop radius. Returns (p0, d0, converged).
+    """
+    return aim_fields(seq, fo, [(hx, hy)], [px], [py], iterations)
+
+
+def aim_fields(seq: Sequence, fo: FirstOrder, fields, px, py, iterations: int = 12):
+    """
+    aim_rays for several fields [(hx, hy), ...] in one call, each with its
+    own arrays of stop points in the lists px and py. Returns (p0, d0,
+    converged) for the rays of all the fields, one field after the other.
 
     Newton iteration from the paraxial entrance pupil; rays it does not
     converge (strong pupil aberration at wide angles) are found again by
     continuation from the chief ray (_aim_by_continuation).
     """
-    px = np.atleast_1d(np.asarray(px, dtype=float))
-    py = np.atleast_1d(np.asarray(py, dtype=float))
+    points = [
+        np.broadcast_arrays(np.atleast_1d(x), np.atleast_1d(y)) for x, y in zip(px, py)
+    ]
     rs = fo.stop_semi_diameter
-    tx_target, ty_target = px * rs, py * rs
+    infinite = seq.object_infinite
+    ep_z, ep_r = fo.entrance_pupil_z, fo.entrance_pupil_semi_diameter
+    frames = np.array([_start_frame(seq, fo, hx, hy) for hx, hy in fields])
 
     # Paraxial initial guess: aim at the paraxial entrance pupil.
-    ep_z, ep_r = fo.entrance_pupil_z, fo.entrance_pupil_semi_diameter
-    if seq.object_infinite:
-        theta = fo.field_angle
-        dvec = np.array([math.tan(theta) * hx, math.tan(theta) * hy, 1.0])
-        dvec /= np.linalg.norm(dvec)
-        z_ref = seq.surfaces[0].z - _start_offset(seq)
-        e1 = _cross((0.0, 1.0, 0.0), dvec)
-        e1 /= np.linalg.norm(e1)
-        e2 = _cross(dvec, e1)
-        zt = ep_z if math.isfinite(ep_z) else seq.surfaces[seq.stop_index].z
-        X = np.stack([px * ep_r, py * ep_r, np.full(px.shape, zt)], axis=1)
-        rel = X - np.array([0.0, 0.0, z_ref])
-        a = rel @ e1
-        b = rel @ e2
-    elif math.isfinite(ep_z) and abs(ep_z - seq.object_z) > 1e-12:
-        dz = ep_z - seq.object_z
-        a = (px * ep_r - hx * seq.object_height) / dz
-        b = (py * ep_r - hy * seq.object_height) / dz
-    else:
-        um = fo.marginal.u_object_space
-        a = px * um + hx * fo.chief.u_object_space
-        b = py * um + hy * fo.chief.u_object_space
-
-    a = np.array(a, dtype=float) * np.ones_like(px)
-    b = np.array(b, dtype=float) * np.ones_like(px)
-    scale = ep_r if seq.object_infinite else ep_r / max(abs(ep_z - seq.object_z), 1e-12)
+    guesses = []
+    for (hx, hy), (x, y), (_, e1, e2, _) in zip(fields, points, frames):
+        if infinite:
+            a = ep_r * (x * e1[0] + y * e1[1])
+            b = ep_r * (x * e2[0] + y * e2[1])
+        elif math.isfinite(ep_z) and abs(ep_z - seq.object_z) > 1e-12:
+            dz = ep_z - seq.object_z
+            a = (x * ep_r - hx * seq.object_height) / dz
+            b = (y * ep_r - hy * seq.object_height) / dz
+        else:
+            um = fo.marginal.u_object_space
+            a = x * um + hx * fo.chief.u_object_space
+            b = y * um + hy * fo.chief.u_object_space
+        guesses.append((a, b))
+    a, b = (np.concatenate(g).astype(float) for g in zip(*guesses))
+    tx, ty = (np.concatenate(p) * rs for p in zip(*points))
+    which = np.repeat(np.arange(len(fields)), [x.size for x, _ in points])
+    scale = ep_r if infinite else ep_r / max(abs(ep_z - seq.object_z), 1e-12)
     h = 1e-6 * max(scale, 1e-12)
-    converged = np.zeros(px.size, dtype=bool)
+
     # Achievable accuracy is limited by round-off in the absolute coordinates
     # of the traced rays. Those of an object at infinity start just ahead of
-    # the first surface (_start_rays), however far away the object is placed,
+    # the first surface (_start_frame), however far away the object is placed,
     # so its distance (FAR_OBJECT, 1e6 m) must not set the tolerance.
-    p_start, _ = _start_rays(seq, fo, hx, hy, a, b)
-    z_scale = max(
-        float(np.max(np.abs(p_start))),
-        max(abs(sf.z) for sf in seq.surfaces),
-        1.0,
-    )
-    tol = max(1e-10 * max(rs, 1e-6), 64.0 * np.finfo(float).eps * z_scale)
-    # Newton iteration per ray. Converged rays are frozen, so only the
-    # active ones are traced; each iteration traces the base rays and the
-    # two finite-difference offsets in one batch.
-    active = np.arange(px.size)
+    start = np.abs(_frame_rays(frames[which], infinite, a, b)[0]).max(axis=1)
+    size = np.full(len(fields), max(1.0, *(abs(s.z) for s in seq.surfaces)))
+    np.maximum.at(size, which, start)
+    tol = np.maximum(1e-10 * max(rs, 1e-6), 64.0 * np.finfo(float).eps * size)
+
+    from . import _fasttrace
+
+    newton = _fasttrace.aim if _fasttrace.supports(seq) else _newton_aim
+    converged = newton(seq, infinite, frames, which, tx, ty, h, tol, iterations, a, b)
+    # Strong pupil aberration (fisheye and wide-angle lenses): the real
+    # entrance pupil has left the paraxial one far behind, and the band of
+    # start points whose rays get through to the stop at all can be narrower
+    # than Newton's first steps. Rays the plain iteration missed are found
+    # again by continuation from the chief ray.
+    for k in np.unique(which[~converged]):
+        idx = np.flatnonzero(~converged & (which == k))
+        hx, hy = fields[k]
+        ra, rb, rc = _aim_by_continuation(seq, fo, hx, hy, tx[idx], ty[idx], h, tol[k])
+        a[idx[rc]], b[idx[rc]] = ra[rc], rb[rc]
+        converged[idx[rc]] = True
+    p0, d0 = _frame_rays(frames[which], infinite, a, b)
+    return p0, d0, converged
+
+
+def _newton_aim(seq, infinite, frames, which, tx, ty, h, tol, iterations, a, b):
+    """
+    Newton iteration on (a, b), in place, until each ray crosses the stop
+    within tol of (tx, ty); returns which rays did. Ray i belongs to the
+    field which[i], whose frame and tolerance it uses.
+
+    Each iteration traces the base rays and the two finite-difference offsets
+    in one batch, so when a ray has converged its next step is already known:
+    it is taken, which leaves round-off, and the ray is traced no more.
+    """
+    converged = np.zeros(a.size, dtype=bool)
+    active = np.arange(a.size)
     for _ in range(iterations):
         m = active.size
         if m == 0:
             break
         aa, bb = a[active], b[active]
-        P, D = _start_rays(
-            seq,
-            fo,
-            hx,
-            hy,
+        P, D = _frame_rays(
+            frames[np.tile(which[active], 3)],
+            infinite,
             np.concatenate([aa, aa + h, aa]),
             np.concatenate([bb, bb, bb + h]),
         )
         X, Y, OK = _stop_coords(seq, P, D)
         x, y, ok = X[:m], Y[:m], OK[:m]
-        ex, ey = x - tx_target[active], y - ty_target[active]
-        err = np.hypot(ex, ey)
-        conv = ok & (err < tol)
+        ex, ey = x - tx[active], y - ty[active]
+        conv = ok & (np.hypot(ex, ey) < tol[which[active]])
         converged[active] = conv
-        if conv.all():
-            break
-        J11, J21 = (X[m : 2 * m] - x) / h, (Y[m : 2 * m] - y) / h
-        J12, J22 = (X[2 * m :] - x) / h, (Y[2 * m :] - y) / h
-        det = J11 * J22 - J12 * J21
-        with np.errstate(divide="ignore", invalid="ignore"):
-            da = np.where(np.abs(det) > 0, (J22 * ex - J12 * ey) / det, 0.0)
-            db = np.where(np.abs(det) > 0, (-J21 * ex + J11 * ey) / det, 0.0)
-        da = np.where(np.isfinite(da), da, 0.0)
-        db = np.where(np.isfinite(db), db, 0.0)
-        move = ~conv
-        a[active[move]] -= da[move]
-        b[active[move]] -= db[move]
-        active = active[move]
-    if not converged.all():
-        # Strong pupil aberration (fisheye and wide-angle lenses): the real
-        # entrance pupil has left the paraxial one far behind, and the band
-        # of start points whose rays get through to the stop at all can be
-        # narrower than Newton's first steps. Rays the plain iteration above
-        # missed are found again by continuation from the chief ray.
-        idx = np.flatnonzero(~converged)
-        ra, rb, rc = _aim_by_continuation(
-            seq, fo, hx, hy, tx_target[idx], ty_target[idx], h, tol
+        J = np.stack(
+            [X[m : 2 * m] - x, X[2 * m :] - x, Y[m : 2 * m] - y, Y[2 * m :] - y]
         )
-        a[idx[rc]], b[idx[rc]] = ra[rc], rb[rc]
-        converged[idx[rc]] = True
-    p0, d0 = _start_rays(seq, fo, hx, hy, a, b)
-    return p0, d0, converged
+        da, db, _ = _solve2(J / h, ex, ey)
+        step = ~conv | (OK[m : 2 * m] & OK[2 * m :])
+        a[active[step]] -= da[step]
+        b[active[step]] -= db[step]
+        active = active[~conv]
+    return converged
 
 
 def _aim_eval(seq, fo, hx, hy, a, b, h):
@@ -2066,16 +2113,7 @@ def _paraxial_chief_guess(seq, fo, hx, hy):
     """(a, b) aiming the chief ray of field (hx, hy) at the paraxial
     entrance pupil centre (the guess aim_rays starts from)."""
     if seq.object_infinite:
-        theta = fo.field_angle
-        dvec = np.array([math.tan(theta) * hx, math.tan(theta) * hy, 1.0])
-        dvec /= np.linalg.norm(dvec)
-        e1 = _cross((0.0, 1.0, 0.0), dvec)
-        e1 /= np.linalg.norm(e1)
-        e2 = _cross(dvec, e1)
-        ep_z = fo.entrance_pupil_z
-        zt = ep_z if math.isfinite(ep_z) else seq.surfaces[seq.stop_index].z
-        rel = np.array([0.0, 0.0, zt - (seq.surfaces[0].z - _start_offset(seq))])
-        return float(rel @ e1), float(rel @ e2)
+        return 0.0, 0.0  # (a, b) are measured from that ray
     ep_z = fo.entrance_pupil_z
     if math.isfinite(ep_z) and abs(ep_z - seq.object_z) > 1e-12:
         dz = ep_z - seq.object_z

@@ -41,6 +41,8 @@ from pathlib import Path
 
 import numpy as np
 
+from compact_json import dumps  # run as a script, so tools/ is on the path
+
 HERE = Path(__file__).resolve().parents[1] / "tests" / "references" / "programs"
 INPUTS = HERE / "inputs"
 D_LINE_UM = 0.5875618
@@ -302,7 +304,7 @@ def main() -> None:
                     "detail": traceback.format_exc(limit=2).splitlines()[-1],
                 }
         (HERE / f"{lens_id}.json").write_text(
-            json.dumps(out, indent=1) + "\n", encoding="utf-8"
+            dumps(out, 1) + "\n", encoding="utf-8", newline="\n"
         )
         status = {
             k: ("error" if "error" in v else "ok") for k, v in out["programs"].items()

@@ -75,9 +75,11 @@ fraction; plus `weighted_rms_spot` = sqrt(sum w rms^2 / sum w).
 #### POST /api/analyze/mtf, /through-focus-mtf, /mtf-vs-field
 
 Wavelength-weighted diffraction MTF over the field table, by `method`
-"fft" (pupil autocorrelation) or "hopkins" (direct integration of the pupil
-overlap with the real wavefront; matches the diffraction-limited closed
-form to ~1e-4). `/mtf` gives tangential, sagittal and diffraction-limit
+"fft" (pupil autocorrelation), "hopkins" (direct integration of the pupil
+overlap; matches the diffraction-limited closed form to round-off, but is
+slow where surfaces block rays) or "auto" (default: Hopkins, or the FFT
+where surfaces block rays). Results give the `method` that ran, and
+`resolved`: false when the wavefront is too steep for it. `/mtf` gives tangential, sagittal and diffraction-limit
 curves for a `field`; `/through-focus-mtf` the MTF at `frequency_mm` against
 image-plane shift (default scan finds the peak, flags `peak_at_scan_edge`);
 `/mtf-vs-field` the MTF at `frequencies_mm` from axis to edge.
@@ -340,6 +342,9 @@ Returns, all in waves:
   nominal lens's own refocus: its best focus need not be the image plane),
   the `mean`, `std` and `max_abs` over the builds, and `max_change`, the
   largest change from `nominal`;
+- `vignetting`: the vignetting factors `[vux, vlx, vuy, vly]` of the pupil
+  used for each field, and `reduced_fields`: the numbers (from 1) of the
+  fields whose pupil was reduced because the lens does not pass all of it;
 - with `rss_budget`, `inverse_limits`: the limit at which each tolerance
   alone uses an equal share of the budget.
 
@@ -349,7 +354,8 @@ Solves and pickups are frozen before tolerancing.
 
 Same inputs (`trials` ≤ 500). An exact reference: each trial is perturbed
 and traced, and its compensators are re-optimized. Returns the RMS of every
-trial, the mean, std and percentiles, and the compensation applied.
+trial, the mean, std and percentiles, the compensation applied, and
+`vignetting` and `reduced_fields` as above.
 
 #### POST /api/lens/tolerance/defaults
 
@@ -657,7 +663,7 @@ Delete a project.
 
 - `POST /api/analyze/through-focus-mtf`: `{ "system", "frequency_mm",
   "field": 0, "defocus_min_mm": null, "defocus_max_mm": null,
-  "points": 21, "method": "fft" | "hopkins" }` → the wavelength-weighted
+  "points": 21, "method": "auto" | "fft" | "hopkins" }` → the wavelength-weighted
   MTF at one frequency against image-plane position (default ±4 λ N'²)
   and the best focus.
 - `POST /api/analyze/mtf-vs-field`: `{ "system", "frequencies_mm":

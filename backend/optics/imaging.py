@@ -223,30 +223,34 @@ def _overlap_matrix(centres: np.ndarray, width: float, edges: np.ndarray) -> np.
 
 
 def _resample_psf(
-    x: np.ndarray, psf2d: np.ndarray, pixel_pitch: float, size: Optional[int]
+    x: np.ndarray,
+    y: np.ndarray,
+    psf2d: np.ndarray,
+    pixel_pitch: float,
+    size: Optional[int],
 ) -> np.ndarray:
     """
-    Integrate a finely sampled PSF into sensor pixels centred on its
+    Integrate a finely sampled PSF (rows along y) into sensor pixels centred on its
     centroid, each sample treated as a uniform cell whose area is shared
     exactly among the pixels it overlaps. Normalised to sum 1.
     """
-    dx = x[1] - x[0]
+    dx, dy = x[1] - x[0], y[1] - y[0]
     w = psf2d / psf2d.sum()
     cx = float((w.sum(axis=0) * x).sum())
-    cy = float((w.sum(axis=1) * x).sum())
+    cy = float((w.sum(axis=1) * y).sum())
     if size is None:
         r = math.sqrt(
             float(
                 (w.sum(axis=0) * (x - cx) ** 2).sum()
-                + (w.sum(axis=1) * (x - cy) ** 2).sum()
+                + (w.sum(axis=1) * (y - cy) ** 2).sum()
             )
         )
-        size = int(2 * math.ceil(4.0 * max(r, dx) / pixel_pitch) + 1)
+        size = int(2 * math.ceil(4.0 * max(r, dx, dy) / pixel_pitch) + 1)
         size = max(9, min(size, 401))
     half = size // 2
     edges = (np.arange(size + 1) - half - 0.5) * pixel_pitch
     Ax = _overlap_matrix(x - cx, dx, edges)
-    Ay = _overlap_matrix(x - cy, dx, edges)
+    Ay = _overlap_matrix(y - cy, dy, edges)
     out = Ay @ w @ Ax.T
     t = out.sum()
     return out / t if t > 0 else out
@@ -293,11 +297,14 @@ def psf_for_system(
         )
     m = g.W.shape[0]
     dx4 = wavelength * (m - 1) / (4 * m * 2.0 * g.na_image)
+    if g.pupil_map is not None:  # samples are wider off axis
+        dx4 /= min(1.0, float(np.linalg.svd(g.pupil_map, compute_uv=False)[-1]))
     pad = int(
         min(max(4, math.ceil(4 * 16 * dx4 / sensor.pixel_pitch)), max(4, 4096 // m))
     )
     res = pp.psf(g, pad=pad)
-    return _resample_psf(res.x, res.intensity, sensor.pixel_pitch, size)
+    # the field lies along y, so the PSF's axes are the image's x and y
+    return _resample_psf(res.x, res.y, res.intensity, sensor.pixel_pitch, size)
 
 
 def geometric_psf(
@@ -952,22 +959,6 @@ def simulate_image(
 # =============================================================================
 # PSF helpers
 # =============================================================================
-
-
-def _gaussian_psf(size: int, sigma_pixels: float) -> np.ndarray:
-    """Normalised sampled Gaussian PSF of the given grid size."""
-    size = max(1, int(size))
-    if size % 2 == 0:
-        size += 1
-    half = size // 2
-    axis = np.arange(size, dtype=float) - half
-    if sigma_pixels <= 1e-9:
-        psf = np.zeros((size, size), dtype=float)
-        psf[half, half] = 1.0
-        return psf
-    rr = np.hypot(axis[None, :], axis[:, None])
-    psf = np.exp(-0.5 * (rr / sigma_pixels) ** 2)
-    return psf / psf.sum()
 
 
 def _pad_psf(psf: np.ndarray, size: int) -> np.ndarray:

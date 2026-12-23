@@ -73,6 +73,7 @@ describe("MtfPlot", () => {
             : {
                 field: 0,
                 method: "fft",
+                resolved: false,
                 frequency_cyc_per_mm: [0, 100],
                 tangential: [1, 0.3],
                 sagittal: [1, 0.35],
@@ -93,6 +94,11 @@ describe("MtfPlot", () => {
       true,
     );
     expect(urls.some((u) => u.includes("/analyze/mtf-vs-field"))).toBe(true);
+    for (const [, init] of fetchMock.mock.calls)
+      expect(JSON.parse(String(init?.body)).method).toBe("auto");
+    // the method that ran, and a warning when it could not resolve the wavefront
+    expect(screen.getByTestId("mtf-method").textContent).toContain("FFT");
+    expect(screen.getByTestId("mtf-method").textContent).toContain("too steep");
     expect(screen.getByText(/cutoff 250 cycles\/mm/)).toBeTruthy();
     expect(screen.getByTestId("best-focus").textContent).toContain(
       "edge of the scan",

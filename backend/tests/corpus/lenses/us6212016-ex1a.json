@@ -1,29 +1,13 @@
 {
-  "id": "us6212016-ex1a",
-  "name": "Telescope objective, rear group 20A, f/6.7, 99.88 mm",
-  "form": "telescope objective (air-spaced doublet front group)",
-  "citation": "US 6,212,016 B1 (Asahi Optical, Abe, 2001), 'Telescopic objective lens system', First Embodiment, Table 1 (rear sub-group 20A).",
-  "url": "https://patents.google.com/patent/US6212016B1/en",
-  "index_line": "d (587.6 nm), as the patent states (Nd)",
-  "field_deg": 2.5,
-  "epd_mm": 14.907462687,
-  "notes": [
-    "Transcribed from the verbatim Table 1 text on Google Patents. Surfaces 1 to 4 (the air-spaced front doublet) are common to Tables 1 and 2; the rear pair and the spacing before it differ (us6212016-ex1b).",
-    "The image distance is not printed in the table: the last spacing is the paraxial image solve, checked against the printed fB. No stop is stated: the first surface is the stop.",
-    "Aperture and field are inputs, not checks: EPD = 99.88 / 6.7, half field 2.5 deg (W, 'the incident angle')."
-  ],
-  "surfaces": [
-    {"r": 49.284, "t": 2.00, "nd": 1.51633, "vd": 64.1, "stop": true},
-    {"r": -109.887, "t": 0.10},
-    {"r": -99.927, "t": 1.50, "nd": 1.62004, "vd": 36.3},
-    {"r": 251.140, "t": 50.00},
-    {"r": 33.451, "t": 1.20, "nd": 1.49700, "vd": 81.6},
-    {"r": -31.757, "t": 1.76},
-    {"r": -27.190, "t": 0.80, "nd": 1.51633, "vd": 64.1},
-    {"r": 60.567, "t": null}
-  ],
-  "stated": {
-    "efl": {"printed": "99.88", "unit": "mm"},
-    "image_distance": {"printed": "57.93", "unit": "mm"}
-  }
+"id":"us6212016-ex1a",
+"name":"Telescope objective, rear group 20A, f/6.7, 99.88 mm",
+"form":"telescope objective (air-spaced doublet front group)",
+"citation":"US 6,212,016 B1 (Asahi Optical, Abe, 2001), 'Telescopic objective lens system', First Embodiment, Table 1 (rear sub-group 20A).",
+"url":"https://patents.google.com/patent/US6212016B1/en",
+"index_line":"d (587.6 nm), as the patent states (Nd)",
+"field_deg":2.5,
+"epd_mm":14.907462687,
+"notes":["Transcribed from the verbatim Table 1 text on Google Patents. Surfaces 1 to 4 (the air-spaced front doublet) are common to Tables 1 and 2; the rear pair and the spacing before it differ (us6212016-ex1b).","The image distance is not printed in the table: the last spacing is the paraxial image solve, checked against the printed fB. No stop is stated: the first surface is the stop.","Aperture and field are inputs, not checks: EPD = 99.88 / 6.7, half field 2.5 deg (W, 'the incident angle')."],
+"surfaces":[{"r":49.284,"t":2.0,"nd":1.51633,"vd":64.1,"stop":true},{"r":-109.887,"t":0.1},{"r":-99.927,"t":1.5,"nd":1.62004,"vd":36.3},{"r":251.14,"t":50.0},{"r":33.451,"t":1.2,"nd":1.497,"vd":81.6},{"r":-31.757,"t":1.76},{"r":-27.19,"t":0.8,"nd":1.51633,"vd":64.1},{"r":60.567,"t":null}],
+"stated":{"efl":{"printed":"99.88","unit":"mm"},"image_distance":{"printed":"57.93","unit":"mm"}}
 }

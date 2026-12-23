@@ -25,7 +25,6 @@ that they read; the Zemax files carry the index itself.
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
@@ -34,6 +33,7 @@ from optics import raytrace as rt
 from optics.io.lensfile import write_codev, write_zemax
 from optics.lens_data import LensData
 from optics.materials import model_glass_name, refractive_index
+from tools.compact_json import dumps
 
 D_LINE = 587.5618e-9
 OUT = (
@@ -119,8 +119,9 @@ def main() -> None:
             "indices": d_line_indices(lens),
         }
     (OUT / "index.json").write_text(
-        json.dumps({"pupil_points": PUPIL_POINTS, "lenses": index}, indent=1) + "\n",
+        dumps({"pupil_points": PUPIL_POINTS, "lenses": index}, 1) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     print(f"wrote {len(index)} lenses to {OUT}")
 

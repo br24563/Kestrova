@@ -1,30 +1,13 @@
 {
-  "id": "us4787724-ex1",
-  "name": "Cooke triplet with rear stop, f/3.5, 100 mm",
-  "form": "Cooke triplet",
-  "citation": "US 4,787,724 (Minolta, 1988), 'Triplet type objective with a diaphragm arranged behind the lens system', Embodiment 1 (Table 1).",
-  "url": "https://patents.google.com/patent/US4787724A/en",
-  "index_line": "d (587.6 nm), as the patent states (Nd)",
-  "field_deg": 32.0,
-  "epd_mm": 28.571428571,
-  "notes": [
-    "Transcribed from the verbatim Table 1 text on Google Patents; the patent's printed sum (sum d + b = 0.35f) and N1 - N3 = 0.297 agree with the transcription.",
-    "The diaphragm sits b = 3.71 behind the last lens surface (r7, flat): it is the stop row. The image distance is not printed: the last spacing is the paraxial image solve.",
-    "Aperture and field are inputs, not checks: EPD = 100 / 3.5 from the stated f and F-number, half field 32 deg from the stated 2w = 64 deg.",
-    "phi1 is the power of the first element and phi23 that of the second and third together, as the patent defines them."
-  ],
-  "surfaces": [
-    {"r": 32.638, "t": 12.57, "nd": 1.78850, "vd": 45.68},
-    {"r": 75.166, "t": 2.71},
-    {"r": -126.741, "t": 3.71, "nd": 1.58400, "vd": 31.0},
-    {"r": 27.191, "t": 6.00},
-    {"r": 54.404, "t": 6.57, "nd": 1.49140, "vd": 57.8},
-    {"r": -51.527, "t": 3.71},
-    {"r": null, "t": null, "stop": true, "label": "diaphragm"}
-  ],
-  "stated": {
-    "efl": {"printed": "100", "unit": "mm"},
-    "group_power_ratio:1-2": {"printed": "1.55", "unit": "1/f"},
-    "group_power_ratio:3-6": {"printed": "-0.40", "unit": "1/f"}
-  }
+"id":"us4787724-ex1",
+"name":"Cooke triplet with rear stop, f/3.5, 100 mm",
+"form":"Cooke triplet",
+"citation":"US 4,787,724 (Minolta, 1988), 'Triplet type objective with a diaphragm arranged behind the lens system', Embodiment 1 (Table 1).",
+"url":"https://patents.google.com/patent/US4787724A/en",
+"index_line":"d (587.6 nm), as the patent states (Nd)",
+"field_deg":32.0,
+"epd_mm":28.571428571,
+"notes":["Transcribed from the verbatim Table 1 text on Google Patents; the patent's printed sum (sum d + b = 0.35f) and N1 - N3 = 0.297 agree with the transcription.","The diaphragm sits b = 3.71 behind the last lens surface (r7, flat): it is the stop row. The image distance is not printed: the last spacing is the paraxial image solve.","Aperture and field are inputs, not checks: EPD = 100 / 3.5 from the stated f and F-number, half field 32 deg from the stated 2w = 64 deg.","phi1 is the power of the first element and phi23 that of the second and third together, as the patent defines them."],
+"surfaces":[{"r":32.638,"t":12.57,"nd":1.7885,"vd":45.68},{"r":75.166,"t":2.71},{"r":-126.741,"t":3.71,"nd":1.584,"vd":31.0},{"r":27.191,"t":6.0},{"r":54.404,"t":6.57,"nd":1.4914,"vd":57.8},{"r":-51.527,"t":3.71},{"r":null,"t":null,"stop":true,"label":"diaphragm"}],
+"stated":{"efl":{"printed":"100","unit":"mm"},"group_power_ratio:1-2":{"printed":"1.55","unit":"1/f"},"group_power_ratio:3-6":{"printed":"-0.40","unit":"1/f"}}
 }

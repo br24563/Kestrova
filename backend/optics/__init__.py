@@ -16,7 +16,6 @@ Modules:
     units     - Centralized unit handling and conversions
     models    - Data models for optical systems and components
     lenses    - Thin lens calculations
-    surfaces  - Spherical refractive surface calculations
     rays      - Ray tracing engine
     systems   - Optical system assembly and management
     materials - Refractive index data
@@ -29,9 +28,7 @@ Modules:
     high_order - Ray fans, OPD maps, field curves, through-focus MTF
     advanced_surfaces - Aspheres (even/odd/Q-type), Zernike, DOE,
                 toric, and coordinate-break surfaces
-    glass_optimization - Glass substitution, glass expert, merit builder
     wavefront - Wavefront maps, Zernike decomposition, interferograms
-    mechanical - Lens barrels/housings and ISO 10110 drawings
     performance - Parallel tracing, ray caching, BSP acceleration
     illumination - Vignetting, relative illumination (cos^4), MTF field
                 and focus maps
@@ -127,12 +124,6 @@ _EXPORTS: dict[str, tuple[str, ...]] = {
         "system_numerical_aperture",
         "analyze_system",
     ),
-    "surfaces": (
-        "spherical_surface_power",
-        "spherical_surface_image_distance",
-        "spherical_surface_refract",
-        "lensmaker_focal_length",
-    ),
     "materials": (
         "refractive_index",
         "refractive_index_sellmeier",
@@ -175,7 +166,6 @@ _EXPORTS: dict[str, tuple[str, ...]] = {
         "field_curves",
         "through_focus_mtf",
         "zernike_from_rays",
-        "high_order_analysis",
     ),
     "advanced_surfaces": (
         "AsphericSurface",
@@ -185,22 +175,6 @@ _EXPORTS: dict[str, tuple[str, ...]] = {
         "DiffractiveOpticalElement",
         "ToricSurface",
         "CoordinateBreak",
-    ),
-    "glass_optimization": (
-        "GlassRegion",
-        "GlassCandidate",
-        "GlassSubstitutionResult",
-        "GlassExpertResult",
-        "MeritFunction",
-        "Operand",
-        "get_glasses_in_region",
-        "find_nearest_glasses",
-        "substitute_glass",
-        "evaluate_glass_substitution",
-        "find_best_glass_substitution",
-        "glass_expert_optimize",
-        "compute_partial_derivatives",
-        "build_standard_merit_function",
     ),
     "wavefront": (
         "WavefrontMap",
@@ -213,17 +187,6 @@ _EXPORTS: dict[str, tuple[str, ...]] = {
         "simulate_interferogram",
         "compute_seidel_from_wavefront",
         "full_wavefront_analysis",
-    ),
-    "mechanical": (
-        "LensMount",
-        "BarrelSection",
-        "ISO10110Symbol",
-        "ISO10110Drawing",
-        "generate_lens_mount",
-        "generate_barrel_from_system",
-        "generate_barrel_mesh",
-        "create_iso10110_drawing",
-        "iso10110_to_svg",
     ),
     "performance": (
         "trace_rays_parallel",

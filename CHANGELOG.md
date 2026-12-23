@@ -4,6 +4,123 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (server)
+- A long calculation no longer stops the server from answering other
+  requests. Optimization, tolerancing, MTF, global search and every other
+  calculating endpoint now run in a worker thread; they ran on the event
+  loop, so even `/api/health` waited for them to end.
+
+### Changed (ray trace speed)
+- Large ray bundles are traced on all processor cores, as was intended:
+  4 to 8 times faster on a Core i7-1255U, and much smaller bundles now
+  qualify. Numba's on-disk cache had loaded the serial kernel in place of
+  the parallel one. The serial kernel is up to 1.5 times faster too.
+- Ray aiming is compiled, and the transverse merit aims and traces all the
+  fields of a wavelength together. With the start-plane fix, the
+  19-surface aspheric benchmark optimizes in 4.3 s on that laptop (43 s on
+  a desktop before these changes). Serial and parallel runs give identical
+  results; rays agree with the previous ones to round-off.
+
+### Fixed (off-axis MTF and PSF): results change
+- Off-axis MTF, PSF and encircled energy use the field's own pupil scale.
+  They used the on-axis numerical aperture for every field, but off axis
+  the pupil is foreshortened, more along the field than across it, so the
+  MTF was too high and the PSF too small. The error grows with the field
+  angle: up to 0.27 in tangential MTF at the edge of an F-theta lens
+  (US 4,707,085, 53 degrees), now 0.003. **On-axis results do not change;
+  every off-axis MTF does.** The cutoff frequency reported is still the
+  on-axis one; off axis a perfect lens reaches zero below it.
+
+### Changed (MTF method): results change
+- The MTF uses Hopkins integration by default instead of the FFT, whose
+  64-sample grid is good to about 3e-3 for a nearly perfect lens but
+  aliases for an aberrated one: on axis at 10 cycles/mm the double Gauss
+  US 2,784,643 showed 0.52 where the MTF is 0.05. Where surfaces block rays it still
+  uses the FFT. This is the new method "auto" of the MTF endpoints, the MTF
+  panel, the scripting API, reports and corpus snapshots; results name the
+  method that ran. "fft" and "hopkins" can still be chosen.
+- Hopkins integration is much faster on an unclipped pupil: it fits the
+  wavefront to several hundred rays instead of tracing every quadrature
+  point.
+- Removed `optics.pupil.polychromatic_mtf`;
+  `optics.mtf_analysis.polychromatic_otf` replaces it.
+
+### Fixed (RMS wavefront error and Strehl ratio): results change
+- Both are integrated by Gaussian quadrature over the round pupil. They
+  were averages over a square grid of as few as 21 samples, which follows
+  the pupil's edge badly: typically 1 % off, up to 4 % (Strehl up to
+  0.013), and different from one analysis to the next. They no longer
+  depend on the number of rays asked for. Where surfaces block rays they
+  are good to about 0.1 %.
+- The RMS wavefront error now has tilt removed as well as piston, as the
+  optimizer and the tolerancer already did. Off axis it is lower than
+  before, by the tilt that only moves the image. The Strehl ratio is still
+  the intensity at the chief ray's image point.
+- `optics.pupil.pupil_statistics` replaces `strehl_ratio`,
+  `WavefrontGrid.rms` and `PSFResult.strehl`.
+
+### Fixed (Airy radius)
+- The Airy radius uses the exact first zero of J1, 0.609835 lambda / NA
+  (1.219670 lambda N), instead of 0.61 and 1.22: 0.03 % smaller. So do the
+  coherence width and the ghost analysis.
+
+### Changed (ray aiming)
+- Aimed rays cross the stop at their target to round-off (about 1e-15 of
+  the stop radius) instead of 1e-10, in the same time. Results change in
+  the eighth digit at most, except the MTF of lenses with over 100 waves
+  of aberration (up to 4e-6).
+
+### Changed (Hopkins MTF)
+- The integration converges to round-off on an unclipped pupil. It stalled
+  near 3.5e-5 for every lens. The number of nodes is now chosen from the
+  wavefront (a fixed 48 was off by up to 0.04 at 13 waves); a number can
+  still be given, up to 256. Results carry `resolved`, which is false when
+  the wavefront is too steep for the method, Hopkins or FFT.
+
+### Fixed (tolerancing)
+- Lenses that do not pass the whole pupil at every field can be toleranced.
+  They stopped with "Rays fail in the perturbed system", 13 of the corpus's
+  lens positions among them. Such fields now use the part of the pupil that
+  the lens passes as designed and at every limit; the results
+  (`reduced_fields`, `vignetting`) and the panel name them. Results of
+  lenses that worked before do not change.
+- A tolerance limit too large for the lens is an error that names it.
+- Fringes on a surface whose clear aperture is listed larger than its
+  sphere are counted over the beam's footprint.
+- The default tolerance set works for lenses with Mangin mirrors.
+
+### Fixed (glass substitution)
+- `/api/lens/substitute-glasses` answers 400, not 500, for a surface number
+  that does not exist.
+
+### Fixed (optimizer and tolerancer)
+- Rays start near the lens while its clear apertures are not known yet.
+  The optimizer and the tolerancer gave such surfaces a 100 m aperture,
+  which put the start of the rays 200 m from the lens. Round-off there
+  made good rays fail and most of the trace time went into retrying them.
+  In the corpus, the merit of US 10,330,892 falls 189-fold because no ray
+  fails any more, and US 7,046,458 and US 7,684,127 can be optimized at
+  all. Optimizing gives different (better) results where rays failed.
+- Aiming at wide angles no longer depends on where the rays start, and
+  reaches further: US 7,280,289 traces to 80 degrees instead of 71.
+- Automatic clear apertures change on two corpus lenses, where rays failed
+  before: the front surface of US 7,684,127 goes from 25.5 mm (more than
+  its radius) to 6.4 mm, and US 10,330,892 changes by up to 2.5 %.
+
+### Removed (engine API)
+- `optics.surfaces`, `optics.mechanical` and `optics.glass_optimization`,
+  with the names `optics` exported from them (ROADMAP.md, Decision 18).
+  The app did not use them. `optics.glass_expert` picks glasses for a
+  lens, `optics.merit` builds merit functions, and
+  `optics.io.element_drawing` makes ISO 10110 drawings.
+- `optics.high_order_analysis`, which only bundled `ray_fan`, `opd_map`,
+  `field_curves` and `zernike_from_rays`; call those instead.
+- Functions nothing used: `system_to_rows` and `rows_to_system`
+  (`optics.io.prescription`), `search_materials` and `get_glass_map_data`
+  (`optics.materials_expanded`), `Material.absorption_coefficient`,
+  `analysis.object_numerical_aperture` and
+  `radiometry.lambertian_intensity_to_radiance`.
+
 ## [0.6.0] - 2026-12-21
 
 A release about trust. Kestrova is now compared with two other programs,

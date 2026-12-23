@@ -368,6 +368,14 @@ export function LensTolerancePanel({
 
       {result && (
         <div className="mt-3 space-y-3" data-testid="tolerance-result">
+          {!!result.reduced_fields?.length && (
+            <p className="text-amber-700" role="note">
+              The lens does not pass the whole pupil at field
+              {result.reduced_fields.length > 1 ? "s " : " "}
+              {result.reduced_fields.join(", ")}: these results are for the part
+              it passes.
+            </p>
+          )}
           <div className="flex flex-wrap gap-6">
             <table>
               <tbody>

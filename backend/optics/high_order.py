@@ -91,13 +91,14 @@ def opd_map(
     """OPD over the 2D pupil (NaN entries returned as None)."""
     g = pp.wavefront_grid(system, field_fraction, num_rays)
     W = np.where(g.mask, g.W, np.nan)
+    stats = pp.pupil_statistics(system, field_fraction)
     return {
         "pupil_x": g.px[0].tolist(),
         "pupil_y": g.py[:, 0].tolist(),
         "opd": [[None if not np.isfinite(v) else float(v) for v in row] for row in W],
-        "opd_rms": g.rms,
+        "opd_rms": stats.rms,
         "opd_peak_to_valley": g.peak_to_valley,
-        "strehl_ratio": pp.strehl_ratio(g),
+        "strehl_ratio": stats.strehl,
         "field_fraction": field_fraction,
     }
 
@@ -110,9 +111,9 @@ def opd_fan(
 ) -> dict:
     """
     Tangential (py) and sagittal (px) cuts through the OPD at the system
-    image plane (meters, None where vignetted), with the RMS, peak-to-valley
-    and Strehl ratio of the full 2D pupil sampled on a ``grid`` x ``grid``
-    mesh.
+    image plane (meters, None where vignetted), with the RMS and Strehl
+    ratio of the full 2D pupil, and its peak-to-valley on a ``grid`` x
+    ``grid`` mesh.
     """
     seq = rt.build_sequence(system)
     fo = rt.first_order(system, seq=seq)
@@ -121,6 +122,7 @@ def opd_fan(
     wt, okt, _ = rt.opd(system, 0.0, field_fraction, z, p, seq=seq, fo=fo)
     ws, oks, _ = rt.opd(system, 0.0, field_fraction, p, z, seq=seq, fo=fo)
     g = pp.wavefront_grid(system, field_fraction, grid)
+    stats = pp.pupil_statistics(system, field_fraction)
 
     def clean(w, ok):
         return [float(v) if k and np.isfinite(v) else None for v, k in zip(w, ok)]
@@ -129,9 +131,9 @@ def opd_fan(
         "pupil": p.tolist(),
         "opd_t": clean(wt, okt),
         "opd_s": clean(ws, oks),
-        "opd_rms": g.rms,
+        "opd_rms": stats.rms,
         "opd_peak_to_valley": g.peak_to_valley,
-        "strehl_ratio": pp.strehl_ratio(g),
+        "strehl_ratio": stats.strehl,
         "wavelength": g.wavelength,
         "field_fraction": field_fraction,
     }
@@ -268,35 +270,4 @@ def zernike_from_rays(
         "wavefront_map": z.wavefront_map,
         "pupil_x": z.pupil_x,
         "pupil_y": z.pupil_y,
-    }
-
-
-def high_order_analysis(
-    system: OpticalSystem,
-    num_rays_fan: int = 21,
-    num_rays_opd: int = 21,
-    num_fields: int = 11,
-    num_zernike: int = 16,
-) -> dict:
-    """Ray fans, OPD map, field curves and Zernike fit at full field."""
-    fan = ray_fan(system, num_rays_fan, 1.0)
-    opd = opd_map(system, num_rays_opd, 1.0)
-    curves = field_curves(system, num_fields)
-    zern = zernike_from_rays(system, num_rays_opd, num_zernike, 1.0)
-    wl = system.analysis_settings.wavelength
-    return {
-        "ray_fan": fan,
-        "opd_map": opd,
-        "field_curves": curves,
-        "zernike": zern,
-        "summary": {
-            "rms_wavefront_waves": zern["rms_wavefront"] / wl,
-            "peak_to_valley_waves": zern["peak_to_valley"] / wl,
-            "strehl_ratio": zern["strehl_ratio"],
-            "is_diffraction_limited": zern["strehl_ratio"] >= 0.8,
-            "max_distortion_percent": max(abs(v) for v in curves["distortion"]) * 100,
-            "max_astigmatism_um": max(abs(v) for v in curves["astigmatism"]) * 1e6,
-            "chief_ray_height_um": fan["chief_ray_height"] * 1e6,
-            "paraxial_image_height_um": fan["paraxial_image_height"] * 1e6,
-        },
     }

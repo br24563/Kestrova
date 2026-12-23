@@ -51,50 +51,6 @@ def get_material_properties(name: str) -> Optional[Material]:
         return None
 
 
-def search_materials(
-    manufacturer: Optional[str] = None,
-    material_type: Optional[str] = None,
-    min_nd: Optional[float] = None,
-    max_nd: Optional[float] = None,
-    min_vd: Optional[float] = None,
-    max_vd: Optional[float] = None,
-) -> list[Material]:
-    """Search materials by properties. Materials lacking a value are excluded
-    by any filter on that value."""
-    results = []
-    for props in ALL_MATERIALS.values():
-        if manufacturer and props.manufacturer.lower() != manufacturer.lower():
-            continue
-        if material_type and props.material_type != material_type:
-            continue
-        nd, vd = props.nd, props.vd
-        if min_nd is not None and (nd is None or nd < min_nd):
-            continue
-        if max_nd is not None and (nd is None or nd > max_nd):
-            continue
-        if min_vd is not None and (vd is None or vd < min_vd):
-            continue
-        if max_vd is not None and (vd is None or vd > max_vd):
-            continue
-        results.append(props)
-    return results
-
-
-def get_glass_map_data() -> list[dict]:
-    """Data for a glass map (nd vs Vd) of the catalog glasses."""
-    return [
-        {
-            "name": name,
-            "nd": props.nd,
-            "vd": props.vd,
-            "type": props.material_type,
-            "manufacturer": props.manufacturer,
-        }
-        for name, props in ALL_MATERIALS.items()
-        if props.material_type in ("crown", "flint", "lanthanum")
-    ]
-
-
 def refractive_index(material: str, wavelength: float = D_LINE) -> float:
     """Refractive index at a wavelength (meters); see optics.materials."""
     return _refractive_index(material, wavelength)

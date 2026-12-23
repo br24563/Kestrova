@@ -62,10 +62,9 @@ As of version 0.6.0 (December 2026). Details and citations are in the research r
   **Done** for design work: the component editor and its panels, the
   old optimizer, tolerancer, component ghost analysis, batch, report and
   standards modules, and the unused AI endpoints are gone; the AI
-  assistant, optimizer and tolerancer all work on lens data. Left:
-  `surfaces.py`, `mechanical.py` and `glass_optimization.py` are used
-  only by their own tests, but `optics/__init__.py` exports their names,
-  so removing them changes the public engine API.
+  assistant, optimizer and tolerancer all work on lens data. The last
+  three unused modules, `surfaces.py`, `mechanical.py` and
+  `glass_optimization.py`, are removed as well (Decision 18).
 - Save projects as lens data. **Done:** projects keep the lens with its
   variables, solves, pickups, constraints and merit function.
 - Add a licence. **Done:** Apache-2.0 (LICENSE, NOTICE).
@@ -82,6 +81,9 @@ As of version 0.6.0 (December 2026). Details and citations are in the research r
 `python -m tools.benchmark_optimize` optimizes the 19-surface aspheric
 lens (16 radii, focal length held) in 43 s with the compiled trace,
 against 7.6 hours with the NumPy trace (Windows desktop, December 2026).
+After the start-plane fix and with compiled aiming and a parallel trace
+that uses every core, it takes 4.3 s on a laptop (Core i7-1255U, December
+2026); the desktop has not been timed again.
 
 ## Phase A: trust
 
@@ -274,6 +276,7 @@ commit of its own, with the snapshot diff reviewed.
    wavelength a design uses, giving each program Kestrova's tabulated
    index at that wavelength, as `index.json` does for the d line.
 7. **Kestrova's own fixes**, before the comparisons that check them.
+   **Done** (`test_pupil_scale`, `test_pupil_statistics`).
    - Off-axis MTF frequency scale: per field and per direction, from that
      field's real marginal rays, not from the on-axis NA for every field
      (`optics/pupil.py`). A 1 % scale error near half the cutoff costs

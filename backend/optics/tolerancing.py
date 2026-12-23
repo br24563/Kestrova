@@ -25,6 +25,13 @@ over the field table and wavelengths (their weights) on a Gaussian pupil
 quadrature; only the stop limits the beam. The composite is
 sqrt(sum_f w_f RMS_f^2) with the field weights normalised.
 
+Many lenses cannot pass the whole pupil at the edge of the field: outer rays
+miss a surface or reflect totally whatever the clear apertures. The pupil of
+such a field is reduced to an ellipse (Code V's vignetting factors) that the
+lens passes as given and at every tolerance limit, the same for every trace
+of the run, and the fields concerned are reported (``reduced_fields``). A
+limit that alone costs much of the pupil is an error naming the tolerance.
+
 The fast analysis traces each tolerance at +limit and -limit and the
 compensators by central differences, which gives a model of the wavefront
 residual vector r: r(d, z) = r0 + sum_k (a_k d_k + b_k d_k^2) + G z,
@@ -46,9 +53,23 @@ import numpy as np
 from pydantic import BaseModel, Field, model_validator
 
 from . import raytrace as rt
-from .fields import pupil_samples, resolve_fields, wavelength_weights
-from .lens_data import LensData, LensSurface, _merit_system, resolve
+from .fields import (
+    gaussian_pupil,
+    pupil_samples,
+    resolve_fields,
+    wavelength_weights,
+)
+from .lens_data import (
+    LensData,
+    LensSurface,
+    _build,
+    _merit_system,
+    _seq_index,
+    _stop_semi,
+    resolve,
+)
 from .materials import parse_perturbed_glass, perturbed_glass_name
+from .pupil import vignetted_pupil
 
 ToleranceKind = Literal[
     "DLF",
@@ -81,6 +102,8 @@ _MISALIGN = {
 #: Percentiles reported (Code V's cumulative probability levels: 50 %, and
 #: the mean + 1, 2 and 3 sigma levels of a normal distribution).
 PERCENTILES = (50.0, 84.13, 97.72, 99.87)
+#: Air space (m) opened where an element touches the next surface.
+_CONTACT_GAP = 1e-6
 
 
 class Tolerance(BaseModel):
@@ -152,6 +175,36 @@ def freeze(lens: LensData) -> LensData:
         s.variables = []
     out.constraints = []
     return LensData.model_validate(out.model_dump())
+
+
+def _open_contacts(lens: LensData) -> LensData:
+    """
+    The lens with a :data:`_CONTACT_GAP` between each element and a surface
+    listed as touching it from behind. An element tilts about its first
+    vertex, which puts its last one nanometres past such a surface, and rays
+    are not traced backwards. A stop or other plane in air moves within its
+    air space, which changes nothing; a surface with glass behind it gains
+    that much air in front.
+    """
+    out = lens.model_copy(deep=True)
+    rows = out.surfaces
+    if any(s.material == "MIRROR" for s in rows):
+        return lens  # the direction of a zero thickness is not known
+    for _, last in elements(lens):
+        if last + 1 >= len(rows) or rows[last].thickness != 0:
+            continue
+        touching = rows[last + 1]
+        if touching.surface_type == "coordinate_break":
+            continue
+        rows[last].thickness = _CONTACT_GAP
+        if (
+            touching.surface_type == "standard"
+            and not touching.radius
+            and touching.material is None
+            and touching.thickness > _CONTACT_GAP
+        ):
+            touching.thickness -= _CONTACT_GAP
+    return out
 
 
 def _compensator_surface(lens: LensData, c: Compensator) -> int:
@@ -297,46 +350,256 @@ def apply(
 # =============================================================================
 
 
-@dataclass
+#: Kept between the reduced pupil and the first ray that fails, as a
+#: fraction of the pupil's semi-axis, for errors acting together.
+_PUPIL_MARGIN = 0.02
+#: A tolerance limit may cost up to this fraction of a field's pupil area.
+_MAX_PUPIL_LOSS = 0.25
+
+
+class _Blocked(ValueError):
+    """Rays of a field do not pass the lens."""
+
+    def __init__(self, field_index: int):
+        super().__init__(f"Rays fail in the perturbed system (field {field_index + 1})")
+        self.field_index = field_index
+
+
 class _Probe:
-    """Fields, wavelengths and pupil samples fixed for a tolerancing run."""
+    """Fields, wavelengths and pupil samples of a tolerancing run."""
 
-    tracing_object: object
-    fields: list  # (hx, hy, weight, px, py, w)
-    wavelengths: list  # (wavelength, weight)
-    field_slices: list = field(default_factory=list)
+    def __init__(self, lens: LensData, rings: int):
+        system = _merit_system(lens)
+        tracing, fields = resolve_fields(system)
+        total = sum(f.weight for f in fields) or 1.0
+        self.rings = rings
+        self.tracing_object = tracing.object
+        self.wavelengths = list(zip(system.wavelengths, wavelength_weights(system)))
+        self.points = [(f.hx, f.hy, f.weight / total) for f in fields]
+        #: vignetting factors (vux, vlx, vuy, vly): the lens's, and in use
+        self.given = [tuple(float(v) for v in f.vignetting) for f in fields]
+        self.pupils = list(self.given)
+        #: pupil areas (unit pupil = 1) the unperturbed lens passes
+        self.nominal_areas = [_pupil_area(v) for v in self.given]
+
+    @property
+    def fields(self) -> list:
+        """(hx, hy, weight, px, py, w) of each field."""
+        out = []
+        for point, vignetting in zip(self.points, self.pupils):
+            px, py, w = pupil_samples(self.rings, vignetting)
+            out.append((*point, px[1:], py[1:], w[1:]))
+        return out
+
+    @property
+    def reduced_fields(self) -> list[int]:
+        """Numbers (from 1) of the fields whose pupil was reduced."""
+        return [
+            k + 1 for k, (v, g) in enumerate(zip(self.pupils, self.given)) if v != g
+        ]
 
 
-def _probe(lens: LensData, rings: int) -> _Probe:
-    system = _merit_system(lens)
-    tracing, fields = resolve_fields(system)
-    total = sum(f.weight for f in fields) or 1.0
-    fl = []
-    for f in fields:
-        px, py, w = pupil_samples(rings, f.vignetting)
-        fl.append((f.hx, f.hy, f.weight / total, px[1:], py[1:], w[1:]))
-    wl = list(zip(system.wavelengths, wavelength_weights(system)))
-    return _Probe(tracing.object, fl, wl)
+def _pupil_area(vignetting: tuple) -> float:
+    _, _, ax, ay = vignetted_pupil(vignetting)
+    return ax * ay
+
+
+def _reach(passes) -> float:
+    """The largest t in 0..1 up to which ``passes(t)`` holds (t = 0 does),
+    to 1e-8, less the margin; 1 when it holds throughout."""
+    low, high = 0.0, 1.0
+    for _ in range(4):
+        t = np.linspace(low, high, 101)
+        good = passes(t)
+        if good.all():
+            return 1.0 if high == 1.0 else max(high - _PUPIL_MARGIN, 0.0)
+        k = max(int(np.argmin(good)), 1)
+        low, high = float(t[k - 1]), float(t[k])
+    return max(low - _PUPIL_MARGIN, 0.0)
+
+
+def _narrow(probe: _Probe, k: int, lens: LensData, label: str) -> None:
+    """Reduce the pupil of field ``k`` to an ellipse that ``lens`` passes at
+    every wavelength. ``label`` names the perturbation ("" = none)."""
+    where = f"{label}: " if label else ""
+    hx, hy, _ = probe.points[k]
+    system = _merit_system(lens).model_copy(update={"object": probe.tracing_object})
+    traces = []
+    for wl, _ in probe.wavelengths:
+        seq = rt.build_sequence(system, wl)
+        traces.append((wl, seq, rt.first_order(system, seq=seq)))
+
+    def passes(px, py) -> np.ndarray:
+        """Which rays have a path difference (see :func:`residuals`)."""
+        good = np.ones(np.shape(px), dtype=bool)
+        for wl, seq, fo in traces:
+            try:
+                good &= rt.opd(system, hx, hy, px, py, wl, seq=seq, fo=fo)[1]
+            except ValueError as e:
+                raise ValueError(
+                    f"{where}the chief ray of field {k + 1} does not pass the lens"
+                ) from e
+        return good
+
+    cx, cy, ax, ay = vignetted_pupil(probe.pupils[k])
+    if not passes(np.array([cx]), np.array([cy])).all():
+        raise ValueError(
+            f"{where}the centre of the pupil of field {k + 1} does not pass the lens"
+        )
+    # how far the pupil reaches along +x, -x, +y, -y
+    right, left, up, down = (
+        _reach(lambda t: passes(cx + ax * ux * t, cy + ay * uy * t))
+        for ux, uy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+    )
+    # the ellipse through those points, shrunk about the centre if a ray
+    # between the axes still fails
+    gx, gy, _ = gaussian_pupil(8)
+    th = np.arange(48) * (2 * np.pi / 48)
+    ux, uy = np.append(gx, np.cos(th)), np.append(gy, np.sin(th))
+
+    def ellipse_passes(scale: float) -> bool:
+        x = scale * ((right - left) / 2 + (right + left) / 2 * ux)
+        y = scale * ((up - down) / 2 + (up + down) / 2 * uy)
+        return bool(passes(cx + ax * x, cy + ay * y).all())
+
+    scale = 1.0
+    if not ellipse_passes(1.0):
+        low, high = 0.0, 1.0
+        for _ in range(24):
+            mid = (low + high) / 2
+            low, high = (mid, high) if ellipse_passes(mid) else (low, mid)
+        scale = low
+    pupil = (
+        1 - (cx + ax * scale * right),
+        1 + (cx - ax * scale * left),
+        1 - (cy + ay * scale * up),
+        1 + (cy - ay * scale * down),
+    )
+    area = _pupil_area(pupil)
+    if label and area < (1 - _MAX_PUPIL_LOSS) * probe.nominal_areas[k]:
+        raise ValueError(
+            f"{label}: at this limit the lens loses much of the light of field "
+            f"{k + 1} that it passes as designed; use a smaller limit"
+        )
+    if area < 1e-3 or pupil == probe.pupils[k]:
+        raise ValueError(f"{where}rays of field {k + 1} do not pass the lens")
+    probe.pupils[k] = pupil
+    if not label:
+        probe.nominal_areas[k] = area
 
 
 def residuals(lens: LensData, probe: _Probe) -> np.ndarray:
     """Weighted wavefront residual vector (waves): sum of squares is the
     composite mean-square wavefront error. Raises ValueError when rays fail."""
+    fields = probe.fields
     system = _merit_system(lens).model_copy(update={"object": probe.tracing_object})
     blocks = []
     for wl, ww in probe.wavelengths:
         seq = rt.build_sequence(system, wl)
         fo = rt.first_order(system, seq=seq)
-        for hx, hy, wf, px, py, w in probe.fields:
-            W, ok, _ = rt.opd(system, hx, hy, px, py, wl, seq=seq, fo=fo)
+        for k, (hx, hy, wf, px, py, w) in enumerate(fields):
+            try:
+                W, ok, _ = rt.opd(system, hx, hy, px, py, wl, seq=seq, fo=fo)
+            except ValueError as e:  # the chief ray fails
+                raise _Blocked(k) from e
             if not np.all(ok):
-                raise ValueError("Rays fail in the perturbed system")
+                raise _Blocked(k)
             # remove piston and tilt (weighted least squares)
             A = np.stack([np.ones_like(px), px, py], axis=1)
             sw = np.sqrt(w)
             coef = np.linalg.lstsq(A * sw[:, None], W * sw, rcond=None)[0]
             blocks.append(np.sqrt(wf * ww) * sw * (W - A @ coef) / wl)
     return np.concatenate(blocks)
+
+
+def _fitted_residuals(label: str, lens: LensData, probe: _Probe) -> np.ndarray:
+    """:func:`residuals`, reducing the pupil of any field whose rays fail."""
+    while True:
+        try:
+            return residuals(lens, probe)
+        except _Blocked as e:
+            _narrow(probe, e.field_index, lens, label)
+
+
+def _traced(
+    nominal: LensData, cases: Sequence[tuple[str, LensData]], probe: _Probe
+) -> list[np.ndarray]:
+    """The residuals of the nominal lens and of each (label, lens), all on
+    one pupil that every one of them passes."""
+    while True:
+        before = list(probe.pupils)
+        out = [
+            _fitted_residuals(label, lens, probe)
+            for label, lens in [("", nominal), *cases]
+        ]
+        if probe.pupils == before:
+            return out
+
+
+def _limit_cases(
+    nominal: LensData,
+    tolerances: Sequence[Tolerance],
+    apertures: list[Optional[float]],
+) -> list[tuple[str, LensData]]:
+    """(label, lens) with each tolerance at +limit, then at -limit."""
+    return [
+        (f"{t.label} at {v:g}", apply(nominal, [(t, v)], apertures=apertures))
+        for t in tolerances
+        for v in (t.limit, -t.limit)
+    ]
+
+
+def _compensator_cases(
+    nominal: LensData, compensators: Sequence[Compensator], step: float
+) -> list[tuple[str, LensData]]:
+    """(label, lens) with each compensator moved by +step, then by -step."""
+    return [
+        (f"compensator {c.kind}", apply(nominal, [], [(c, v)]))
+        for c in compensators
+        for v in (step, -step)
+    ]
+
+
+def _clear_apertures(lens: LensData, probe: _Probe) -> list[Optional[float]]:
+    """Clear semi-diameters over which DLF counts fringes. A listed aperture
+    can reach past the end of its sphere or conic, where there is no surface
+    to test: the height of the probe's rays then replaces it."""
+    surfaces = resolve(lens).surfaces
+    out = [s.semi_diameter for s in surfaces]
+    beyond = [
+        i
+        for i, s in enumerate(surfaces)
+        if s.radius
+        and s.semi_diameter
+        and (1 + s.conic) * (s.semi_diameter / s.radius) ** 2 >= 1
+    ]
+    if not beyond:
+        return out
+    resolved = resolve(lens, fill_apertures=False)
+    system, labels = _build(resolved, _stop_semi(resolved), placeholder=True)
+    system = system.model_copy(update={"object": probe.tracing_object})
+    heights = dict.fromkeys(beyond, 0.0)
+    for wl, _ in probe.wavelengths:
+        seq = rt.build_sequence(system, wl)
+        fo = rt.first_order(system, seq=seq)
+        for hx, hy, _, px, py, _ in probe.fields:
+            b, _, _ = rt.trace_field_rays(
+                system, hx, hy, px, py, wavelength=wl, seq=seq, fo=fo, clip=False
+            )
+            for i in beyond:
+                k = _seq_index(seq, labels, i)
+                if k is None:
+                    continue
+                at = seq.surfaces[k]
+                points = b.points[b.valid, k + 1]
+                local, _ = rt._to_local(
+                    at.origin, at.rotation, points, np.zeros_like(points)
+                )
+                h = np.hypot(local[:, 0], local[:, 1]).max(initial=0.0)
+                heights[i] = max(heights[i], float(h))
+    for i, h in heights.items():
+        out[i] = h or None
+    return out
 
 
 def _field_index(probe: _Probe) -> np.ndarray:
@@ -407,23 +670,22 @@ def sensitivity_residuals(
     small (in the spirit of Code V's SAB optimization).
     """
     compensators = list(compensators if compensators is not None else [Compensator()])
-    nominal = freeze(lens)
-    apertures = [s.semi_diameter for s in resolve(lens).surfaces]
-    probe = _probe(nominal, rings)
-    r0 = residuals(nominal, probe)
+    nominal = _open_contacts(freeze(lens))
+    probe = _Probe(nominal, rings)
+    _fitted_residuals("", nominal, probe)
+    step = 1e-5
+    cases = _compensator_cases(nominal, compensators, step)
+    n = len(cases)
+    cases += _limit_cases(nominal, tolerances, _clear_apertures(lens, probe))
+    r0, *traced = _traced(nominal, cases, probe)
     G = np.zeros((r0.size, len(compensators)))
-    for k, c in enumerate(compensators):
-        step = 1e-5
-        rp = residuals(apply(nominal, [], [(c, step)]), probe)
-        rm = residuals(apply(nominal, [], [(c, -step)]), probe)
+    for k, (rp, rm) in enumerate(zip(traced[:n:2], traced[1:n:2])):
         G[:, k] = (rp - rm) / (2 * step)
     limits = [c.limit for c in compensators]
     (r0c,), _ = _compensate(r0[None, :], G, limits)
     ms0 = float(np.sum(r0c**2))
     out = []
-    for t in tolerances:
-        rp = residuals(apply(nominal, [(t, t.limit)], apertures=apertures), probe)
-        rm = residuals(apply(nominal, [(t, -t.limit)], apertures=apertures), probe)
+    for rp, rm in zip(traced[n::2], traced[n + 1 :: 2]):
         comp, _ = _compensate(np.stack([rp, rm]), G, limits)
         d = 0.5 * float(np.sum(comp[0] ** 2) + np.sum(comp[1] ** 2)) - ms0
         out.append(math.sqrt(max(d, 0.0)))
@@ -440,6 +702,10 @@ class ToleranceAnalysis:
     predicted_fields: list  # percentiles per field
     compensators: list  # adjustment statistics
     trials: int
+    #: vignetting factors (vux, vlx, vuy, vly) of the pupil used per field
+    vignetting: list = field(default_factory=list)
+    #: fields (from 1) whose pupil was reduced to what the lens passes
+    reduced_fields: list = field(default_factory=list)
     # model, for inverse sensitivity
     _r0: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0))
     _A: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0))
@@ -460,6 +726,8 @@ class ToleranceAnalysis:
             "predicted_fields": self.predicted_fields,
             "compensators": self.compensators,
             "trials": self.trials,
+            "vignetting": self.vignetting,
+            "reduced_fields": self.reduced_fields,
         }
 
 
@@ -474,28 +742,26 @@ def analyze(
 ) -> ToleranceAnalysis:
     """Sensitivity table and predicted performance distribution."""
     compensators = list(compensators if compensators is not None else [Compensator()])
-    nominal = freeze(lens)
-    apertures = [s.semi_diameter for s in resolve(lens).surfaces]
-    probe = _probe(nominal, rings)
+    nominal = _open_contacts(freeze(lens))
+    probe = _Probe(nominal, rings)
+    _fitted_residuals("", nominal, probe)
     fidx = _field_index(probe)
     fw = np.array([f[2] for f in probe.fields])
-    r0 = residuals(nominal, probe)
+    cases = _compensator_cases(nominal, compensators, compensator_step)
+    n = len(cases)
+    cases += _limit_cases(nominal, tolerances, _clear_apertures(lens, probe))
+    r0, *rest = _traced(nominal, cases, probe)
     m = r0.size
     G = np.zeros((m, len(compensators)))
-    for k, c in enumerate(compensators):
-        rp = residuals(apply(nominal, [], [(c, compensator_step)]), probe)
-        rm = residuals(apply(nominal, [], [(c, -compensator_step)]), probe)
+    for k, (rp, rm) in enumerate(zip(rest[:n:2], rest[1:n:2])):
         G[:, k] = (rp - rm) / (2 * compensator_step)
     limits = [c.limit for c in compensators]
     A = np.zeros((len(tolerances), m))
     B = np.zeros((len(tolerances), m))
-    traced = []
-    for k, t in enumerate(tolerances):
-        rp = residuals(apply(nominal, [(t, t.limit)], apertures=apertures), probe)
-        rm = residuals(apply(nominal, [(t, -t.limit)], apertures=apertures), probe)
+    traced = list(zip(rest[n::2], rest[n + 1 :: 2]))
+    for k, (t, (rp, rm)) in enumerate(zip(tolerances, traced)):
         A[k] = (rp - rm) / (2 * t.limit)
         B[k] = (rp + rm - 2 * r0) / (2 * t.limit**2)
-        traced.append((rp, rm))
     (r0c,), Z0 = _compensate(r0[None, :], G, limits)
     base = float(np.linalg.norm(r0c))
     rows = []
@@ -567,6 +833,8 @@ def analyze(
             for k, c in enumerate(compensators)
         ],
         trials=trials,
+        vignetting=list(probe.pupils),
+        reduced_fields=probe.reduced_fields,
         _r0=r0,
         _A=A,
         _B=B,
@@ -634,9 +902,16 @@ def monte_carlo(
     from scipy.optimize import minimize, minimize_scalar
 
     compensators = list(compensators if compensators is not None else [Compensator()])
-    nominal = freeze(lens)
-    apertures = [s.semi_diameter for s in resolve(lens).surfaces]
-    probe = _probe(nominal, rings)
+    nominal = _open_contacts(freeze(lens))
+    probe = _Probe(nominal, rings)
+    _fitted_residuals("", nominal, probe)
+    apertures = _clear_apertures(lens, probe)
+    for t in tolerances:
+        try:
+            for label, L in _limit_cases(nominal, [t], apertures):
+                _fitted_residuals(label, L, probe)
+        except ValueError:
+            pass  # trials near a limit the lens cannot take count as failed
     rng = np.random.default_rng(seed)
     D = np.stack([_draw(t, rng, trials) for t in tolerances], axis=1)
     values, failed, adjust = [], 0, []
@@ -689,6 +964,8 @@ def monte_carlo(
             else {}
         ),
         "compensation": adjust,
+        "vignetting": list(probe.pupils),
+        "reduced_fields": probe.reduced_fields,
     }
 
 
@@ -739,15 +1016,18 @@ def default_tolerances(
                 out.append(Tolerance(kind="DLF", surface=i, limit=fringes))
             if i < last:
                 out.append(Tolerance(kind="DLT", surface=i, limit=thickness))
-                out.append(Tolerance(kind="DLN", surface=i, limit=index))
-                vd = abbe_number(s.material) if s.material else None
-                if vd:
-                    out.append(
-                        Tolerance(kind="DLV", surface=i, limit=abbe_fraction * vd)
-                    )
+                if s.material != "MIRROR":
+                    out.append(Tolerance(kind="DLN", surface=i, limit=index))
+                    vd = abbe_number(s.material) if s.material else None
+                    if vd:
+                        out.append(
+                            Tolerance(kind="DLV", surface=i, limit=abbe_fraction * vd)
+                        )
             if i > first:
                 out.append(Tolerance(kind="TRX", surface=i, limit=surface_tilt))
                 out.append(Tolerance(kind="TRY", surface=i, limit=surface_tilt))
+        if any(lens.surfaces[i].material == "MIRROR" for i in range(first, last + 1)):
+            continue  # element tolerances do not span mirrors (see _check)
         misalign: tuple[tuple[ToleranceKind, float], ...] = (
             ("DLX", element_decenter),
             ("DLY", element_decenter),

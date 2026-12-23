@@ -2,8 +2,9 @@
  * Diffraction MTF (wavelength-weighted) for the field table: tangential and
  * sagittal curves with the diffraction limit, MTF through focus at one
  * frequency, and MTF across the field at chosen frequencies. "Hopkins"
- * integrates the pupil overlap directly with the real wavefront; "FFT"
- * autocorrelates the sampled pupil. The two are independent checks.
+ * integrates the pupil overlap directly; "FFT" autocorrelates the sampled
+ * pupil. The two are independent checks. "Automatic" is Hopkins, or the FFT
+ * where surfaces block some of the rays.
  */
 
 import { useState } from "react";
@@ -41,7 +42,7 @@ export function parseFrequencies(text: string): number[] {
 
 export function MtfPlot({ system }: MtfPlotProps) {
   const [field, setField] = useState(0);
-  const [method, setMethod] = useState<MtfMethod>("fft");
+  const [method, setMethod] = useState<MtfMethod>("auto");
   const [focusFreq, setFocusFreq] = useState("50");
   const [fieldFreqs, setFieldFreqs] = useState("10, 30, 50");
   const nFields = fieldCount(system);
@@ -155,7 +156,7 @@ export function MtfPlot({ system }: MtfPlotProps) {
         </label>
         <label
           className="flex items-center gap-1 text-gray-600"
-          title="FFT: autocorrelation of the sampled pupil. Hopkins: direct integration over the pupil overlap with the real wavefront at each point (slower, more precise)."
+          title="Hopkins: direct integration over the pupil overlap (more precise, but slow where surfaces block rays). FFT: autocorrelation of the sampled pupil. Automatic: Hopkins, or the FFT where surfaces block rays."
         >
           Method
           <select
@@ -164,6 +165,7 @@ export function MtfPlot({ system }: MtfPlotProps) {
             onChange={(e) => setMethod(e.target.value as MtfMethod)}
             className="border border-gray-200 rounded px-1 py-0.5"
           >
+            <option value="auto">Automatic</option>
             <option value="fft">FFT</option>
             <option value="hopkins">Hopkins</option>
           </select>
@@ -176,6 +178,21 @@ export function MtfPlot({ system }: MtfPlotProps) {
             MTF, field {f + 1}
             {curves.data &&
               ` — cutoff ${curves.data.cutoff_cyc_per_mm.toFixed(0)} cycles/mm`}
+            {curves.data && (
+              <span
+                className="font-normal text-gray-500"
+                data-testid="mtf-method"
+              >
+                {" "}
+                ({curves.data.method === "fft" ? "FFT" : "Hopkins"}
+                {curves.data.resolved === false && (
+                  <span className="text-amber-600">
+                    ; the wavefront is too steep for an accurate MTF
+                  </span>
+                )}
+                )
+              </span>
+            )}
           </h4>
           {curves.data && (
             <ExportButton svgId="mtf-curves" filename="mtf-curves" />

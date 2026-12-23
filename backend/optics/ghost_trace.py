@@ -32,6 +32,7 @@ import numpy as np
 
 from . import raytrace as rt
 from .coatings.transfer_matrix import reflection_transmission
+from .diffraction import AIRY_RADIUS
 from .fields import gaussian_pupil, resolve_fields
 from .models import OpticalSystem
 from .polarization_trace import _layers, _surface_normals
@@ -143,7 +144,7 @@ def ghost_analysis(
     Pm, Dm = at_image(main, seq)
     _, _, r_main, _ = _spot(Pm, Dm, main.valid) if main.valid.any() else (0, 0, 0, 0)
     na = max(abs(fo.na_image), 1e-12)
-    r_main = max(r_main, 0.61 * wl / na)
+    r_main = max(r_main, AIRY_RADIUS * wl / na)
 
     refract = [n for n, s in enumerate(seq.surfaces) if s.kind == "refract"]
     ghosts: list[dict] = []

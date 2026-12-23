@@ -10,7 +10,7 @@ Two kinds of result are provided:
       PSF:  I(r) = [2 J1(x)/x]^2,      x = 2 pi NA r / lambda
       EE:   E(r) = 1 - J0(x)^2 - J1(x)^2
       MTF:  (2/pi)(acos u - u sqrt(1 - u^2)),  u = nu / nu_c,  nu_c = 2 NA / lambda
-      Airy radius (first zero) = 0.61 lambda / NA = 1.22 lambda N_w
+      Airy radius (first zero) = 0.6098 lambda / NA = 1.2197 lambda N_w
 
   with N_w = 1/(2 NA) the working F-number.
 
@@ -27,12 +27,16 @@ import math
 from typing import Optional
 
 import numpy as np
-from scipy.special import j0, j1
+from scipy.special import j0, j1, jn_zeros
 
 from .models import OpticalSystem
 from . import pupil as pp
 
 MARECHAL_STREHL = 0.8
+
+#: Radius of the Airy pattern's first dark ring in units of lambda / NA
+#: (0.6098...; twice that in units of lambda N): first zero of J1 / (2 pi).
+AIRY_RADIUS = float(jn_zeros(1, 1)[0]) / (2.0 * math.pi)
 
 
 # ---------------------------------------------------------------------------
@@ -82,9 +86,9 @@ def airy_disk_radius(
     f_number: Optional[float] = None,
     wavelength: Optional[float] = None,
 ) -> float:
-    """Radius of the first dark ring, 0.61 lambda / NA (meters)."""
+    """Radius of the first dark ring, 0.6098 lambda / NA (meters)."""
     wl = _wavelength(system, wavelength)
-    return 0.61 * wl / _na(system, na, f_number, wl)
+    return AIRY_RADIUS * wl / _na(system, na, f_number, wl)
 
 
 def psf(
@@ -99,7 +103,7 @@ def psf(
     wl = _wavelength(system, wavelength)
     a = _na(system, na, f_number, wl)
     if max_radius is None:
-        max_radius = 4.0 * 0.61 * wl / a
+        max_radius = 4.0 * AIRY_RADIUS * wl / a
     r = np.linspace(0.0, max_radius, num_points)
     x = 2.0 * math.pi * a * r / wl
     intensity = np.ones_like(x)
@@ -128,7 +132,7 @@ def encircled_energy(
     if radius is not None:
         return {"radius": float(radius), "energy": [float(frac(radius))]}
     if max_radius is None:
-        max_radius = 3.0 * 0.61 * wl / a
+        max_radius = 3.0 * AIRY_RADIUS * wl / a
     r = np.linspace(0.0, max_radius, num_points)
     return {"r": r, "energy": frac(r)}
 
@@ -180,12 +184,13 @@ def otf(
 # ---------------------------------------------------------------------------
 
 
-def _radial_profile(psf2d: np.ndarray, x: np.ndarray, num_points: int):
-    X, Y = np.meshgrid(x, x)
+def _radial_profile(res: pp.PSFResult, num_points: int):
+    psf2d = res.intensity
+    X, Y = res.points()
     w = psf2d / psf2d.sum()
     cx, cy = float((X * w).sum()), float((Y * w).sum())
     R = np.hypot(X - cx, Y - cy)
-    rmax = 0.5 * (x[-1] - x[0]) * 0.9
+    rmax = 0.9 * res.window
     edges = np.linspace(0.0, rmax, num_points + 1)
     idx = np.digitize(R.ravel(), edges) - 1
     sel = (idx >= 0) & (idx < num_points)
@@ -210,15 +215,16 @@ def system_diffraction(
     """
     g = pp.wavefront_grid(system, field_fraction, grid, wavelength)
     pres = pp.psf(g, pad=4)
-    r, prof, enc = _radial_profile(pres.intensity, pres.x, num_points)
+    r, prof, enc = _radial_profile(pres, num_points)
     mres = pp.mtf(g)
     keep = mres.frequency <= mres.cutoff
+    stats = pp.pupil_statistics(system, field_fraction, g.wavelength)
     return {
         "field_fraction": field_fraction,
         "wavelength": g.wavelength,
         "na_image": g.na_image,
-        "strehl_ratio": pres.strehl,
-        "rms_wavefront": g.rms,
+        "strehl_ratio": stats.strehl,
+        "rms_wavefront": stats.rms,
         "peak_to_valley_wavefront": g.peak_to_valley,
         "psf": {"r": r, "intensity": prof},
         "encircled_energy": {"r": r, "energy": enc},
@@ -242,18 +248,18 @@ def diffraction_limited_check(
     """
     from .analysis import real_spot
 
-    g = pp.wavefront_grid(system, field_fraction, 64)
-    strehl = pp.strehl_ratio(g)
-    airy = 0.61 * g.wavelength / g.na_image
+    wavelength = system.analysis_settings.wavelength
+    stats = pp.pupil_statistics(system, field_fraction)
+    airy = AIRY_RADIUS * wavelength / pp.image_space_na(system)
     _, rms_spot, _, _, _ = real_spot(system, field_fraction)
     return {
         "airy_disk_radius": airy,
         "rms_spot_radius": rms_spot,
-        "strehl_ratio": strehl,
-        "rms_wavefront": g.rms,
-        "rms_wavefront_waves": g.rms / g.wavelength,
+        "strehl_ratio": stats.strehl,
+        "rms_wavefront": stats.rms,
+        "rms_wavefront_waves": stats.rms / wavelength,
         "criterion": "Strehl >= 0.8 (Marechal)",
-        "is_diffraction_limited": strehl >= MARECHAL_STREHL,
+        "is_diffraction_limited": stats.strehl >= MARECHAL_STREHL,
         "margin": airy / rms_spot if rms_spot > 1e-15 else float("inf"),
     }
 
@@ -306,7 +312,7 @@ def diffraction_analysis(
             "psf": psf(None, a, wl, num_points=num_points),
             "encircled_energy": encircled_energy(None, a, wl, num_points=num_points),
         },
-        "airy_disk_radius": 0.61 * wl / a,
+        "airy_disk_radius": AIRY_RADIUS * wl / a,
         "strehl_ratio": actual["strehl_ratio"],
         "rms_wavefront": actual["rms_wavefront"],
         "na_image": a,

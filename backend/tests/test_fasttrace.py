@@ -363,11 +363,13 @@ def test_kernel_source_matches_numpy_in_python(name, clip, monkeypatch):
     monkeypatch.setattr(ft, "_sag_grad", ft._sag_grad_impl)
     monkeypatch.setattr(ft, "_bracket_root", ft._bracket_root_impl)
     monkeypatch.setattr(ft, "_ideal_opl", ft._ideal_opl_impl)
+    monkeypatch.setattr(ft, "_trace_range", ft._trace_range_impl)
+    monkeypatch.setattr(ft, "_outputs", ft._outputs_impl)
     monkeypatch.setattr(ft, "_signed_len", getattr(ft._signed_len, "py_func", ft._signed_len))
     with np.errstate(all="ignore"):
-        pts, d, opl, valid, img, sopl = ft._kernel_impl(
+        pts, d, opl, valid, img, sopl = ft._serial_impl(
             np.ascontiguousarray(p0, dtype=float), np.ascontiguousarray(d0, dtype=float),
-            *ft._pack(seq), float(seq.wavelength),
+            ft._pack(seq), float(seq.wavelength),
             float(seq.surfaces[0].n_before),
             np.ascontiguousarray(seq.image_origin, dtype=float),
             np.ascontiguousarray(seq.image_rotation, dtype=float), clip,
@@ -422,3 +424,94 @@ def test_bracketing_finds_the_first_crossing_newton_misses():
     assert np.all(np.sign(gap) == np.sign(gap[0]))  # no earlier crossing
     assert abs(hit[2] - surf.shape.sag(hit[:1], hit[1:2])[0]) < 1e-12
 
+
+# --------------------------------------------------------------------------
+# aiming and the merit
+# --------------------------------------------------------------------------
+
+PUPIL = rt.pupil_grid(9)
+
+
+def aim_three_fields(system):
+    seq = rt.build_sequence(system)
+    fo = rt.first_order(system, seq=seq)
+    fields = [(0.0, 0.0), (0.0, 0.7), (0.3, -0.6)]
+    px, py = PUPIL
+    return rt.aim_fields(seq, fo, fields, [px] * 3, [py] * 3), fo
+
+
+def uncompiled(monkeypatch):
+    monkeypatch.setattr(ft, "numba", SimpleNamespace(prange=range))
+    for name in ("_sag_grad", "_bracket_root", "_ideal_opl", "_trace_range",
+                 "_outputs", "_aim_range"):  # fmt: skip
+        monkeypatch.setattr(ft, name, getattr(ft, name + "_impl"))
+    monkeypatch.setattr(ft, "_signed_len", getattr(ft._signed_len, "py_func", ft._signed_len))
+    monkeypatch.setattr(ft, "_aim_serial", ft._aim_serial_impl, raising=False)
+    monkeypatch.setattr(ft, "_aim_parallel", ft._aim_parallel_impl, raising=False)
+
+
+@pytest.mark.parametrize("name", SYSTEMS)
+@pytest.mark.parametrize("source", [pytest.param("compiled", marks=needs_numba), "python"])
+def test_compiled_aiming_matches_numpy(name, source, monkeypatch):
+    s = SYSTEMS[name]()
+    with monkeypatch.context() as m, np.errstate(all="ignore"):
+        if source == "python":
+            uncompiled(m)
+            m.setattr(ft, "AVAILABLE", True)
+            m.setattr(rt, "trace_bundle", numpy_trace)
+        (p, d, conv), fo = aim_three_fields(s)
+    monkeypatch.setattr(ft, "AVAILABLE", False)
+    (p_ref, d_ref, conv_ref), _ = aim_three_fields(s)
+    assert np.array_equal(conv, conv_ref) and conv.any()
+    # 1e-12 of the pupil, or round-off in the absolute coordinates (the
+    # six-element lens sits 1e5 m from the origin)
+    atol = 1e-12 * fo.entrance_pupil_semi_diameter + np.spacing(np.abs(p_ref).max())
+    np.testing.assert_allclose(p[conv], p_ref[conv], rtol=0, atol=atol)
+    np.testing.assert_allclose(d[conv], d_ref[conv], rtol=0, atol=1e-12)
+
+
+def numpy_trace(seq, p0, d0, clip=True):
+    with np.errstate(all="ignore"):
+        return rt._trace_bundle(seq, p0, d0, clip)
+
+
+@pytest.mark.parametrize("name", ["six_element", "ideal_lens_finite_conjugates", "strong_aspheres"])
+def test_fields_aimed_together_match_fields_aimed_alone(name):
+    s = SYSTEMS[name]()
+    (p, d, conv), fo = aim_three_fields(s)
+    seq = rt.build_sequence(s)
+    n = PUPIL[0].size
+    for k, (hx, hy) in enumerate([(0.0, 0.0), (0.0, 0.7), (0.3, -0.6)]):
+        one = rt.aim_rays(seq, fo, hx, hy, *PUPIL)
+        for all_, alone in zip((p, d, conv), one):
+            assert np.array_equal(all_[k * n : (k + 1) * n], alone)
+
+
+@needs_numba
+@pytest.mark.parametrize("name", ["six_element", "tilted", "strong_aspheres"])
+def test_serial_and_parallel_merits_are_identical(name, monkeypatch):
+    from optics.merit import transverse_residuals
+
+    s = SYSTEMS[name]()
+    results = []
+    for work in (10**12, 0):  # all serial, then all parallel
+        monkeypatch.setattr(ft, "PARALLEL_MIN_WORK", work)
+        results.append(transverse_residuals(s, rings=4))
+    assert np.array_equal(*results)
+
+
+@needs_numba
+@pytest.mark.parametrize("reference", ["chief", "centroid"])
+@pytest.mark.parametrize("lens_id", ["us10330892-ex1", "us4707085-ex1", "us7046458-ex1"])
+def test_compiled_merit_matches_numpy(lens_id, reference, monkeypatch):
+    # the merit's own system, solves applied; US 7,046,458 loses rays there,
+    # which both paths must count alike
+    from optics.merit import transverse_residuals
+    from tests.corpus import build_lens, corpus_entries
+
+    entry = next(e for e in corpus_entries() if e["id"] == lens_id)
+    s = ld._merit_system(build_lens(entry))
+    fast = transverse_residuals(s, 3, reference)
+    monkeypatch.setattr(ft, "AVAILABLE", False)
+    slow = transverse_residuals(s, 3, reference)
+    np.testing.assert_allclose(fast, slow, rtol=1e-12, atol=2e-13)

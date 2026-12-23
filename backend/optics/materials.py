@@ -118,29 +118,6 @@ class Material:
     internal_transmittance_10mm: Optional[dict] = None  # {nm: tau}
     notes: str = ""
 
-    def absorption_coefficient(self, wavelength: float) -> float:
-        """
-        Bulk absorption coefficient alpha (1/m) at a wavelength (meters) from
-        the vendor's internal transmittance of a 10 mm sample,
-        alpha = -ln(tau) / 0.01, interpolated linearly in alpha between the
-        tabulated wavelengths. Raises ValueError outside the tabulated range
-        or when the vendor publishes no data.
-        """
-        import numpy as np
-
-        t = self.internal_transmittance_10mm
-        if not t:
-            raise ValueError(f"No published internal transmittance for '{self.name}'")
-        wl = np.array(sorted(float(k) for k in t))
-        alpha = np.array([-math.log(max(t[str(int(w))], 1e-12)) / 0.01 for w in wl])
-        x = wavelength * 1e9
-        if not wl[0] <= x <= wl[-1]:
-            raise ValueError(
-                f"{self.name}: {x:.0f} nm is outside the tabulated "
-                f"transmittance range {wl[0]:.0f}-{wl[-1]:.0f} nm"
-            )
-        return float(np.interp(x, wl, alpha))
-
     # Backward-compatible views of the dispersion constants
     @property
     def sellmeier_b(self) -> list:

@@ -174,16 +174,17 @@ def _pack(seq):
     return packed
 
 
-#: Rays per call above which the parallel kernel is used. Below it the
-#: serial kernel avoids thread start-up (about 0.5 ms per call), which
-#: dominates small traces such as ray aiming and optimizer merits.
-PARALLEL_MIN_RAYS = 4096
+#: Rays times surfaces per call from which the parallel kernels are used.
+#: Below it the serial ones avoid waking the threads (about 0.1 ms per call).
+PARALLEL_MIN_WORK = 1500
 
 
-def _sag_grad_impl(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn):
+def _sag_grad_impl(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn, j):
     """Sag and its x and y derivatives for a shape that is not a pure
     conic: the operations of Conicoid._radial, QAsphere._radial,
-    XYPolynomialShape and YToroid in optics.raytrace."""
+    XYPolynomialShape and YToroid in optics.raytrace. The coefficient
+    arrays hold every surface; this is surface ``j``. (A view of one row
+    per call would cost an atomic reference count that all threads share.)"""
     if sk == _TOROID:
         arg = 1.0 - (1.0 + kj) * cj**2 * y * y
         root = np.sqrt(arg) if arg >= 0.0 else np.nan
@@ -203,27 +204,32 @@ def _sag_grad_impl(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn):
     if sk == _RADIAL:
         r = np.sqrt(r2)
         ds = cj * r / root
-        for m in range(cn[0]):
-            p = 2 * m + 4
-            s += ev[m] * r**p
-            ds += p * ev[m] * r ** (p - 1)
-        for m in range(cn[1]):
-            p = 2 * m + 1
-            s += od[m] * r**p
-            ds += p * od[m] * r ** (p - 1)
+        # Horner's rule in r^2 for the terms r^4, r^6, ... and r, r^3, ...
+        P = Q = 0.0
+        for m in range(cn[j, 0] - 1, -1, -1):
+            P = P * r2 + ev[j, m]
+            Q = Q * r2 + (2 * m + 4) * ev[j, m]
+        s += r2 * r2 * P
+        ds += r * r2 * Q
+        P = Q = 0.0
+        for m in range(cn[j, 1] - 1, -1, -1):
+            P = P * r2 + od[j, m]
+            Q = Q * r2 + (2 * m + 1) * od[j, m]
+        s += r * P
+        ds += Q
         if r > 0.0:
             return s, ds * x / r, ds * y / r
         return s, 0.0, 0.0
     if sk == _QBFS or sk == _QCON:
         r = np.sqrt(r2)
         ds = cj * r / root
-        if cn[0] > 0:
+        if cn[j, 0] > 0:
             xx = r2 / (rnj * rnj)
             D = 0.0
             Dp = 0.0
-            for m in range(cn[0] - 1, -1, -1):  # Horner, with the derivative
+            for m in range(cn[j, 0] - 1, -1, -1):  # Horner, with the derivative
                 Dp = Dp * xx + D
-                D = D * xx + ev[m]
+                D = D * xx + ev[j, m]
             if sk == _QBFS:
                 arg0 = 1.0 - cj * cj * r2
                 phi = np.sqrt(arg0) if arg0 >= 0.0 else np.nan
@@ -243,8 +249,8 @@ def _sag_grad_impl(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn):
     g = cj / root
     gx, gy = g * x, g * y
     u, v = x / rnj, y / rnj
-    for m in range(cn[2]):
-        pi, pj, a = ij[m, 0], ij[m, 1], xa[m]
+    for m in range(cn[j, 2]):
+        pi, pj, a = ij[j, m, 0], ij[j, m, 1], xa[j, m]
         s += a * u**pi * v**pj
         if pi:
             gx += a * pi * u ** (pi - 1) * v**pj / rnj
@@ -295,12 +301,12 @@ _POLISH_STEPS = 5
 
 
 def _bracket_root_impl(
-    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t0, ev, od, ij, xa, rnj, cn
+    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t0, ev, od, ij, xa, rnj, cn, j
 ):
     """First root of z(t) - sag(t) along the ray about the vertex-plane
     crossing t0 (see raytrace._bracket_root); NaN when there is none."""
     sq_, _, _ = _sag_grad(
-        sk, cj, kj, lx + t0 * ldx, ly + t0 * ldy, ev, od, ij, xa, rnj, cn
+        sk, cj, kj, lx + t0 * ldx, ly + t0 * ldy, ev, od, ij, xa, rnj, cn, j
     )
     if np.isfinite(sq_) and abs(ldz) > 1e-12:
         span = (2.0 * abs(sq_) + 1e-12) / abs(ldz)
@@ -309,13 +315,13 @@ def _bracket_root_impl(
     ta = max(0.0, t0 - span)
     h = (t0 + span - ta) / _SCAN_STEPS
     sg, _, _ = _sag_grad(
-        sk, cj, kj, lx + ta * ldx, ly + ta * ldy, ev, od, ij, xa, rnj, cn
+        sk, cj, kj, lx + ta * ldx, ly + ta * ldy, ev, od, ij, xa, rnj, cn, j
     )
     fa = (lz + ta * ldz) - sg
     for k in range(1, _SCAN_STEPS + 1):
         tk = ta + k * h
         sg, _, _ = _sag_grad(
-            sk, cj, kj, lx + tk * ldx, ly + tk * ldy, ev, od, ij, xa, rnj, cn
+            sk, cj, kj, lx + tk * ldx, ly + tk * ldy, ev, od, ij, xa, rnj, cn, j
         )
         fk = (lz + tk * ldz) - sg
         if np.isfinite(fa) and np.isfinite(fk) and (fa < 0.0) != (fk < 0.0):
@@ -325,7 +331,18 @@ def _bracket_root_impl(
             for _ in range(_BISECT_STEPS):
                 mid = 0.5 * (lo + hi)
                 sg, _, _ = _sag_grad(
-                    sk, cj, kj, lx + mid * ldx, ly + mid * ldy, ev, od, ij, xa, rnj, cn
+                    sk,
+                    cj,
+                    kj,
+                    lx + mid * ldx,
+                    ly + mid * ldy,
+                    ev,
+                    od,
+                    ij,
+                    xa,
+                    rnj,
+                    cn,
+                    j,
                 )
                 fm = (lz + mid * ldz) - sg
                 if not np.isfinite(fm):
@@ -343,45 +360,16 @@ def _bracket_root_impl(
 _bracket_root = _bracket_root_impl
 
 
-def _kernel_impl(
-    p0,
-    d0,
-    kind,
-    c,
-    k,
-    origin,
-    rot,
-    ident,
-    semi,
-    ap,
-    n1,
-    n2,
-    skind,
-    cnt,
-    even,
-    odd,
-    xyij,
-    xya,
-    rn,
-    phase,
-    pord,
-    hasph,
-    ideal,
-    lam,
-    n_start,
-    img_o,
-    img_R,
-    clip,
-):
-    N = p0.shape[0]
-    M = kind.shape[0]
-    pts = np.zeros((N, M + 2, 3))
-    dout = np.zeros((N, 3))
-    opl_out = np.zeros(N)
-    valid = np.ones(N, dtype=np.bool_)
-    img = np.zeros((N, 3))
-    sopl = np.zeros((N, M + 1))
-    for i in numba.prange(N):
+def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, out):
+    """Trace the rays of the range ``rays`` through the first M surfaces of a
+    packed lens (see _pack), and on to the image plane (img_o, img_R), into
+    the arrays ``out``."""
+    (
+        kind, c, k, origin, rot, ident, semi, ap, n1, n2,
+        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal,
+    ) = lens  # fmt: skip
+    pts, dout, opl_out, valid, img, sopl = out
+    for i in rays:
         px, py, pz = p0[i, 0], p0[i, 1], p0[i, 2]
         dx, dy, dz = d0[i, 0], d0[i, 1], d0[i, 2]
         nn = np.sqrt(dx * dx + dy * dy + dz * dz)
@@ -401,13 +389,12 @@ def _kernel_impl(
                 lx, ly, lz = vx, vy, vz
                 ldx, ldy, ldz = dx, dy, dz
             else:
-                R = rot[j]
-                lx = vx * R[0, 0] + vy * R[1, 0] + vz * R[2, 0]
-                ly = vx * R[0, 1] + vy * R[1, 1] + vz * R[2, 1]
-                lz = vx * R[0, 2] + vy * R[1, 2] + vz * R[2, 2]
-                ldx = dx * R[0, 0] + dy * R[1, 0] + dz * R[2, 0]
-                ldy = dx * R[0, 1] + dy * R[1, 1] + dz * R[2, 1]
-                ldz = dx * R[0, 2] + dy * R[1, 2] + dz * R[2, 2]
+                lx = vx * rot[j, 0, 0] + vy * rot[j, 1, 0] + vz * rot[j, 2, 0]
+                ly = vx * rot[j, 0, 1] + vy * rot[j, 1, 1] + vz * rot[j, 2, 1]
+                lz = vx * rot[j, 0, 2] + vy * rot[j, 1, 2] + vz * rot[j, 2, 2]
+                ldx = dx * rot[j, 0, 0] + dy * rot[j, 1, 0] + dz * rot[j, 2, 0]
+                ldy = dx * rot[j, 0, 1] + dy * rot[j, 1, 1] + dz * rot[j, 2, 1]
+                ldz = dx * rot[j, 0, 2] + dy * rot[j, 1, 2] + dz * rot[j, 2, 2]
             # intersection
             t0 = -lz / ldz if ldz != 0.0 else np.inf
             ok = np.isfinite(t0)
@@ -436,7 +423,7 @@ def _kernel_impl(
                 for _ in range(30):
                     sg, gxs, gys = _sag_grad(
                         sk, cj, kj, lx + t * ldx, ly + t * ldy,
-                        even[j], odd[j], xyij[j], xya[j], rn[j], cnt[j],
+                        even, odd, xyij, xya, rn[j], cnt, j,
                     )  # fmt: skip
                     df = ldz - gxs * ldx - gys * ldy
                     step = (lz + t * ldz - sg) / df if abs(df) > 1e-300 else 0.0
@@ -448,7 +435,7 @@ def _kernel_impl(
                 hx, hy, hz = lx + t * ldx, ly + t * ldy, lz + t * ldz
                 sg, gxs, gys = _sag_grad(
                     sk, cj, kj, hx, hy,
-                    even[j], odd[j], xyij[j], xya[j], rn[j], cnt[j],
+                    even, odd, xyij, xya, rn[j], cnt, j,
                 )  # fmt: skip
                 if not (np.isfinite(sg) and abs(hz - sg) < 1e-9):
                     ok = False
@@ -456,14 +443,14 @@ def _kernel_impl(
                     # Newton did not converge: bracket the first crossing
                     tb = _bracket_root(
                         sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t0,
-                        even[j], odd[j], xyij[j], xya[j], rn[j], cnt[j],
+                        even, odd, xyij, xya, rn[j], cnt, j,
                     )  # fmt: skip
                     for _ in range(_POLISH_STEPS):  # Newton from the bracket
                         if not np.isfinite(tb):
                             break
                         sb, gbx, gby = _sag_grad(
                             sk, cj, kj, lx + tb * ldx, ly + tb * ldy,
-                            even[j], odd[j], xyij[j], xya[j], rn[j], cnt[j],
+                            even, odd, xyij, xya, rn[j], cnt, j,
                         )  # fmt: skip
                         dfb = ldz - gbx * ldx - gby * ldy
                         fb = (lz + tb * ldz) - sb
@@ -476,7 +463,7 @@ def _kernel_impl(
                         bx, by, bz = lx + tb * ldx, ly + tb * ldy, lz + tb * ldz
                         sb, gbx, gby = _sag_grad(
                             sk, cj, kj, bx, by,
-                            even[j], odd[j], xyij[j], xya[j], rn[j], cnt[j],
+                            even, odd, xyij, xya, rn[j], cnt, j,
                         )  # fmt: skip
                         if np.isfinite(sb) and abs(bz - sb) < 1e-9:
                             t, hx, hy, hz, gxs, gys = tb, bx, by, bz, gbx, gby
@@ -599,13 +586,27 @@ def _kernel_impl(
                 px, py, pz = hx + origin[j, 0], hy + origin[j, 1], hz + origin[j, 2]
                 dx, dy, dz = ldx, ldy, ldz
             else:
-                R = rot[j]
-                px = hx * R[0, 0] + hy * R[0, 1] + hz * R[0, 2] + origin[j, 0]
-                py = hx * R[1, 0] + hy * R[1, 1] + hz * R[1, 2] + origin[j, 1]
-                pz = hx * R[2, 0] + hy * R[2, 1] + hz * R[2, 2] + origin[j, 2]
-                dx = ldx * R[0, 0] + ldy * R[0, 1] + ldz * R[0, 2]
-                dy = ldx * R[1, 0] + ldy * R[1, 1] + ldz * R[1, 2]
-                dz = ldx * R[2, 0] + ldy * R[2, 1] + ldz * R[2, 2]
+                px = (
+                    hx * rot[j, 0, 0]
+                    + hy * rot[j, 0, 1]
+                    + hz * rot[j, 0, 2]
+                    + origin[j, 0]
+                )
+                py = (
+                    hx * rot[j, 1, 0]
+                    + hy * rot[j, 1, 1]
+                    + hz * rot[j, 1, 2]
+                    + origin[j, 1]
+                )
+                pz = (
+                    hx * rot[j, 2, 0]
+                    + hy * rot[j, 2, 1]
+                    + hz * rot[j, 2, 2]
+                    + origin[j, 2]
+                )
+                dx = ldx * rot[j, 0, 0] + ldy * rot[j, 0, 1] + ldz * rot[j, 0, 2]
+                dy = ldx * rot[j, 1, 0] + ldy * rot[j, 1, 1] + ldz * rot[j, 1, 2]
+                dz = ldx * rot[j, 2, 0] + ldy * rot[j, 2, 1] + ldz * rot[j, 2, 2]
             nn = np.sqrt(dx * dx + dy * dy + dz * dz)
             dx /= nn
             dy /= nn
@@ -639,7 +640,124 @@ def _kernel_impl(
         opl_out[i] = opl
         dout[i, 0], dout[i, 1], dout[i, 2] = dx, dy, dz
         valid[i] = ok_all
-    return pts, dout, opl_out, valid, img, sopl
+
+
+_trace_range = _trace_range_impl
+
+
+def _outputs_impl(N, M):
+    """Arrays for the points, directions, path, validity, image points and
+    path at each surface of N rays through M surfaces."""
+    return (
+        np.zeros((N, M + 2, 3)),
+        np.zeros((N, 3)),
+        np.zeros(N),
+        np.ones(N, dtype=np.bool_),
+        np.zeros((N, 3)),
+        np.zeros((N, M + 1)),
+    )
+
+
+_outputs = _outputs_impl
+
+
+def _serial_impl(p0, d0, lens, lam, n_start, img_o, img_R, clip):
+    N, M = p0.shape[0], lens[0].shape[0]
+    out = _outputs(N, M)
+    _trace_range(range(0, N, 1), M, p0, d0, lens, lam, n_start, img_o, img_R, clip, out)
+    return out
+
+
+#: Tasks a parallel kernel splits its rays into. Task t takes every
+#: _TASKS-th ray from ray t, so that a field with costlier rays is shared.
+_TASKS = 64
+
+
+# The parallel kernels are functions of their own, not the serial ones
+# compiled with parallel=True: Numba's on-disk cache tells functions apart by
+# name, not by options, and would load whichever was compiled first for both.
+def _parallel_impl(p0, d0, lens, lam, n_start, img_o, img_R, clip):
+    N, M = p0.shape[0], lens[0].shape[0]
+    out = _outputs(N, M)
+    for t in numba.prange(_TASKS):
+        _trace_range(
+            range(t, N, _TASKS), M,
+            p0, d0, lens, lam, n_start, img_o, img_R, clip, out,
+        )  # fmt: skip
+    return out
+
+
+def _aim_range_impl(
+    rays, lens, lam, n_start, M, stop_o, stop_R, infinite, frames, which,
+    tx, ty, h, tol, iterations, a, b, conv,
+):  # fmt: skip
+    """The Newton iteration of raytrace._newton_aim for the rays of the range
+    ``rays``, step for step."""
+    p, d = np.zeros((3, 3)), np.zeros((3, 3))
+    out = _outputs(3, M)
+    pts, valid = out[0], out[3]
+    x, y = np.zeros(3), np.zeros(3)
+    for i in rays:
+        f = which[i]
+        for _ in range(iterations):
+            # the ray and its offsets in a and in b
+            for m in range(3):
+                u = a[i] + h if m == 1 else a[i]
+                v = b[i] + h if m == 2 else b[i]
+                for q in range(3):
+                    o, e1, e2 = frames[f, 0, q], frames[f, 1, q], frames[f, 2, q]
+                    if infinite:
+                        p[m, q] = o + u * e1 + v * e2
+                        d[m, q] = frames[f, 3, q]
+                    else:
+                        p[m, q] = o
+                        d[m, q] = u * e1 + v * e2 + frames[f, 3, q]
+            _trace_range(
+                range(0, 3, 1), M, p, d, lens, lam, n_start, stop_o, stop_R, False, out
+            )
+            for m in range(3):
+                x[m] = y[m] = 0.0
+                for q in range(3):
+                    r = pts[m, M, q] - stop_o[q]
+                    x[m] += r * stop_R[q, 0]
+                    y[m] += r * stop_R[q, 1]
+            ex, ey = x[0] - tx[i], y[0] - ty[i]
+            conv[i] = valid[0] and np.hypot(ex, ey) < tol[f]
+            J11, J21 = (x[1] - x[0]) / h, (y[1] - y[0]) / h
+            J12, J22 = (x[2] - x[0]) / h, (y[2] - y[0]) / h
+            det = J11 * J22 - J12 * J21
+            if abs(det) > 0.0 and (not conv[i] or (valid[1] and valid[2])):
+                da = (J22 * ex - J12 * ey) / det
+                db = (-J21 * ex + J11 * ey) / det
+                if np.isfinite(da) and np.isfinite(db):
+                    a[i] -= da
+                    b[i] -= db
+            if conv[i]:
+                break
+
+
+_aim_range = _aim_range_impl
+
+
+def _aim_serial_impl(
+    lens, lam, n_start, M, stop_o, stop_R, infinite, frames, which,
+    tx, ty, h, tol, iterations, a, b, conv,
+):  # fmt: skip
+    _aim_range(
+        range(0, a.shape[0], 1), lens, lam, n_start, M, stop_o, stop_R, infinite,
+        frames, which, tx, ty, h, tol, iterations, a, b, conv,
+    )  # fmt: skip
+
+
+def _aim_parallel_impl(
+    lens, lam, n_start, M, stop_o, stop_R, infinite, frames, which,
+    tx, ty, h, tol, iterations, a, b, conv,
+):  # fmt: skip
+    for t in numba.prange(_TASKS):
+        _aim_range(
+            range(t, a.shape[0], _TASKS), lens, lam, n_start, M, stop_o, stop_R,
+            infinite, frames, which, tx, ty, h, tol, iterations, a, b, conv,
+        )  # fmt: skip
 
 
 #: Numba's on-disk cache is keyed on this source file. A frozen
@@ -657,29 +775,32 @@ _CACHE = not getattr(sys, "frozen", False) or (
 _LOCK = threading.Lock()
 
 if AVAILABLE:  # pragma: no branch
-    # prange is an ordinary range in the serial compilation
     # error_model "numpy": a division by zero gives inf or nan, as in the
     # NumPy trace, where the kernel does not guard it
     _sag_grad = numba.njit(cache=_CACHE, error_model="numpy")(_sag_grad_impl)
     _bracket_root = numba.njit(cache=_CACHE, error_model="numpy")(_bracket_root_impl)
     _signed_len = numba.njit(cache=_CACHE, error_model="numpy")(_signed_len)
     _ideal_opl = numba.njit(cache=_CACHE, error_model="numpy")(_ideal_opl_impl)
-    _kernel_serial = numba.njit(cache=_CACHE, error_model="numpy")(_kernel_impl)
-    _kernel_parallel = numba.njit(parallel=True, cache=_CACHE, error_model="numpy")(
-        _kernel_impl
-    )
+    _outputs = numba.njit(cache=_CACHE)(_outputs_impl)
+    _trace_range = numba.njit(cache=_CACHE, error_model="numpy")(_trace_range_impl)
+    _kernel_serial = numba.njit(cache=_CACHE)(_serial_impl)
+    _kernel_parallel = numba.njit(parallel=True, cache=_CACHE)(_parallel_impl)
+    _aim_range = numba.njit(cache=_CACHE, error_model="numpy")(_aim_range_impl)
+    _aim_serial = numba.njit(cache=_CACHE)(_aim_serial_impl)
+    _aim_parallel = numba.njit(parallel=True, cache=_CACHE)(_aim_parallel_impl)
 
 
 def trace(seq, p0, d0, clip: bool):
     """(points, directions, opl, valid, image, n_image, surface_opl)."""
     p0 = np.ascontiguousarray(p0, dtype=float)
     d0 = np.ascontiguousarray(d0, dtype=float)
-    kernel = _kernel_parallel if len(p0) >= PARALLEL_MIN_RAYS else _kernel_serial
+    large = len(p0) * len(seq.surfaces) >= PARALLEL_MIN_WORK
+    kernel = _kernel_parallel if large else _kernel_serial
     with _LOCK:
         pts, d, opl, valid, img, sopl = kernel(
             p0,
             d0,
-            *_pack(seq),
+            _pack(seq),
             float(seq.wavelength),
             float(seq.surfaces[0].n_before),
             np.ascontiguousarray(seq.image_origin, dtype=float),
@@ -690,6 +811,33 @@ def trace(seq, p0, d0, clip: bool):
     for s in seq.surfaces:
         n_cur = s.n_after
     return pts, d, opl, valid, img, n_cur, sopl
+
+
+def aim(seq, infinite, frames, which, tx, ty, h, tol, iterations, a, b):
+    """raytrace._newton_aim, compiled: improves a and b in place and returns
+    which rays converged."""
+    conv = np.zeros(len(a), dtype=np.bool_)
+    stop = seq.surfaces[seq.stop_index]
+    # each of the three or so iterations traces three rays
+    large = 9 * len(a) * (seq.stop_index + 1) >= PARALLEL_MIN_WORK
+    with _LOCK:
+        (_aim_parallel if large else _aim_serial)(
+            _pack(seq),
+            float(seq.wavelength),
+            float(seq.surfaces[0].n_before),
+            seq.stop_index + 1,
+            np.ascontiguousarray(stop.origin, dtype=float),
+            np.ascontiguousarray(stop.rotation, dtype=float),
+            bool(infinite), frames, which, tx, ty, float(h), tol,
+            int(iterations), a, b, conv,
+        )  # fmt: skip
+    return conv
+
+
+def use_one_thread() -> None:
+    """Trace on one thread in this process (one of several sharing the cores)."""
+    if AVAILABLE:
+        numba.set_num_threads(1)
 
 
 def warm_up() -> None:
@@ -713,13 +861,16 @@ def warm_up() -> None:
         ],
         wavelengths=[587.6e-9],
     )
-    seq = rt.build_sequence(to_system(lens))
+    system = to_system(lens)
+    seq = rt.build_sequence(system)
+    fo = rt.first_order(system, seq=seq)
     if not supports(seq):
         return
-    for n in (4, PARALLEL_MIN_RAYS):
+    for n in (4, PARALLEL_MIN_WORK):
         p0 = np.zeros((n, 3))
         p0[:, 1] = np.linspace(0.0, 0.004, n)
         p0[:, 2] = -0.01
         d0 = np.zeros((n, 3))
         d0[:, 2] = 1.0
         trace(seq, p0, d0, True)
+        rt.aim_rays(seq, fo, 0.0, 0.0, np.zeros(n), np.zeros(n))

@@ -12,6 +12,8 @@ from typing import Optional, Tuple
 import numpy as np
 from numpy.fft import fft2, ifft2, fftshift, ifftshift
 
+from ..diffraction import AIRY_RADIUS
+
 
 def fresnel_diffraction(
     field: np.ndarray,
@@ -198,7 +200,7 @@ def calculate_diffraction_limit(
     Returns:
         Airy disk radius (m)
     """
-    return 1.22 * wavelength * focal_length / aperture_diameter
+    return 2 * AIRY_RADIUS * wavelength * focal_length / aperture_diameter
 
 
 def point_spread_function(
