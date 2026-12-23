@@ -738,6 +738,11 @@ def lens_substitute_glasses(request: GlassSubstitutionRequest):
     """
     from optics.glass_expert import substitute_glasses
 
+    count = len(request.lens.surfaces)
+    for i in request.surfaces or []:
+        if not 0 <= i < count:
+            raise ValueError(f"Surface {i} does not exist: the lens has {count}")
+
     result = substitute_glasses(
         request.lens,
         surfaces=request.surfaces,
