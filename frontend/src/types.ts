@@ -733,6 +733,10 @@ export interface LensToleranceResult {
     max_change?: number; // largest change from nominal over the builds (m)
   }[];
   trials: number;
+  /** Vignetting factors [vux, vlx, vuy, vly] of the pupil used, per field. */
+  vignetting?: [number, number, number, number][];
+  /** Fields (from 1) analysed on the part of the pupil the lens passes. */
+  reduced_fields?: number[];
   inverse_limits?: {
     tolerance: string;
     limit: number;

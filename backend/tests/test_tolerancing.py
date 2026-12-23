@@ -205,7 +205,7 @@ class TestFastAnalysis:
     def test_model_reproduces_the_traced_limits(self, setup):
         lens, tols, a = setup
         nominal = tl.freeze(lens)
-        probe = tl._probe(nominal, 4)
+        probe = tl._Probe(nominal, 4)
         apertures = [s.semi_diameter for s in ld.resolve(lens).surfaces]
         for k in (0, 5, len(tols) - 1):
             t = tols[k]

@@ -121,6 +121,10 @@ lens:
 - **Inverse sensitivity:** tolerance limits that fit a **Budget** in
   waves.
 
+If the lens cannot pass the whole pupil at some fields, a note names them:
+their results are for the part of the pupil it passes. An error that names a
+tolerance means the lens fails at that limit; use a smaller one.
+
 ## Analysis tabs
 
 | Tab | Contents |

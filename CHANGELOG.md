@@ -77,6 +77,22 @@ All notable changes to this project will be documented in this file.
   still be given, up to 256. Results carry `resolved`, which is false when
   the wavefront is too steep for the method, Hopkins or FFT.
 
+### Fixed (tolerancing)
+- Lenses that do not pass the whole pupil at every field can be toleranced.
+  They stopped with "Rays fail in the perturbed system", 13 of the corpus's
+  lens positions among them. Such fields now use the part of the pupil that
+  the lens passes as designed and at every limit; the results
+  (`reduced_fields`, `vignetting`) and the panel name them. Results of
+  lenses that worked before do not change.
+- A tolerance limit too large for the lens is an error that names it.
+- Fringes on a surface whose clear aperture is listed larger than its
+  sphere are counted over the beam's footprint.
+- The default tolerance set works for lenses with Mangin mirrors.
+
+### Fixed (glass substitution)
+- `/api/lens/substitute-glasses` answers 400, not 500, for a surface number
+  that does not exist.
+
 ### Fixed (optimizer and tolerancer)
 - Rays start near the lens while its clear apertures are not known yet.
   The optimizer and the tolerancer gave such surfaces a 100 m aperture,

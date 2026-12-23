@@ -342,6 +342,9 @@ Returns, all in waves:
   nominal lens's own refocus: its best focus need not be the image plane),
   the `mean`, `std` and `max_abs` over the builds, and `max_change`, the
   largest change from `nominal`;
+- `vignetting`: the vignetting factors `[vux, vlx, vuy, vly]` of the pupil
+  used for each field, and `reduced_fields`: the numbers (from 1) of the
+  fields whose pupil was reduced because the lens does not pass all of it;
 - with `rss_budget`, `inverse_limits`: the limit at which each tolerance
   alone uses an equal share of the budget.
 
@@ -351,7 +354,8 @@ Solves and pickups are frozen before tolerancing.
 
 Same inputs (`trials` ≤ 500). An exact reference: each trial is perturbed
 and traced, and its compensators are re-optimized. Returns the RMS of every
-trial, the mean, std and percentiles, and the compensation applied.
+trial, the mean, std and percentiles, the compensation applied, and
+`vignetting` and `reduced_fields` as above.
 
 #### POST /api/lens/tolerance/defaults
 

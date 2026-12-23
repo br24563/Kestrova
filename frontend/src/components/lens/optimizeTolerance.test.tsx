@@ -326,6 +326,7 @@ describe("LensTolerancePanel", () => {
         { compensator: "back_focus", mean: 0, std: 1e-4, max_abs: 4e-4 },
       ],
       trials: 20000,
+      reduced_fields: [2, 3],
     };
     const fetchMock = mockFetch(result);
     render(<LensTolerancePanel lens={makeLens()} displayUnit="mm" />);
@@ -335,6 +336,7 @@ describe("LensTolerancePanel", () => {
     expect(body.tolerances).toBeNull(); // the backend's default set
     expect(body.compensators).toEqual([{ kind: "back_focus", limit: null }]);
     expect(screen.getByTestId("pct-84.13").textContent).toBe("0.0870");
+    expect(screen.getByRole("note").textContent).toContain("fields 2, 3:");
     // ranked by impact: the index tolerance first
     const rows = screen
       .getByLabelText("Sensitivities")

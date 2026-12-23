@@ -273,6 +273,15 @@ does.
 **Performance** is the RMS wavefront error with piston and tilt removed,
 over the field table and wavelengths, on a Gaussian pupil quadrature.
 
+**Fields that do not pass the whole pupil.** At the edge of the field of many
+lenses the outer rays miss a surface or reflect totally, whatever the clear
+apertures. The pupil of such a field is reduced to the ellipse (Code V's
+vignetting factors) that the lens passes as designed and at every tolerance
+limit, with a margin of 2 % of the pupil, and every trace of the run uses it.
+The result lists these fields. A limit that alone costs more than a quarter
+of a field's pupil is an error naming the tolerance. A stop or cover touching
+the back of an element is moved 1 µm away, so that the element can tilt.
+
 **The fast method** traces each tolerance at ±limit and each compensator by
 central differences. This gives a model of the wavefront residual vector
 that is quadratic in each tolerance (cross terms neglected) and linear in
