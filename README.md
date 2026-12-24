@@ -18,12 +18,12 @@ Electron desktop app. It works the way Code V and Zemax do:
 Results are checked against independent references where the test suite
 has one: closed forms, values printed in 18 patents, and two other
 programs, ray-optics and Optiland, on every corpus lens (first order and
-real rays at the d line). [VALIDATION.md](./VALIDATION.md) lists every
+real rays with both; wavefront, diffraction MTF and every design
+wavelength with Optiland). [VALIDATION.md](./VALIDATION.md) lists every
 comparison and every known difference. Some checks compare the engine
 with itself: regression snapshots, FFT against Hopkins MTF, and
-tolerancing against an exact Monte Carlo run. OPD, MTF and colour are
-not yet compared with another program; see [ROADMAP.md](./ROADMAP.md)
-and [TESTING.md](./TESTING.md).
+tolerancing against an exact Monte Carlo run. See
+[ROADMAP.md](./ROADMAP.md) and [TESTING.md](./TESTING.md).
 
 ## Quick start
 

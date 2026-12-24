@@ -33,6 +33,13 @@ All notable changes to this project will be documented in this file.
   is still reported as such. These fields take longer: up to about 10 s
   in the worst corpus case.
 
+### Added (validation)
+- Colour, wavefront and MTF are compared with Optiland on every corpus lens
+  and reference sample, at every design wavelength and field
+  (VALIDATION.md).
+- The two lenses with odd aspheres now agree with Optiland to 1e-6 mm: it
+  is given every coefficient, which a Zemax file has no room for.
+
 ### Fixed (off-axis MTF and PSF): results change
 - Off-axis MTF, PSF and encircled energy use the field's own pupil scale.
   They used the on-axis numerical aperture for every field, but off axis

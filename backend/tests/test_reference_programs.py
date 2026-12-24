@@ -148,15 +148,11 @@ BACKWARDS = (
     "1e-6 mm. Open: "
     "ROADMAP.md, Finishing Phase A."
 )
-ODD_ASPHERE = (
-    "Zemax odd asphere: Kestrova writes PARM n as the coefficient of r^n "
-    "(not checked against an OpticStudio file, ROADMAP.md A6) and Optiland "
-    "reads it otherwise; ray-optics cannot read Code V's odd polynomial, so "
-    "no second program decides."
-)
 OPTILAND_ONLY = (
     "Optiland alone differs, by up to 1.6e-6 mm on a few rays, while "
-    "ray-optics and Kestrova agree to 3e-10 mm or better on the same rays."
+    "ray-optics and Kestrova agree to 3e-10 mm or better on the same rays. "
+    "With a tighter tolerance for where a ray meets a surface, and aiming its "
+    "own rays, Optiland agrees too (next section)."
 )
 
 #: Comparisons that fail for a known reason. Strict: when one starts to
@@ -177,8 +173,6 @@ KNOWN = {
         for program in PROGRAMS
     },
     ("us6181484-ex1-wide", "optiland"): BACKWARDS,
-    ("phone-camera-us7535658", "optiland"): ODD_ASPHERE,
-    ("us7280289-ex1", "optiland"): ODD_ASPHERE,
     ("us5808804-ex1", "optiland"): OPTILAND_ONLY,
     # rays Optiland traces since 0.7.0 (US 10,330,892, 19 aspheric surfaces)
     ("us10330892-ex1", "optiland"): OPTILAND_ONLY,

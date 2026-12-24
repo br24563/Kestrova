@@ -6,7 +6,8 @@ Write VALIDATION.md, the validation report (ROADMAP.md, Phase A, A10).
 It is generated from the same data the tests check, so it shows what the
 test suite holds, with the numbers: every value a patent states against
 what Kestrova computes (tests/test_corpus_published.py), and Kestrova
-against ray-optics and Optiland (tests/test_reference_programs.py). The
+against ray-optics and Optiland (tests/test_reference_programs.py,
+tests/test_reference_wavefront.py). The
 closed-form checks (tests/test_closed_forms.py and the older closed-form
 files) are listed by what they cover. Regenerate it after any change to the
 corpus or the reference results, and for each release.
@@ -185,6 +186,73 @@ def reference_section() -> list[str]:
     return lines
 
 
+def wavefront_section() -> list[str]:
+    from tests.test_reference_wavefront import (
+        MTF_ABS,
+        OPD_WAVES,
+        RAY_MM,
+        RESULTS,
+        compare,
+    )
+
+    version = next(iter(RESULTS.values()))["version"]
+    lines = [
+        "## Colour, wavefront and MTF against Optiland",
+        "",
+        f"Every corpus lens and reference sample in Optiland {version}, at every "
+        "wavelength its design uses, with Kestrova's index of each medium at that "
+        "wavelength (so this checks how a lens is traced in each colour, not the "
+        "glass catalog). Optiland aims and traces its own rays. Compared, at every "
+        f"field: where rays meet the image surface (threshold {RAY_MM:g} mm), their "
+        f"optical path difference ({OPD_WAVES:g} waves) and the modulus of the "
+        f"diffraction MTF, both by FFT on the same pupil grid ({MTF_ABS:g}). The "
+        "MTF is of the full pupil: no clear aperture but the stop's blocks a ray. "
+        "Optiland is set to Kestrova's reference sphere, through the paraxial exit "
+        "pupil of each wavelength on the chief ray; its own differs off axis and in "
+        "other colours. Kestrova's default MTF method, Hopkins integration, is "
+        "checked against its FFT and closed forms, not here.",
+        "",
+        "| Lens | Wavelengths | Rays compared | Rays, worst (mm) | OPD, worst (waves) | "
+        "MTF, worst | Fields with MTF | |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    missing: dict[str, list[str]] = {}
+    for lens_id in sorted(RESULTS):
+        rows = compare(lens_id)
+        ray, opd, mtf = (
+            max(r[q] for r in rows if r[q] is not None) for q in ("ray", "opd", "mtf")
+        )
+        ok = (
+            ray <= RAY_MM
+            and opd <= OPD_WAVES
+            and mtf <= MTF_ABS
+            and not any(r["wrongly_rejected"] or r["wrongly_accepted"] for r in rows)
+        )
+        with_mtf = sum(r["mtf"] is not None for r in rows)
+        lines.append(
+            f"| {lens_id} | {len({r['wavelength_um'] for r in rows})} | "
+            f"{sum(r['rays'] for r in rows)} | {ray:.1e} | {opd:.1e} | {mtf:.1e} | "
+            f"{with_mtf} of {len(rows)} | {'pass' if ok else 'FAIL'} |"
+        )
+        for r in rows:
+            for reason in r["missing"]:
+                fields = missing.setdefault(reason, [])
+                name = f"{lens_id} field {r['field']}"
+                if name not in fields:
+                    fields.append(name)
+    lines += ["", "Not compared (fields numbered from 0, the axis):", ""]
+    for reason, fields in sorted(missing.items()):
+        lines.append(f"- {reason}. {', '.join(fields)}.")
+    lines += [
+        "",
+        "Kestrova rejects a ray that would travel backwards between two lens surfaces "
+        "and Optiland traces it (see the known differences above). On these lenses "
+        "the compared rays Kestrova rejects are exactly those.",
+        "",
+    ]
+    return lines
+
+
 CLOSED_FORMS = [
     "## Closed forms",
     "",
@@ -209,11 +277,11 @@ CLOSED_FORMS = [
 NOT_YET = [
     "## Not validated yet",
     "",
-    "- Colour: the reference programs are compared at the d line only, because each "
-    "models dispersion from nd and V its own way.",
-    "- Diffraction MTF, PSF and wavefront on real designs, and tolerancing, are "
-    "checked against closed forms and Kestrova's own consistency checks "
-    "(TESTING.md), not yet against another program.",
+    "- The glass catalog's dispersion against another program: both are given "
+    "Kestrova's indices.",
+    "- The PSF on real designs, the MTF of a pupil that clear apertures cut, and "
+    "tolerancing are checked against closed forms and Kestrova's own consistency "
+    "checks (TESTING.md), not yet against another program.",
     "- Tilted and decentered systems: the off-axis three-mirror anastigmat of "
     "US 4,265,510 needs decenter-and-return surfaces (ROADMAP.md, B1).",
     "- Fields of 90 degrees or more (ROADMAP.md, B1).",
@@ -231,7 +299,8 @@ def main() -> None:
         "this file is their summary.",
         "",
     ]
-    lines += published_section() + reference_section() + CLOSED_FORMS + NOT_YET
+    lines += published_section() + reference_section() + wavefront_section()
+    lines += CLOSED_FORMS + NOT_YET
     OUT.write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote {OUT}")
 
