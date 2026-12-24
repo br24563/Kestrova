@@ -44,7 +44,7 @@ trap cleanup SIGINT SIGTERM EXIT
 # Print banner
 echo -e "${BLUE}"
 echo "╔══════════════════════════════════════════════════════════════╗"
-echo "║          Kestrova v0.6.0                                     ║"
+echo "║          Kestrova v0.7.0                                     ║"
 echo "║          ═══════════════════════════════════════             ║"
 echo "║          Free, Professional Optical Design                   ║"
 echo "╚══════════════════════════════════════════════════════════════╝"

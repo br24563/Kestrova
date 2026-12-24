@@ -32,7 +32,7 @@ function Cleanup {
 # Print banner
 Write-Host "" -ForegroundColor Cyan
 Write-Host "╔══════════════════════════════════════════════════════════════╗" -ForegroundColor Cyan
-Write-Host "║          Kestrova v0.6.0                                     ║" -ForegroundColor Cyan
+Write-Host "║          Kestrova v0.7.0                                     ║" -ForegroundColor Cyan
 Write-Host "║          ═══════════════════════════════════════             ║" -ForegroundColor Cyan
 Write-Host "║          Free, Professional Optical Design                   ║" -ForegroundColor Cyan
 Write-Host "╚══════════════════════════════════════════════════════════════╝" -ForegroundColor Cyan

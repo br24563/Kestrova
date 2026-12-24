@@ -39,7 +39,7 @@ and either report differ, this roadmap is current.
 
 ## Where Kestrova stands
 
-As of version 0.6.0 (December 2026). Details and citations are in the research reports.
+As of version 0.7.0 (December 2026). Details and citations are in the research reports.
 
 | Area            | Kestrova today                                                                                                                                                               | Professional tools add                                                                                 | Gap    |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------ |
@@ -306,7 +306,22 @@ commit of its own, with the snapshot diff reviewed.
      time. The polychromatic weighting gets a closed-form test (two
      wavelengths with known OTFs). Kestrova's sign for the OTF phase is
      documented, not compared.
-9. **Record the gate's result here and release 0.7.0.**
+9. **Record the gate's result here and release 0.7.0.** Prepared (December
+   2026); the `v0.7.0` tag publishes it. The gate's result:
+   - Met: closed forms; all 42 values the patents state; and against
+     Optiland, colour, OPD and diffraction MTF wherever they can be
+     compared, with worst differences of 2e-10 mm, 3e-8 waves and 3e-9
+     (VALIDATION.md).
+   - Not met: rays that travel backwards between two lens surfaces that
+     cross (step 5). Kestrova rejects them and both other programs trace
+     them. The cause lies in Kestrova, so Decision 14 does not let it
+     count as a known difference; no fix is known yet that suits every
+     lens.
+   - Not compared: the MTF in 62 of 219 cases, 32 because of those rays
+     and 30 because Optiland cannot aim the rays or gives no number.
+   - Left in step 5, neither a known error in Kestrova: the rays the
+     programs do not trace on three wide-field lenses, and Optiland's own
+     aiming in the d-line comparison.
 
 ## Phase B: everyday design
 
