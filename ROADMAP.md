@@ -53,7 +53,7 @@ As of version 0.7.0 (December 2026). Details and citations are in the research r
 | Manufacturing   | ISO 10110 drawings, STEP/IGES, report                                                                                                                                        | Test-plate fitting, cost, weight, cam curves, interferogram data                                       | Medium |
 | Interchange     | `.seq` reads and writes about 35 commands and the zoom table at full precision, but rejects private (PRV) glasses; `.zmx` read first-class, written for configuration 1 only | Wider `.seq` and `.zmx` coverage                                                                       | Medium |
 | Project files   | Versioned JSON with a written schema and automatic upgrades (PROJECT_FORMAT.md)                                                                                              | Versioned, documented formats                                                                          | None   |
-| Validation      | Closed forms, ray-optics and Optiland on every corpus lens (first order and d-line rays; colour, OPD and MTF with Optiland), stated values from 18 patents, regression snapshots (VALIDATION.md)                | OPD, MTF and colour checked against independent programs; no known Kestrova bug left in the comparison | Medium |
+| Validation      | Closed forms, ray-optics and Optiland on every corpus lens (first order and d-line rays; colour, OPD and MTF with Optiland), stated values from 18 patents, regression snapshots (VALIDATION.md)                | OPD, MTF and colour checked against independent programs                                              | Medium |
 
 ## Done: Phase 1, foundation (December 2026)
 
@@ -264,16 +264,15 @@ commit of its own, with the snapshot diff reviewed.
    - On us7280289-ex1 one ray differs from Optiland by 8.5e-7 mm with or
      without the odd terms. Measure it again after step 1; if it is
      still above 1e-7 mm, find the cause before the gate.
-   - Rays that travel backwards: Kestrova does not trace a ray that
-     would have to travel backwards to reach the next surface (the two
-     surfaces cross where the ray meets them), as in US 4,213,674, whose
-     surfaces 3 and 4 cross inside the clear aperture. ray-optics and
-     Optiland trace such rays: 16 of them on 9 lens positions, 17 of the
-     strict expected failures. Allowing negative distances in the trace
-     brings 7 of the 9 lens positions to agreement, but sends some rays
-     of US 4,787,724 135 mm astray, and on US 6,181,484 (wide) leaves
-     Optiland 1.7e-6 mm from Kestrova and ray-optics, so how to allow them
-     is still open.
+   - Rays that travel backwards: done (December 2026). Where two surfaces
+     cross inside the beam, as surfaces 3 and 4 of US 4,213,674 do, both
+     traces now follow a ray back to the next surface. That alone sent one
+     ray of US 4,787,724 135 mm astray: aiming had found a ray from
+     another fold of the beam. Aiming now stays on the axis's side of every
+     fold (`test_backwards_rays`, `test_aiming_branch`). It cleared 16 of
+     the 19 strict expected failures. The other three are Optiland's alone:
+     its default tolerance for where a ray meets a surface, up to 1.7e-6
+     mm; with a tighter one it agrees.
 6. **Colour.** Done (December 2026) with Optiland, at every wavelength a
    design uses, given Kestrova's index at each (`design.json`): rays
    agree within 1e-6 mm (`test_reference_wavefront`). ray-optics is
@@ -290,10 +289,8 @@ commit of its own, with the snapshot diff reviewed.
      that their RMS values agree on the corpus.
 8. **OPD and diffraction MTF against Optiland.** Done (December 2026),
    `test_reference_wavefront`; the numbers are in VALIDATION.md. It found
-   the FFT MTF's interpolation error off axis (CHANGELOG.md). Where
-   Kestrova rejects backwards rays (step 5) the MTF is not compared.
-   Optiland was set up to
-   Kestrova's definitions (Decision 15): iterative aiming, the chief ray
+   the FFT MTF's interpolation error off axis (CHANGELOG.md).
+   Optiland was set up to Kestrova's definitions (Decision 15): iterative aiming, the chief ray
    as reference, tilt kept, a uniform n by n pupil grid, and an MTF grid
    of 2n.
    - Off axis, Optiland's reference-sphere radius and its exit pupil
@@ -306,19 +303,14 @@ commit of its own, with the snapshot diff reviewed.
      time. The polychromatic weighting gets a closed-form test (two
      wavelengths with known OTFs). Kestrova's sign for the OTF phase is
      documented, not compared.
-9. **Record the gate's result here and release 0.7.0.** Prepared (December
-   2026); the `v0.7.0` tag publishes it. The gate's result:
+9. **Record the gate's result here and release 0.7.0.** Done (December
+   2026). The gate's result, with the backwards rays fixed since:
    - Met: closed forms; all 42 values the patents state; and against
      Optiland, colour, OPD and diffraction MTF wherever they can be
-     compared, with worst differences of 2e-10 mm, 3e-8 waves and 3e-9
+     compared, with worst differences of 2e-9 mm, 7e-8 waves and 3e-9
      (VALIDATION.md).
-   - Not met: rays that travel backwards between two lens surfaces that
-     cross (step 5). Kestrova rejects them and both other programs trace
-     them. The cause lies in Kestrova, so Decision 14 does not let it
-     count as a known difference; no fix is known yet that suits every
-     lens.
-   - Not compared: the MTF in 62 of 219 cases, 32 because of those rays
-     and 30 because Optiland cannot aim the rays or gives no number.
+   - Not compared: the MTF in 26 of 219 cases, because Optiland cannot aim
+     the rays or gives no number.
    - Left in step 5, neither a known error in Kestrova: the rays the
      programs do not trace on three wide-field lenses, and Optiland's own
      aiming in the d-line comparison.

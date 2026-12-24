@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (rays that travel backwards): results change
+- Where two lens surfaces cross inside the beam, the rays outside the
+  crossing now run back to the next surface, and that path counts
+  negatively, as in ray-optics and Optiland. They were rejected. On 11 of
+  the corpus's 27 lens positions the spot, vignetting and MTF now include
+  them, and automatic clear apertures follow the real rays. No ray that was
+  traced before has moved. Every ray either program traces, Kestrova traces
+  too, and all 99 backwards rays agree with Optiland (VALIDATION.md).
+- A lens whose surfaces cross no longer loses those rays, so losing them no
+  longer keeps an optimization away from such a lens. Constrain the edge
+  thickness where it matters.
+- Tolerancing no longer opens a 1 um gap between an element and a stop or
+  surface that touches it.
+
+### Fixed (ray aiming)
+- Aiming no longer accepts a ray that crosses the stop at the right point
+  but belongs to another part of the beam, which a strongly curved lens can
+  fold over. At the edge of the field of US 4,787,724 one ray met the image
+  135 mm from where it should once backwards rays were traced. Newton's
+  method is now kept only while it closes in steadily, on the axis's side of
+  every fold; other rays are found by walking out from the chief ray.
+- An automatic aperture can no longer take the place of the stop.
+
 ## [0.7.0] - 2026-12-23
 
 A release about accuracy and speed. Colour, wavefront and diffraction MTF

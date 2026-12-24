@@ -67,12 +67,13 @@ def test_a_lens_that_passes_the_pupil_keeps_all_of_it():
 
 
 def test_the_reduced_pupil_is_the_part_the_lens_passes():
-    # US 4,787,724: a Cooke triplet that loses the lower part of the pupil
-    lens = LENSES["us4787724-ex1"]
+    # US 7,239,455 loses the lower edge of the pupil at the edge of its field
+    # (ray-optics and Optiland trace no ray there either)
+    lens = LENSES["us7239455-ex1"]
     a = analyse(lens)
-    assert a.reduced_fields == [2, 3]
+    assert a.reduced_fields == [3]
     vux, vlx, vuy, vly = a.vignetting[2]
-    assert vly > 0.5 and vuy < 0.1
+    assert vly > 0.2 and vuy < 0.1
     assert vux == pytest.approx(vlx, abs=1e-6)  # the field is along y
     # just inside the reported edge a ray passes; well outside, none does
     system = ld._merit_system(lens)
@@ -80,11 +81,11 @@ def test_the_reduced_pupil_is_the_part_the_lens_passes():
         system, 0.0, 1.0, np.zeros(2), np.array([-(1 - vly), -(1 - vly) - 0.1]),
         clip=False)
     assert b.valid.tolist() == [True, False]
-    assert a.to_dict()["reduced_fields"] == [2, 3]
+    assert a.to_dict()["reduced_fields"] == [3]
 
 
 def test_prediction_agrees_with_exact_monte_carlo_on_a_reduced_pupil():
-    lens = LENSES["us6212016-ex1a"]
+    lens = LENSES["us7239455-ex1"]
     tolerances = tl.default_tolerances(lens)
     a = analyse(lens, tolerances, trials=5000)
     mc = tl.monte_carlo(lens, tolerances, trials=25, rings=3, seed=2)
@@ -95,23 +96,23 @@ def test_prediction_agrees_with_exact_monte_carlo_on_a_reduced_pupil():
 
 
 def test_a_limit_the_lens_cannot_take_is_named():
-    # US 4,213,674 is listed at a focal length of 1 mm: 50 um off its air
-    # space puts one surface through the next
+    # US 4,213,674 is listed at a focal length of 1 mm: 100 um off its air
+    # space costs it much of the light at the edge of the field
     lens = LENSES["us4213674-ex1"]
-    t = tl.Tolerance(kind="DLT", surface=2, limit=0.05e-3)
-    with pytest.raises(ValueError, match=r"DLT S2 at -5e-05"):
+    t = tl.Tolerance(kind="DLT", surface=2, limit=0.1e-3)
+    with pytest.raises(ValueError, match=r"DLT S2 at -0\.0001"):
         analyse(lens, [t])
 
 
 def test_fringes_over_an_aperture_larger_than_the_sphere():
-    # US 4,787,724 S0 is listed with a clear aperture beyond its radius: the
+    # US 7,239,455 S3 is listed with a clear aperture beyond its radius: the
     # fringes are then counted over the beam's footprint
-    lens = LENSES["us4787724-ex1"]
-    s = lens.surfaces[0]
+    lens = LENSES["us7239455-ex1"]
+    s = lens.surfaces[3]
     assert s.semi_diameter > abs(s.radius)
-    a = analyse(lens, [tl.Tolerance(kind="DLF", surface=0, limit=3.0)])
+    a = analyse(lens, [tl.Tolerance(kind="DLF", surface=3, limit=3.0)])
     assert a.sensitivities[0]["change_plus"] != 0
-    too_large = tl.Tolerance(kind="DLF", surface=0, limit=3.0,
+    too_large = tl.Tolerance(kind="DLF", surface=3, limit=3.0,
                              test_diameter=2 * s.semi_diameter)
     with pytest.raises(ValueError, match="test diameter"):
         analyse(lens, [too_large])
@@ -119,19 +120,20 @@ def test_fringes_over_an_aperture_larger_than_the_sphere():
 
 def test_a_stop_touching_an_element_does_not_block_its_tilt():
     # US 4,217,034 lists the stop in contact with S7. Tilting the element
-    # puts its vertex nanometres past the stop, and rays do not go backwards
+    # puts its vertex nanometres past the stop: rays run back that far
     lens = LENSES["us4217034-ex1"]
     assert lens.surfaces[7].thickness == 0 and lens.stop_index == 8
-    opened = tl._open_contacts(tl.freeze(lens))
-    assert opened.surfaces[7].thickness > 0
-
-    # moving the stop within its air space leaves every power and space
-    def total(x):
-        return x.surfaces[7].thickness + x.surfaces[8].thickness
-
-    assert total(opened) == pytest.approx(total(lens), abs=1e-15)
     t = tl.Tolerance(kind="BTX", surface=6, last_surface=7, limit=math.radians(1 / 60))
-    assert analyse(lens, [t]).sensitivities[0]["change_plus"] > 0
+    touching = analyse(lens, [t]).sensitivities[0]["change_plus"]
+    assert touching > 0
+
+    # with a gap of a micrometre, taken from the stop's own air space, none
+    # of the element passes the stop: the tilt does the same
+    apart = lens.model_copy(deep=True)
+    apart.surfaces[7].thickness += 1e-6
+    apart.surfaces[8].thickness -= 1e-6
+    assert analyse(apart, [t]).sensitivities[0]["change_plus"] == pytest.approx(
+        touching, rel=1e-3)
 
 
 def test_mangin_mirrors_get_only_tolerances_that_apply():

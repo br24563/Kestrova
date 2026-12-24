@@ -586,6 +586,7 @@ class Sequence:
     stop_index: int
     # caches filled on first use (not part of the sequence's definition)
     _stop_sub: Any = field(default=None, repr=False, compare=False)
+    _axis_side: Any = field(default=None, repr=False, compare=False)
     _fast_pack: Any = field(default=None, repr=False, compare=False)
 
 
@@ -1466,11 +1467,20 @@ def _bracket_span(s_q: float, t0: float, dz: float) -> float:
 
 
 def _bracket_root(f, t0: float, span: float) -> float:
-    """The first root of f(t) (z of the ray minus the sag) along the ray in
-    [max(0, t0 - span), t0 + span]: the first sign change among equal
-    steps, then bisection. NaN when there is none."""
-    ta = max(0.0, t0 - span)
-    h = (t0 + span - ta) / BRACKET_SCAN_STEPS
+    """The first root of f(t) (z of the ray minus the sag) along the ray
+    within span of t0: ahead of the ray's start if there is one, else the
+    nearest behind it (see trace_bundle). NaN when there is none."""
+    lo, hi = t0 - span, t0 + span
+    t = _first_root(f, max(0.0, lo), hi) if hi > 0 else math.nan
+    if math.isnan(t) and lo < 0:
+        t = _first_root(f, min(0.0, hi), lo)
+    return t
+
+
+def _first_root(f, ta: float, tb: float) -> float:
+    """The first root of f from ta towards tb: the first sign change among
+    equal steps, then bisection. NaN when there is none."""
+    h = (tb - ta) / BRACKET_SCAN_STEPS
     fa = f(ta)
     for k in range(1, BRACKET_SCAN_STEPS + 1):
         fk = f(ta + k * h)
@@ -1550,6 +1560,11 @@ def trace_bundle(
         p0: (N, 3) start points (global).
         d0: (N, 3) start directions (global, unit; must travel +z).
         clip: Mark rays outside any surface's semi-aperture as vignetted.
+
+    Where two surfaces cross inside the beam, the next surface lies behind
+    the last one for the rays outside the crossing. They are followed back
+    to it, and that path counts negatively, as in other sequential programs:
+    the prescription is traced as written, whether or not it can be made.
     """
     s_wavelength_holder[0] = seq.wavelength
     from . import _fasttrace
@@ -1658,7 +1673,9 @@ def _trace_bundle(seq, p0, d0, clip):
             ok = np.isfinite(t)
         else:
             t, hit, ok = _intersect(s.shape, pl, dl)
-        ok &= t > -1e-12
+        # t is negative where the surface lies behind the last one (the two
+        # cross inside the beam): the ray is followed back to it
+        ok &= np.isfinite(t)
         valid &= ok
         hit = np.where(ok[:, None], hit, pl)
         t = np.where(ok, t, 0.0)
@@ -1932,8 +1949,11 @@ def aim_fields(seq: Sequence, fo: FirstOrder, fields, px, py, iterations: int = 
     converged) for the rays of all the fields, one field after the other.
 
     Newton iteration from the paraxial entrance pupil; rays it does not
-    converge (strong pupil aberration at wide angles) are found again by
-    continuation from the chief ray (_aim_by_continuation).
+    converge (strong pupil aberration at wide angles), or on the way to which
+    it strays (_newton_aim), are found again by continuation from the chief
+    ray (_aim_by_continuation). A lens that folds the beam over has several
+    rays through one stop point; the one meant is on the axis's side of every
+    fold.
     """
     points = [
         np.broadcast_arrays(np.atleast_1d(x), np.atleast_1d(y)) for x, y in zip(px, py)
@@ -1975,13 +1995,16 @@ def aim_fields(seq: Sequence, fo: FirstOrder, fields, px, py, iterations: int = 
 
     from . import _fasttrace
 
+    side = _axis_side(seq, fo, h)
     newton = _fasttrace.aim if _fasttrace.supports(seq) else _newton_aim
-    converged = newton(seq, infinite, frames, which, tx, ty, h, tol, iterations, a, b)
+    converged = newton(
+        seq, infinite, frames, which, tx, ty, h, tol, side, iterations, a, b
+    )
     # Strong pupil aberration (fisheye and wide-angle lenses): the real
     # entrance pupil has left the paraxial one far behind, and the band of
     # start points whose rays get through to the stop at all can be narrower
-    # than Newton's first steps. Rays the plain iteration missed are found
-    # again by continuation from the chief ray.
+    # than Newton's first steps. Rays the plain iteration missed or strayed
+    # on are found again by continuation from the chief ray.
     for k in np.unique(which[~converged]):
         idx = np.flatnonzero(~converged & (which == k))
         hx, hy = fields[k]
@@ -1992,7 +2015,47 @@ def aim_fields(seq: Sequence, fo: FirstOrder, fields, px, py, iterations: int = 
     return p0, d0, converged
 
 
-def _newton_aim(seq, infinite, frames, which, tx, ty, h, tol, iterations, a, b):
+#: Newton's method is kept only while each step at least halves the miss, as
+#: it does near the solution it started towards; below STRAY_FLOOR times the
+#: tolerance, round-off may keep it from doing so.
+STRAY_RATIO = 0.5
+STRAY_FLOOR = 1e3
+
+
+def _axis_side(seq, fo, h) -> float:
+    """
+    Sign of the determinant of the map from starting rays to stop points at
+    the axis (0 if its ray cannot be traced). A fold of the beam turns it
+    over, so an aimed ray of the other sign is not the pupil's.
+    """
+    if seq._axis_side is None:
+        # about the axis of a centred lens the map is one scale in x and y
+        seq._axis_side = 1.0 if _centred(seq) else _traced_axis_side(seq, fo, h)
+    return seq._axis_side
+
+
+def _centred(seq) -> bool:
+    """Whether the lens is rotationally symmetric about the z axis."""
+    return all(
+        s.shape.rotationally_symmetric
+        and s.origin[0] == 0.0
+        and s.origin[1] == 0.0
+        and np.array_equal(s.rotation, np.eye(3))
+        for s in seq.surfaces
+    )
+
+
+def _traced_axis_side(seq, fo, h) -> float:
+    a, b = _paraxial_chief_guess(seq, fo, 0.0, 0.0)
+    _, _, ok, J = _aim_eval(seq, fo, 0.0, 0.0, np.array([a]), np.array([b]), h)
+    return float(np.sign(_det(J)[0])) if ok[0] else 0.0
+
+
+def _det(J):
+    return J[0] * J[3] - J[1] * J[2]
+
+
+def _newton_aim(seq, infinite, frames, which, tx, ty, h, tol, side, iterations, a, b):
     """
     Newton iteration on (a, b), in place, until each ray crosses the stop
     within tol of (tx, ty); returns which rays did. Ray i belongs to the
@@ -2001,9 +2064,14 @@ def _newton_aim(seq, infinite, frames, which, tx, ty, h, tol, iterations, a, b):
     Each iteration traces the base rays and the two finite-difference offsets
     in one batch, so when a ray has converged its next step is already known:
     it is taken, which leaves round-off, and the ray is traced no more.
+
+    A ray strays, and is given up, when it does not reach the stop, when it
+    crosses a fold (_axis_side) or when a step does not halve its miss: it
+    may then converge to a ray that is not the pupil's.
     """
     converged = np.zeros(a.size, dtype=bool)
     active = np.arange(a.size)
+    last = np.full(a.size, np.inf)
     for _ in range(iterations):
         m = active.size
         if m == 0:
@@ -2018,16 +2086,23 @@ def _newton_aim(seq, infinite, frames, which, tx, ty, h, tol, iterations, a, b):
         X, Y, OK = _stop_coords(seq, P, D)
         x, y, ok = X[:m], Y[:m], OK[:m]
         ex, ey = x - tx[active], y - ty[active]
-        conv = ok & (np.hypot(ex, ey) < tol[which[active]])
-        converged[active] = conv
+        miss = np.hypot(ex, ey)
+        goal = tol[which[active]]
         J = np.stack(
             [X[m : 2 * m] - x, X[2 * m :] - x, Y[m : 2 * m] - y, Y[2 * m :] - y]
         )
+        known = OK[m : 2 * m] & OK[2 * m :]  # the offsets give the derivative
+        turned = known & (_det(J) * side < 0)
+        conv = ok & (miss < goal) & ~turned
+        converged[active] = conv
+        slow = (miss > STRAY_RATIO * last[active]) & (miss > STRAY_FLOOR * goal)
+        stray = ~conv & (~ok | ~known | turned | slow)
+        last[active] = miss
         da, db, _ = _solve2(J / h, ex, ey)
-        step = ~conv | (OK[m : 2 * m] & OK[2 * m :])
+        step = known & ~stray
         a[active[step]] -= da[step]
         b[active[step]] -= db[step]
-        active = active[~conv]
+        active = active[~conv & ~stray]
     return converged
 
 
@@ -2063,15 +2138,17 @@ def _solve2(J, ex, ey):
     return np.where(good, da, 0.0), np.where(good, db, 0.0), good
 
 
-def _damped_newton(seq, fo, hx, hy, a, b, tx, ty, h, tol, iterations=10):
+def _damped_newton(seq, fo, hx, hy, a, b, tx, ty, h, tol, side, iterations=10):
     """
     Newton iteration on (a, b) so the rays of field (hx, hy) cross the stop
     at (tx, ty), with backtracking: a step is halved until the ray still
-    reaches the stop and lands closer to its target. Returns (a, b,
-    converged, J) with J the Jacobian at the final point.
+    reaches the stop, stays on the axis's side of every fold (_axis_side) and
+    lands closer to its target. Returns (a, b, converged, J) with J the
+    Jacobian at the final point.
     """
     a, b = a.astype(float).copy(), b.astype(float).copy()
     x, y, ok, J = _aim_eval(seq, fo, hx, hy, a, b, h)
+    ok &= _det(J) * side >= 0
     err = np.where(ok, np.hypot(x - tx, y - ty), np.inf)
     alive = ok.copy()
     conv = alive & (err < tol)
@@ -2091,6 +2168,7 @@ def _damped_newton(seq, fo, hx, hy, a, b, tx, ty, h, tol, iterations=10):
             na = a[k] - lam[pending] * da[pending]
             nb = b[k] - lam[pending] * db[pending]
             nx, ny, nok, nJ = _aim_eval(seq, fo, hx, hy, na, nb, h)
+            nok &= _det(nJ) * side >= 0
             nerr = np.hypot(nx - tx[k], ny - ty[k])
             take = nok & ((nerr < err[k]) | (nerr < tol))
             t = k[take]
@@ -2130,10 +2208,12 @@ def _aim_chief(seq, fo, hx, hy, h, tol):
     succeeds. Returns (a, b, J) or None.
     """
     zero = np.zeros(1)
+    side = _axis_side(seq, fo, h)
 
     def solve(s, a0, b0):
+        start = np.array([a0]), np.array([b0])
         a, b, c, J = _damped_newton(
-            seq, fo, s * hx, s * hy, np.array([a0]), np.array([b0]), zero, zero, h, tol
+            seq, fo, s * hx, s * hy, *start, zero, zero, h, tol, side
         )
         return (a[0], b[0], J[:, 0]) if c[0] else None
 
@@ -2189,6 +2269,7 @@ def _aim_by_continuation(seq, fo, hx, hy, tx, ty, h, tol):
         return a, b, conv
     a[:], b[:] = chief[0], chief[1]
     J = np.tile(chief[2][:, None], (1, n))
+    side = _axis_side(seq, fo, h)
     s, ds = np.zeros(n), np.ones(n)
     live = np.ones(n, dtype=bool)
     for _ in range(200):
@@ -2198,7 +2279,18 @@ def _aim_by_continuation(seq, fo, hx, hy, tx, ty, h, tol):
         sn = np.minimum(1.0, s[k] + ds[k])
         da, db, good = _solve2(J[:, k], (sn - s[k]) * tx[k], (sn - s[k]) * ty[k])
         na, nb, c, nJ = _damped_newton(
-            seq, fo, hx, hy, a[k] + da, b[k] + db, sn * tx[k], sn * ty[k], h, tol, 6
+            seq,
+            fo,
+            hx,
+            hy,
+            a[k] + da,
+            b[k] + db,
+            sn * tx[k],
+            sn * ty[k],
+            h,
+            tol,
+            side,
+            6,
         )
         ok = c & good
         t = k[ok]

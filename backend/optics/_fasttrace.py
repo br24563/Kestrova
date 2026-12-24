@@ -300,20 +300,12 @@ _BISECT_STEPS = 60
 _POLISH_STEPS = 5
 
 
-def _bracket_root_impl(
-    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t0, ev, od, ij, xa, rnj, cn, j
+def _first_root_impl(
+    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, ta, tb, ev, od, ij, xa, rnj, cn, j
 ):
-    """First root of z(t) - sag(t) along the ray about the vertex-plane
-    crossing t0 (see raytrace._bracket_root); NaN when there is none."""
-    sq_, _, _ = _sag_grad(
-        sk, cj, kj, lx + t0 * ldx, ly + t0 * ldy, ev, od, ij, xa, rnj, cn, j
-    )
-    if np.isfinite(sq_) and abs(ldz) > 1e-12:
-        span = (2.0 * abs(sq_) + 1e-12) / abs(ldz)
-    else:
-        span = abs(t0) + 1e-12
-    ta = max(0.0, t0 - span)
-    h = (t0 + span - ta) / _SCAN_STEPS
+    """First root of z(t) - sag(t) along the ray from ta towards tb (see
+    raytrace._first_root); NaN when there is none."""
+    h = (tb - ta) / _SCAN_STEPS
     sg, _, _ = _sag_grad(
         sk, cj, kj, lx + ta * ldx, ly + ta * ldy, ev, od, ij, xa, rnj, cn, j
     )
@@ -331,19 +323,9 @@ def _bracket_root_impl(
             for _ in range(_BISECT_STEPS):
                 mid = 0.5 * (lo + hi)
                 sg, _, _ = _sag_grad(
-                    sk,
-                    cj,
-                    kj,
-                    lx + mid * ldx,
-                    ly + mid * ldy,
-                    ev,
-                    od,
-                    ij,
-                    xa,
-                    rnj,
-                    cn,
-                    j,
-                )
+                    sk, cj, kj, lx + mid * ldx, ly + mid * ldy,
+                    ev, od, ij, xa, rnj, cn, j,
+                )  # fmt: skip
                 fm = (lz + mid * ldz) - sg
                 if not np.isfinite(fm):
                     return np.nan
@@ -355,6 +337,37 @@ def _bracket_root_impl(
             return 0.5 * (lo + hi)
         fa = fk
     return np.nan
+
+
+_first_root = _first_root_impl
+
+
+def _bracket_root_impl(
+    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t0, ev, od, ij, xa, rnj, cn, j
+):
+    """First root of z(t) - sag(t) along the ray about the vertex-plane
+    crossing t0, ahead of the ray's start if there is one, else behind it
+    (see raytrace._bracket_root); NaN when there is none."""
+    sq_, _, _ = _sag_grad(
+        sk, cj, kj, lx + t0 * ldx, ly + t0 * ldy, ev, od, ij, xa, rnj, cn, j
+    )
+    if np.isfinite(sq_) and abs(ldz) > 1e-12:
+        span = (2.0 * abs(sq_) + 1e-12) / abs(ldz)
+    else:
+        span = abs(t0) + 1e-12
+    lo, hi = t0 - span, t0 + span
+    t = np.nan
+    if hi > 0.0:
+        t = _first_root(
+            sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, max(0.0, lo), hi,
+            ev, od, ij, xa, rnj, cn, j,
+        )  # fmt: skip
+    if np.isnan(t) and lo < 0.0:
+        t = _first_root(
+            sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, min(0.0, hi), lo,
+            ev, od, ij, xa, rnj, cn, j,
+        )  # fmt: skip
+    return t
 
 
 _bracket_root = _bracket_root_impl
@@ -483,7 +496,8 @@ def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, o
                 r2 = hx * hx + hy * hy
                 if not (1.0 - (1.0 + kj) * cj * cj * r2 >= 0.0) or not np.isfinite(t):
                     ok = False
-            if not (t > -1e-12):
+            # t is negative where the surface lies behind the last one
+            if not np.isfinite(t):
                 ok = False
             if not ok:
                 ok_all = False
@@ -687,9 +701,14 @@ def _parallel_impl(p0, d0, lens, lam, n_start, img_o, img_R, clip):
     return out
 
 
+#: When Newton's method strays, as in raytrace._newton_aim.
+_STRAY_RATIO = 0.5
+_STRAY_FLOOR = 1e3
+
+
 def _aim_range_impl(
     rays, lens, lam, n_start, M, stop_o, stop_R, infinite, frames, which,
-    tx, ty, h, tol, iterations, a, b, conv,
+    tx, ty, h, tol, side, iterations, a, b, conv,
 ):  # fmt: skip
     """The Newton iteration of raytrace._newton_aim for the rays of the range
     ``rays``, step for step."""
@@ -699,6 +718,7 @@ def _aim_range_impl(
     x, y = np.zeros(3), np.zeros(3)
     for i in rays:
         f = which[i]
+        last = np.inf
         for _ in range(iterations):
             # the ray and its offsets in a and in b
             for m in range(3):
@@ -722,11 +742,18 @@ def _aim_range_impl(
                     x[m] += r * stop_R[q, 0]
                     y[m] += r * stop_R[q, 1]
             ex, ey = x[0] - tx[i], y[0] - ty[i]
-            conv[i] = valid[0] and np.hypot(ex, ey) < tol[f]
+            miss = np.hypot(ex, ey)
             J11, J21 = (x[1] - x[0]) / h, (y[1] - y[0]) / h
             J12, J22 = (x[2] - x[0]) / h, (y[2] - y[0]) / h
             det = J11 * J22 - J12 * J21
-            if abs(det) > 0.0 and (not conv[i] or (valid[1] and valid[2])):
+            known = valid[1] and valid[2]
+            turned = known and det * side < 0.0
+            conv[i] = valid[0] and miss < tol[f] and not turned
+            slow = miss > _STRAY_RATIO * last and miss > _STRAY_FLOOR * tol[f]
+            if not conv[i] and (not valid[0] or not known or turned or slow):
+                break
+            last = miss
+            if abs(det) > 0.0 and known:
                 da = (J22 * ex - J12 * ey) / det
                 db = (-J21 * ex + J11 * ey) / det
                 if np.isfinite(da) and np.isfinite(db):
@@ -741,22 +768,22 @@ _aim_range = _aim_range_impl
 
 def _aim_serial_impl(
     lens, lam, n_start, M, stop_o, stop_R, infinite, frames, which,
-    tx, ty, h, tol, iterations, a, b, conv,
+    tx, ty, h, tol, side, iterations, a, b, conv,
 ):  # fmt: skip
     _aim_range(
         range(0, a.shape[0], 1), lens, lam, n_start, M, stop_o, stop_R, infinite,
-        frames, which, tx, ty, h, tol, iterations, a, b, conv,
+        frames, which, tx, ty, h, tol, side, iterations, a, b, conv,
     )  # fmt: skip
 
 
 def _aim_parallel_impl(
     lens, lam, n_start, M, stop_o, stop_R, infinite, frames, which,
-    tx, ty, h, tol, iterations, a, b, conv,
+    tx, ty, h, tol, side, iterations, a, b, conv,
 ):  # fmt: skip
     for t in numba.prange(_TASKS):
         _aim_range(
             range(t, a.shape[0], _TASKS), lens, lam, n_start, M, stop_o, stop_R,
-            infinite, frames, which, tx, ty, h, tol, iterations, a, b, conv,
+            infinite, frames, which, tx, ty, h, tol, side, iterations, a, b, conv,
         )  # fmt: skip
 
 
@@ -778,6 +805,7 @@ if AVAILABLE:  # pragma: no branch
     # error_model "numpy": a division by zero gives inf or nan, as in the
     # NumPy trace, where the kernel does not guard it
     _sag_grad = numba.njit(cache=_CACHE, error_model="numpy")(_sag_grad_impl)
+    _first_root = numba.njit(cache=_CACHE, error_model="numpy")(_first_root_impl)
     _bracket_root = numba.njit(cache=_CACHE, error_model="numpy")(_bracket_root_impl)
     _signed_len = numba.njit(cache=_CACHE, error_model="numpy")(_signed_len)
     _ideal_opl = numba.njit(cache=_CACHE, error_model="numpy")(_ideal_opl_impl)
@@ -813,7 +841,7 @@ def trace(seq, p0, d0, clip: bool):
     return pts, d, opl, valid, img, n_cur, sopl
 
 
-def aim(seq, infinite, frames, which, tx, ty, h, tol, iterations, a, b):
+def aim(seq, infinite, frames, which, tx, ty, h, tol, side, iterations, a, b):
     """raytrace._newton_aim, compiled: improves a and b in place and returns
     which rays converged."""
     conv = np.zeros(len(a), dtype=np.bool_)
@@ -829,7 +857,7 @@ def aim(seq, infinite, frames, which, tx, ty, h, tol, iterations, a, b):
             np.ascontiguousarray(stop.origin, dtype=float),
             np.ascontiguousarray(stop.rotation, dtype=float),
             bool(infinite), frames, which, tx, ty, float(h), tol,
-            int(iterations), a, b, conv,
+            float(side), int(iterations), a, b, conv,
         )  # fmt: skip
     return conv
 

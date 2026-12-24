@@ -32,8 +32,9 @@ def layer():
 trace, seen = ft.trace, []
 
 def recorded(*args):
-    trace(*args)
+    out = trace(*args)
     seen.append(layer())
+    return out
 
 ft.trace = recorded
 ft.warm_up()  # a few rays, then enough for the parallel kernel
@@ -49,4 +50,5 @@ def test_each_kernel_is_cached_as_itself(tmp_path):
             [sys.executable, "-c", SCRIPT], capture_output=True, text=True,
             cwd=Path(__file__).resolve().parents[1], env=env, check=True,
             timeout=100)
-        assert out.stdout.split() == ["False", "True"], run
+        *small, large = out.stdout.split()
+        assert small and set(small) == {"False"} and large == "True", run
