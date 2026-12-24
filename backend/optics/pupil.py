@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
+from scipy.ndimage import binary_dilation
 
 from .models import OpticalSystem, ImagePlane
 from . import raytrace as rt
@@ -166,6 +167,7 @@ def wavefront_grid(
     defocus: float = 0.0,
     field_x: float = 0.0,
     vignetting: Optional[tuple] = None,
+    coarser: Optional[WavefrontGrid] = None,
 ) -> WavefrontGrid:
     """
     OPD on an n x n pupil grid for the field point (``field_x``,
@@ -173,7 +175,9 @@ def wavefront_grid(
     the image plane along the axis (meters, in the direction of travel)
     before measuring. ``vignetting`` = (vux, vlx, vuy, vly) limits the pupil
     to Code V's vignetted ellipse; the grid stays in stop coordinates so the
-    PSF and MTF scale is unchanged.
+    PSF and MTF scale is unchanged. ``coarser`` is the same wavefront on a
+    coarser grid: only points beside one of its rays that passed are traced,
+    since rays that cannot get through take the longest to give up on.
     """
     if wavelength is None:
         wavelength = system.analysis_settings.wavelength
@@ -184,6 +188,10 @@ def wavefront_grid(
     PX, PY = np.meshgrid(g, g)
     cx, cy, ax, ay = vignetted_pupil(vignetting)
     inside = ((PX - cx) / ax) ** 2 + ((PY - cy) / ay) ** 2 <= 1.0 + 1e-12
+    if coarser is not None:
+        near = binary_dilation(coarser.mask, np.ones((3, 3), dtype=bool))
+        nearest = np.rint((g + 1.0) / 2.0 * (near.shape[0] - 1)).astype(int)
+        inside &= near[np.ix_(nearest, nearest)]
     W = np.full((n, n), np.nan)
     w, ok, _ = rt.opd(
         system, field_x, field_fraction, PX[inside], PY[inside], seq=seq, fo=fo
@@ -349,48 +357,55 @@ class MTFResult:
     otf_sagittal: np.ndarray
 
 
-def _otf_along(otf: np.ndarray, k: np.ndarray, step: np.ndarray, n: int) -> np.ndarray:
-    """OTF at the pupil shifts k * step (x, y; in samples), by bilinear
-    interpolation of the periodic OTF array of an n-point pupil: zero where
-    the shift leaves the pupil grid, before the array repeats."""
-    N = otf.shape[0]
-    fy, fx = k * step[1], k * step[0]
-    y0, x0 = np.floor(fy).astype(int), np.floor(fx).astype(int)
-    ty, tx = fy - y0, fx - x0
+def otf(
+    grid: WavefrontGrid, frequencies, azimuth: float = 0.0, pad: int = 2
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Complex OTF (tangential, sagittal) at ``frequencies`` (cycles/m): the
+    normalised autocorrelation of the pupil function, zero where the shift
+    leaves the pupil grid. The tangential direction is +y rotated by
+    ``azimuth`` toward +x.
 
-    def at(iy, ix):
-        return otf[iy % N, ix % N]
+    A frequency is rarely a whole number of pupil samples off axis. The OTF
+    is therefore summed from the PSF at the frequency itself, which gives the
+    autocorrelation exactly at whole samples and its band-limited
+    interpolation between them. Interpolating the complex OTF linearly
+    instead would lower its modulus wherever its phase turns from sample to
+    sample, as it does with coma or any other shift of the image.
+    """
+    P, N, d_alpha, pupil_map = _pupil_field(grid, pad)
+    spread = np.abs(np.fft.fft2(P)) ** 2
+    spread /= spread.sum()
+    m = np.fft.fftfreq(N)  # the PSF's sample numbers, centred on 0, over N
+    n = grid.W.shape[0]
+    f = np.asarray(frequencies, dtype=float)
 
-    values = (
-        (1 - ty) * (1 - tx) * at(y0, x0)
-        + ty * (1 - tx) * at(y0 + 1, x0)
-        + (1 - ty) * tx * at(y0, x0 + 1)
-        + ty * tx * at(y0 + 1, x0 + 1)
-    )
-    return np.where(np.maximum(np.abs(fx), np.abs(fy)) <= n - 1 + 1e-9, values, 0.0)
+    def along(angle: float) -> np.ndarray:
+        shift = frequency_shift(pupil_map, angle) * grid.wavelength / d_alpha
+        lag_x, lag_y = f * shift[0], f * shift[1]  # in pupil samples
+        kernel_x = np.exp(2j * math.pi * np.outer(m, lag_x))
+        kernel_y = np.exp(2j * math.pi * np.outer(m, lag_y))
+        values = np.sum(kernel_y * (spread @ kernel_x), axis=0)
+        inside = np.maximum(np.abs(lag_x), np.abs(lag_y)) <= n - 1 + 1e-9
+        return np.where(inside, values, 0.0)
+
+    return along(azimuth), along(azimuth + math.pi / 2)
 
 
 def mtf(grid: WavefrontGrid, pad: int = 2, azimuth: float = 0.0) -> MTFResult:
     """
-    OTF as the normalised autocorrelation of the pupil function, sliced along
-    the tangential and sagittal frequency directions up to the cutoff. The
+    The MTF along the tangential and sagittal frequency directions (see
+    :func:`otf`) up to the cutoff, at one frequency per pupil sample. The
     tangential direction is +y rotated by ``azimuth`` toward +x (the image
     direction of the field point for a field off the y axis); azimuth 0
     gives the y (tangential) and x (sagittal) axes.
     """
-    P, N, d_alpha, pupil_map = _pupil_field(grid, pad)
-    F = np.fft.fft2(P)
-    otf = np.fft.ifft2(np.abs(F) ** 2)
-    otf = otf / otf[0, 0]
     n = grid.W.shape[0]
     # on axis, a shift by k pupil samples is the frequency k * d_alpha / lambda
-    k = np.arange(n, dtype=float)
-    freq = k * d_alpha / grid.wavelength
+    d_alpha = 2.0 * grid.na_image / (n - 1)
+    freq = np.arange(n, dtype=float) * d_alpha / grid.wavelength
     cutoff = 2.0 * grid.na_image / grid.wavelength
-    tan, sag = (
-        _otf_along(otf, k, frequency_shift(pupil_map, angle), n)
-        for angle in (azimuth, azimuth + math.pi / 2)
-    )
+    tan, sag = otf(grid, freq, azimuth, pad)
     return MTFResult(freq, np.abs(tan), np.abs(sag), cutoff, tan, sag)
 
 

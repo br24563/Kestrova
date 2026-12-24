@@ -53,7 +53,7 @@ As of version 0.6.0 (December 2026). Details and citations are in the research r
 | Manufacturing   | ISO 10110 drawings, STEP/IGES, report                                                                                                                                        | Test-plate fitting, cost, weight, cam curves, interferogram data                                       | Medium |
 | Interchange     | `.seq` reads and writes about 35 commands and the zoom table at full precision, but rejects private (PRV) glasses; `.zmx` read first-class, written for configuration 1 only | Wider `.seq` and `.zmx` coverage                                                                       | Medium |
 | Project files   | Versioned JSON with a written schema and automatic upgrades (PROJECT_FORMAT.md)                                                                                              | Versioned, documented formats                                                                          | None   |
-| Validation      | Closed forms, ray-optics and Optiland on every corpus lens (first order and d-line rays), stated values from 18 patents, regression snapshots (VALIDATION.md)                | OPD, MTF and colour checked against independent programs; no known Kestrova bug left in the comparison | Medium |
+| Validation      | Closed forms, ray-optics and Optiland on every corpus lens (first order and d-line rays; colour, OPD and MTF with Optiland), stated values from 18 patents, regression snapshots (VALIDATION.md)                | OPD, MTF and colour checked against independent programs; no known Kestrova bug left in the comparison | Medium |
 
 ## Done: Phase 1, foundation (December 2026)
 
@@ -141,9 +141,10 @@ would make a professional distrust the program.
   CI compares Kestrova with those stored numbers without installing
   either program. No third-party lens or sample files are copied in.
   Size M. Done for first-order values and real rays at the d line
-  (`tools/reference_programs.py`, `test_reference_programs`). Left: OPD
-  and diffraction MTF against Optiland, and other wavelengths (each
-  program models dispersion from nd and V its own way). ray-optics
+  (`tools/reference_programs.py`, `test_reference_programs`), and for
+  OPD, diffraction MTF and every design wavelength against Optiland
+  (`tools/reference_wavefront.py`, `test_reference_wavefront`).
+  ray-optics
   cannot read Code V's odd polynomial or the two mirror systems' files.
   Found: Kestrova's ray aiming for an object at infinity, placed 1e6 m
   away, missed the stop target by up to about 1e-5 mm, so on 11 lenses
@@ -246,14 +247,15 @@ commit of its own, with the snapshot diff reviewed.
    more rays of US 10,330,892, on which it alone differs, by up to
    1.4e-6 mm (VALIDATION.md).
 5. **Reference fixes.**
-   - Odd aspheres: `tools/reference_inputs.py` refuses any warning from
-     the lens-file writers; a lens the `.zmx` file cannot carry is
-     built through Optiland's Python API in `tools/reference_programs.py`;
-     the reason given in `test_reference_programs` and VALIDATION.md is
-     corrected. Writing OpticStudio's Extended Odd Asphere stays a
-     best-effort item (Phase C).
-   - Optiland aims its own rays in the ray comparison (`iterative`, or
-     `robust` for wide fields), so Kestrova's aiming is checked by an
+   - Odd aspheres: done (December 2026). A `.zmx` file has no room for
+     terms beyond r^8, so `tools/reference_programs.py` gives Optiland
+     every coefficient through its Python API; both lenses now agree
+     within 1e-6 mm and their expected failures are gone. Writing
+     OpticStudio's Extended Odd Asphere stays a best-effort item (Phase
+     C).
+   - Done in `tools/reference_wavefront.py` (step 8), not yet in
+     `tools/reference_programs.py`: Optiland aims its own rays in the ray
+     comparison (`iterative`, or `robust` for wide fields), so Kestrova's aiming is checked by an
      independent aimer. ray-optics keeps the shared aiming.
    - The wide-field gap (A8): find why both programs trace only 6 of 18
      rays on the three wide-field lenses. Fix it if the cause is in
@@ -272,9 +274,10 @@ commit of its own, with the snapshot diff reviewed.
      of US 4,787,724 135 mm astray, and on US 6,181,484 (wide) leaves
      Optiland 1.7e-6 mm from Kestrova and ray-optics, so how to allow them
      is still open.
-6. **Colour.** Compare at the F and C lines and at every other
-   wavelength a design uses, giving each program Kestrova's tabulated
-   index at that wavelength, as `index.json` does for the d line.
+6. **Colour.** Done (December 2026) with Optiland, at every wavelength a
+   design uses, given Kestrova's index at each (`design.json`): rays
+   agree within 1e-6 mm (`test_reference_wavefront`). ray-optics is
+   compared at the d line only.
 7. **Kestrova's own fixes**, before the comparisons that check them.
    **Done** (`test_pupil_scale`, `test_pupil_statistics`).
    - Off-axis MTF frequency scale: per field and per direction, from that
@@ -285,7 +288,11 @@ commit of its own, with the snapshot diff reviewed.
      removed, in the analyses and in the merit function. Raw OPD maps
      stay available. The two paths may sample differently; a test checks
      that their RMS values agree on the corpus.
-8. **OPD and diffraction MTF against Optiland**, with Optiland set up to
+8. **OPD and diffraction MTF against Optiland.** Done (December 2026),
+   `test_reference_wavefront`; the numbers are in VALIDATION.md. It found
+   the FFT MTF's interpolation error off axis (CHANGELOG.md). Where
+   Kestrova rejects backwards rays (step 5) the MTF is not compared.
+   Optiland was set up to
    Kestrova's definitions (Decision 15): iterative aiming, the chief ray
    as reference, tilt kept, a uniform n by n pupil grid, and an MTF grid
    of 2n.

@@ -12,7 +12,9 @@ programs; it compares Kestrova with the results this script commits):
 
 It reads the lens files tools/reference_inputs.py wrote
 (tests/references/programs/inputs): ray-optics (BSD-3-Clause) reads the
-Code V file, Optiland (MIT) the Zemax file. For each lens and program it
+Code V file, Optiland (MIT) the Zemax file. A Zemax odd asphere ends at
+r^8, so Optiland takes every odd asphere's coefficients from design.json
+instead. For each lens and program it
 writes, in millimetres, to tests/references/programs/<id>.json:
 
 - first order: effective focal length, the distance from the last surface
@@ -201,13 +203,27 @@ def rayoptics_results(seq: Path, pupil_points, indices) -> dict:
     }
 
 
-def optiland_results(zmx: Path, pupil_points, indices) -> dict:
+def set_odd_aspheres(lens, terms: dict) -> None:
+    """Give an Optiland lens every coefficient (r^1, r^2, ...; mm) of its odd
+    aspheres, {surface number: coefficients}, by its Python API."""
+    from optiland.geometries import OddAsphere
+
+    for i, coefficients in terms.items():
+        surface = lens.surface_group.surfaces[int(i)]
+        g = surface.geometry
+        surface.geometry = OddAsphere(
+            g.cs, g.radius, g.k, coefficients=list(coefficients)
+        )
+
+
+def optiland_results(zmx: Path, pupil_points, indices, odd_terms=None) -> dict:
     """Optiland reads the file and traces every ray (explicit real rays
     through its surface group), aimed by aim_and_trace."""
     from optiland.fileio import load_zemax_file
     from optiland.rays import RealRays
 
     lens = load_zemax_file(str(zmx))
+    set_odd_aspheres(lens, odd_terms or {})
     for i, n in enumerate(indices):
         if isinstance(n, float):
             lens.updater.set_index(n, i + 1)
@@ -273,6 +289,7 @@ def optiland_results(zmx: Path, pupil_points, indices) -> dict:
 def main() -> None:
     warnings.simplefilter("ignore")
     index = json.loads((INPUTS / "index.json").read_text(encoding="utf-8"))
+    design = json.loads((INPUTS / "design.json").read_text(encoding="utf-8"))
     pupil_points = [tuple(p) for p in index["pupil_points"]]
     only = set(sys.argv[1:])
     for lens_id in index["lenses"]:
@@ -293,9 +310,12 @@ def main() -> None:
             ("rayoptics", rayoptics_results, INPUTS / f"{lens_id}.seq"),
             ("optiland", optiland_results, INPUTS / f"{lens_id}.zmx"),
         ):
+            extra = {}
+            if name == "optiland":
+                extra["odd_terms"] = design[lens_id]["odd_terms"]
             try:
                 out["programs"][name] = run(
-                    path, pupil_points, index["lenses"][lens_id]["indices"]
+                    path, pupil_points, index["lenses"][lens_id]["indices"], **extra
                 )
             except Exception as e:
                 out["programs"][name] = {

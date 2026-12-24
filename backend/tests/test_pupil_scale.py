@@ -14,13 +14,16 @@ those it spans on axis.
 """
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from optics import diffraction as D
+from optics import lens_data as ld
 from optics import mtf_analysis as M
 from optics import pupil as pp
+from optics.fields import resolve_fields
 from optics.models import (
     AnalysisSettings,
     ImagePlane,
@@ -28,6 +31,7 @@ from optics.models import (
     OpticalSystem,
     ThinLens,
 )
+from tests.corpus import all_lenses
 
 WL = 587.56e-9
 F, A, THETA = 0.1, 0.01, math.radians(20.0)
@@ -171,3 +175,60 @@ def test_radial_profile_uses_the_field_scale():
     assert np.interp(airy, off["r"], off["energy"]) < np.interp(
         airy, on["r"], on["energy"]
     )
+
+
+def test_fft_mtf_does_not_depend_on_a_tilt_off_axis():
+    """A tilt moves the image and leaves the MTF's modulus alone. Off axis
+    the frequencies fall between the pupil's samples, where the tilt turns
+    the OTF's phase quickly from one sample to the next."""
+    s = perfect_lens()
+    g = pp.wavefront_grid(s, 1.0, 64, WL)
+    tilted = replace(g, W=g.W + WL * (6.3 * g.px + 9.7 * g.py))
+    level, moved = pp.mtf(g), pp.mtf(tilted)
+    np.testing.assert_allclose(moved.tangential, level.tangential, atol=0.005)
+    np.testing.assert_allclose(moved.sagittal, level.sagittal, atol=0.005)
+
+
+@pytest.mark.parametrize(
+    "lens_id, index",
+    [("us8154801-ex1-tele", 1), ("phone-camera-us7535658", 1), ("us7684127-ex1", 1)],
+)
+def test_fft_matches_hopkins_on_aberrated_fields(lens_id, index):
+    """Real lenses with coma and several waves of aberration off axis, at the
+    default grid: two independent methods."""
+    system, fields = resolve_fields(ld.to_system(dict(all_lenses())[lens_id]))
+    f = fields[index]
+    wl = system.analysis_settings.wavelength
+    one = system.model_copy(update={"wavelengths": [wl], "wavelength_weights": None})
+    nu = np.linspace(0.03, 0.8, 9) * 2 * pp.image_space_na(system, wl) / wl
+    fft, hopkins = (
+        M.polychromatic_otf(one, nu, f.hx, f.hy, method=method)
+        for method in ("fft", "hopkins")
+    )
+    assert fft["resolved"] and hopkins["resolved"]
+    for direction in ("tangential", "sagittal"):
+        np.testing.assert_allclose(
+            np.abs(fft[direction]), np.abs(hopkins[direction]), atol=0.006
+        )
+
+
+@pytest.mark.parametrize(
+    "lens_id, index", [("us4787724-ex1", 1), ("us6519097-ex1", 1)]
+)
+def test_automatic_mtf_refines_a_grid_too_coarse_for_the_wavefront(lens_id, index):
+    """Fields whose rays are partly blocked (so the FFT is used) and whose
+    wavefront changes by over half a wave between the default grid's samples:
+    the automatic method must sample them finely enough by itself."""
+    system, fields = resolve_fields(ld.to_system(dict(all_lenses())[lens_id]))
+    f = fields[index]
+    nu = np.array([10e3, 20e3, 40e3])
+    coarse, fine, auto = (
+        M.polychromatic_otf(system, nu, f.hx, f.hy, method=method, grid=grid)
+        for method, grid in (("fft", 64), ("fft", 512), ("auto", 64))
+    )
+    assert not coarse["resolved"] and fine["resolved"]
+    assert auto["method"] == "fft" and auto["resolved"]
+    for direction in ("tangential", "sagittal"):
+        np.testing.assert_allclose(
+            np.abs(auto[direction]), np.abs(fine[direction]), atol=0.01
+        )

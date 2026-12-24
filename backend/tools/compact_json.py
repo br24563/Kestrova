@@ -9,6 +9,7 @@ corpus snapshots and the reference data use it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 
@@ -23,3 +24,10 @@ def dumps(obj, depth: int) -> str:
         ]
         return "{\n" + ",\n".join(rows) + "\n}"
     return "[\n" + ",\n".join(dumps(v, depth - 1) for v in obj) + "\n]"
+
+
+def input_digest(zmx: str, design: dict) -> str:
+    """Of what the results are computed from (read_text has made the line
+    endings the same on every platform)."""
+    text = zmx + json.dumps(design, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()

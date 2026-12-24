@@ -131,7 +131,14 @@ a corpus lens or the lens-file writers:
 cd backend
 python -m tools.reference_inputs                   # Kestrova's env
 .venv-references/Scripts/python tools/reference_programs.py
+.venv-references/Scripts/python tools/reference_wavefront.py
 ```
+
+`test_reference_wavefront.py` compares Kestrova with Optiland at every
+wavelength and field of the same lenses: real rays to 1e-6 mm, optical
+path difference to 1e-4 waves and the FFT MTF to 0.005. Its results are in
+`tests/references/wavefront`. Both programs use Kestrova's indices, and
+Optiland is set to Kestrova's reference sphere.
 
 (see `tools/reference_programs.py` for setting up `.venv-references`).
 A test fails when the committed inputs no longer match what Kestrova
@@ -176,6 +183,7 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | Patent lenses | Focal lengths, back focus, image distance, magnification, element and group focal lengths, Petzval sums, exit pupil and lens length stated in 18 expired patents (telephoto, Gauss, fisheye, wide-angles, retrofocus, Tessar, Cooke triplet, apochromat, telescope objective, microscope objective, eyepiece, F-theta, CRT projection with plastic aspheres, aspheric camera lenses, two zooms, a catadioptric) | `test_corpus_published` |
 | Closed forms of prescriptions | Welford's thin-lens Seidel sums over bending and conjugates; a plate's exact real-ray focus shift and Seidel sums; an ellipsoidal mirror imaging focus to focus | `test_closed_forms` |
 | Other programs | ray-optics and Optiland on every corpus lens and sample: first order to 1e-8, real rays to 1e-6 mm, at the d line | `test_reference_programs` |
+| Colour, wavefront, MTF | Optiland on every corpus lens and sample, at every design wavelength and field: real rays to 1e-6 mm, optical path difference to 1e-4 waves, FFT MTF to 0.005 | `test_reference_wavefront` |
 | Desktop engine | User-data folder, the served interface, the free port and `KESTROVA_PORT` line, exiting when its input closes, the kernel cache folder | `test_desktop_backend`, `test_cad_layout` |
 
 Robustness tests (`test_edge_cases`, `test_numerical_stability`,

@@ -21,6 +21,13 @@ only indices below 2, and ray-optics reads a short one as a catalog code.
 The Code V files still carry a fictitious code for every glass (12 digits,
 so no catalog code matches; 999999999999.5 for an index of 2 or more), so
 that they read; the Zemax files carry the index itself.
+
+For the comparison of colour, wavefront and MTF (tools/reference_wavefront.py)
+each lens is also written as it was designed, solved at its own reference
+wavelength, as a Zemax file in inputs/design. inputs/design.json holds what
+those files cannot: the lens's wavelengths with Kestrova's index of every
+medium at each, and every coefficient of its odd aspheres, whose terms
+beyond r^8 a Zemax file has no room for.
 """
 
 from __future__ import annotations
@@ -108,8 +115,87 @@ def d_line_indices(lens: LensData) -> list:
     return out
 
 
+def odd_asphere_terms(lens: LensData) -> dict:
+    """{surface number: [coefficient of r^1, r^2, ...]} in mm units, for the
+    odd aspheres (surface 1 is the first after the object)."""
+    out = {}
+    for i, s in enumerate(lens.surfaces, start=1):
+        if not any(s.odd_coefficients or []):
+            continue
+        terms = dict(zip(range(4, 22, 2), s.aspheric_coefficients or []))
+        terms.update(zip(range(3, 21, 2), s.odd_coefficients))
+        last = max(k for k, a in terms.items() if a)
+        out[str(i)] = [
+            terms.get(k, 0.0) * 1e-3 ** (k - 1) for k in range(1, last + 1)
+        ]
+    return out
+
+
+def design_lens(lens: LensData) -> LensData:
+    """The lens with its own glasses and wavelengths, solved, and its
+    aperture as an entrance pupil diameter at its reference wavelength."""
+    out = ld.resolve(lens).model_copy(deep=True)
+    if out.entrance_pupil_diameter is None:
+        fo = rt.first_order(ld.to_system(out))
+        out.entrance_pupil_diameter = 2.0 * fo.entrance_pupil_semi_diameter
+    return out
+
+
+def design_text(lens: LensData) -> str:
+    """The Zemax file of a :func:`design_lens`: its solved geometry with a
+    placeholder for every glass, whose indices design.json gives."""
+    out = lens.model_copy(deep=True)
+    for s in out.surfaces:
+        s.solves, s.pickups = {}, {}  # solved already
+        if s.material and s.material != "MIRROR":
+            s.material = model_glass_name(1.5, 50.0)
+    return write_zemax(out)[0]
+
+
+def design_data(lens: LensData) -> dict:
+    """What design.json holds for one lens (a :func:`design_lens`)."""
+    return {
+        "primary_um": lens.analysis_settings.wavelength * 1e6,
+        "wavelengths_um": [w * 1e6 for w in lens.wavelengths],
+        # per wavelength, the medium after each surface (None: air)
+        "indices": [
+            [
+                (
+                    None
+                    if not s.material
+                    else (
+                        "MIRROR"
+                        if s.material == "MIRROR"
+                        else refractive_index(s.material, w)
+                    )
+                )
+                for s in lens.surfaces
+            ]
+            for w in [lens.analysis_settings.wavelength, *lens.wavelengths]
+        ],
+        "odd_terms": odd_asphere_terms(lens),
+    }
+
+
+def design_lenses() -> list[tuple[str, LensData]]:
+    """(id, design lens) for every corpus lens position and sample."""
+    from tests.corpus import all_lenses
+
+    return [(lens_id, design_lens(lens)) for lens_id, lens in all_lenses()]
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "design").mkdir(exist_ok=True)
+    design = {}
+    for lens_id, lens in design_lenses():
+        design[lens_id] = design_data(lens)
+        (OUT / "design" / f"{lens_id}.zmx").write_text(
+            design_text(lens), encoding="utf-8", newline="\n"
+        )
+    (OUT / "design.json").write_text(
+        dumps(design, 1) + "\n", encoding="utf-8", newline="\n"
+    )
     index = {}
     for lens_id, lens in reference_lenses():
         (OUT / f"{lens_id}.seq").write_text(codev_text(lens), encoding="utf-8")
