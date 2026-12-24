@@ -21,6 +21,18 @@ All notable changes to this project will be documented in this file.
   a desktop before these changes). Serial and parallel runs give identical
   results; rays agree with the previous ones to round-off.
 
+### Fixed (FFT MTF off axis): results change
+- The FFT MTF off axis is evaluated at each frequency itself. It was
+  interpolated between pupil samples, which lowers it wherever the
+  image is displaced, as by coma: by up to about 0.07 on the corpus lenses
+  at the default 64-sample grid. The method "auto" uses the FFT only where
+  surfaces block rays; results by Hopkins integration do not change.
+- Where "auto" uses the FFT it now refines the pupil grid, up to 512
+  samples, until the wavefront is sampled finely enough. US 2,784,643 at
+  its middle field was off by up to 0.39. A wavefront too steep for 512 samples
+  is still reported as such. These fields take longer: up to about 10 s
+  in the worst corpus case.
+
 ### Fixed (off-axis MTF and PSF): results change
 - Off-axis MTF, PSF and encircled energy use the field's own pupil scale.
   They used the on-axis numerical aperture for every field, but off axis

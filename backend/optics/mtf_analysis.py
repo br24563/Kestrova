@@ -1,7 +1,7 @@
 """
 Diffraction MTF by two independent methods, through focus and across field.
 
-- **FFT** (:func:`optics.pupil.mtf`): the autocorrelation of the pupil
+- **FFT** (:func:`optics.pupil.otf`): the autocorrelation of the pupil
   function sampled on a square grid, by FFT.
 - **Hopkins direct integration** (:func:`hopkins_otf`): for each frequency,
   the overlap integral of the pupil function with its shifted copy,
@@ -532,35 +532,57 @@ def _integrated_otf(
     }
 
 
-def _sampled_finely(grid: pp.WavefrontGrid) -> bool:
-    """Whether the wavefront changes by less than half a wave between
-    neighbouring pupil samples; if not, the pupil function is aliased."""
+def _largest_step(grid: pp.WavefrontGrid) -> float:
+    """The largest change of the wavefront between neighbouring pupil
+    samples, in waves; from half a wave the pupil function is aliased."""
     W = np.where(grid.mask, grid.W, np.nan) / grid.wavelength
     steps = np.concatenate([np.diff(W, axis=0).ravel(), np.diff(W, axis=1).ravel()])
     steps = steps[np.isfinite(steps)]
-    return bool(steps.size == 0 or np.abs(steps).max() < 0.5)
+    return float(np.abs(steps).max()) if steps.size else 0.0
+
+
+#: The finest pupil grid the automatic method goes to.
+_FINEST_GRID = 512
 
 
 def _fft_otf(
-    system, frequencies, wavelength, field_x, field_y, azimuth, vignetting, grid
+    system,
+    frequencies,
+    wavelength,
+    field_x,
+    field_y,
+    azimuth,
+    vignetting,
+    grid,
+    refine=False,
 ) -> dict:
-    g = pp.wavefront_grid(
-        system, field_y, grid, wavelength, field_x=field_x, vignetting=vignetting
-    )
-    r = pp.mtf(g, azimuth=azimuth)
+    """OTF by FFT on a ``grid`` of pupil samples; ``refine`` raises it until
+    the wavefront is sampled finely enough, if _FINEST_GRID can do that."""
+    g = None
+    while True:
+        g = pp.wavefront_grid(
+            system,
+            field_y,
+            grid,
+            wavelength,
+            field_x=field_x,
+            vignetting=vignetting,
+            coarser=g,
+        )
+        step = _largest_step(g)
+        # the step shrinks as the grid grows: go at once to where it is 0.4
+        finer = math.ceil(grid * step / 0.4)
+        if step < 0.5 or not refine or finer > _FINEST_GRID:
+            break
+        grid = finer
     f = np.asarray(frequencies, dtype=float)
-
-    def interp(otf):
-        re = np.interp(f, r.frequency, otf.real, right=0.0)
-        im = np.interp(f, r.frequency, otf.imag, right=0.0)
-        return re + 1j * im
-
+    tangential, sagittal = pp.otf(g, f, azimuth)
     return {
         "frequency": f,
-        "tangential": interp(r.otf_tangential),
-        "sagittal": interp(r.otf_sagittal),
-        "cutoff": r.cutoff,
-        "resolved": _sampled_finely(g),
+        "tangential": tangential,
+        "sagittal": sagittal,
+        "cutoff": 2.0 * g.na_image / g.wavelength,
+        "resolved": step < 0.5,
     }
 
 
@@ -593,8 +615,9 @@ def polychromatic_otf(
 
     ``method`` is "hopkins", "fft" (on a ``grid`` of pupil samples) or
     "auto": Hopkins, unless a surface blocks rays or the wavefront cannot be
-    fitted at some wavelength, then the FFT for all of them. The result's
-    "method" is the one used.
+    fitted at some wavelength, then the FFT for all of them, on a finer grid
+    where ``grid`` is too coarse for the wavefront. The result's "method" is
+    the one used.
     """
     if method not in ("auto", "fft", "hopkins"):
         raise ValueError("method must be 'auto', 'fft' or 'hopkins'")
@@ -602,6 +625,7 @@ def polychromatic_otf(
     field = (field_x, field_y, azimuth, vignetting)
     wavelengths = system.wavelengths
     results: list = []
+    refine = method == "auto"
     if method == "auto":
         for wl in wavelengths:
             r = _automatic_otf(system, f, wl, *field, quadrature)
@@ -610,7 +634,7 @@ def polychromatic_otf(
             results.append(r)
         method = "hopkins" if len(results) == len(wavelengths) else "fft"
     if method == "fft":
-        results = [_fft_otf(system, f, wl, *field, grid) for wl in wavelengths]
+        results = [_fft_otf(system, f, wl, *field, grid, refine) for wl in wavelengths]
     elif not results:
         results = [hopkins_otf(system, f, wl, *field, quadrature) for wl in wavelengths]
     tan = np.zeros(f.size, dtype=complex)
