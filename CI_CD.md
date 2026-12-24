@@ -67,7 +67,7 @@ packages (`frontend/`) and the Actions versions.
    the three `launch.*` scripts. Regenerate VALIDATION.md
    (`python -m tools.validation_report`).
 3. Merge to `master`, then tag it:
-   `git tag v0.6.0 && git push origin v0.6.0`.
+   `git tag v0.7.0 && git push origin v0.7.0`.
 4. The desktop workflow builds, verifies and publishes the release.
 
 ## When CI fails

@@ -1,6 +1,6 @@
 # Kestrova
 
-[![Version](https://img.shields.io/badge/version-0.6.0-orange)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.0-orange)](./CHANGELOG.md)
 [![Tests](https://github.com/br24563/Kestrova/actions/workflows/test.yml/badge.svg)](https://github.com/br24563/Kestrova/actions/workflows/test.yml)
 [![Lint](https://github.com/br24563/Kestrova/actions/workflows/lint.yml/badge.svg)](https://github.com/br24563/Kestrova/actions/workflows/lint.yml)
 

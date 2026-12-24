@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
+A release about accuracy and speed. Colour, wavefront and diffraction MTF
+now agree with Optiland on every corpus lens, wherever the two can be
+compared (VALIDATION.md). That work and the review before it found and
+fixed errors in the off-axis MTF, the PSF, the RMS wavefront error and
+tolerancing, so **some results differ from 0.6.0**: the sections below
+marked "results change" say which and by how much. Tracing and optimizing
+are several times faster.
+
+Known limits: Kestrova still does not trace a ray that would have to
+travel backwards between two lens surfaces that cross, which the other
+programs do (ROADMAP.md, Finishing Phase A, step 5). The MTF of a
+wavefront too steep for 512 samples across the pupil is not accurate; the
+MTF panel says so.
+
 ### Fixed (server)
 - A long calculation no longer stops the server from answering other
   requests. Optimization, tolerancing, MTF, global search and every other
@@ -39,6 +55,7 @@ All notable changes to this project will be documented in this file.
   (VALIDATION.md).
 - The two lenses with odd aspheres now agree with Optiland to 1e-6 mm: it
   is given every coefficient, which a Zemax file has no room for.
+- The comparisons use Optiland 0.7.0 (was 0.6.3).
 
 ### Fixed (off-axis MTF and PSF): results change
 - Off-axis MTF, PSF and encircled energy use the field's own pupil scale.
