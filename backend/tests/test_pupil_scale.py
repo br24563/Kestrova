@@ -212,9 +212,7 @@ def test_fft_matches_hopkins_on_aberrated_fields(lens_id, index):
         )
 
 
-@pytest.mark.parametrize(
-    "lens_id, index", [("us4787724-ex1", 1), ("us6519097-ex1", 1)]
-)
+@pytest.mark.parametrize("lens_id, index", [("us10330892-ex1", 1)])
 def test_automatic_mtf_refines_a_grid_too_coarse_for_the_wavefront(lens_id, index):
     """Fields whose rays are partly blocked (so the FFT is used) and whose
     wavefront changes by over half a wave between the default grid's samples:

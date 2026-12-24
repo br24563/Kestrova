@@ -140,39 +140,17 @@ def test_results_were_computed_from_the_current_lens(lens_id):
         assert digest == recorded[ext], f"{lens_id}: rerun tools/reference_programs.py"
 
 
-BACKWARDS = (
-    "Kestrova does not trace a ray that would have to travel backwards to "
-    "reach the next surface (along the ray, that surface lies behind the "
-    "last one: the two cross there), while ray-optics and Optiland trace "
-    "it. On these lenses every ray all three trace agrees to within "
-    "1e-6 mm. Open: "
-    "ROADMAP.md, Finishing Phase A."
-)
 OPTILAND_ONLY = (
-    "Optiland alone differs, by up to 1.6e-6 mm on a few rays, while "
-    "ray-optics and Kestrova agree to 3e-10 mm or better on the same rays. "
-    "With a tighter tolerance for where a ray meets a surface, and aiming its "
-    "own rays, Optiland agrees too (next section)."
+    "Optiland alone differs, by up to 1.7e-6 mm on a few rays, while "
+    "Kestrova agrees with ray-optics to 3e-10 mm or better on every ray "
+    "ray-optics traces. With a tighter tolerance for where a ray meets a "
+    "surface, and aiming its own rays, Optiland agrees too (next section)."
 )
 
 #: Comparisons that fail for a known reason. Strict: when one starts to
 #: pass, the test fails until its entry is removed.
 KNOWN = {
-    **{
-        (lens_id, program): BACKWARDS
-        for lens_id in (
-            "us4213674-ex1",
-            "us4217034-ex1",
-            "us4787724-ex1",
-            "us6212016-ex1a",
-            "us6212016-ex1b",
-            "us6519097-ex1",
-            "us7239455-ex1",
-            "us8154801-ex1-wide",
-        )
-        for program in PROGRAMS
-    },
-    ("us6181484-ex1-wide", "optiland"): BACKWARDS,
+    ("us6181484-ex1-wide", "optiland"): OPTILAND_ONLY,
     ("us5808804-ex1", "optiland"): OPTILAND_ONLY,
     # rays Optiland traces since 0.7.0 (US 10,330,892, 19 aspheric surfaces)
     ("us10330892-ex1", "optiland"): OPTILAND_ONLY,

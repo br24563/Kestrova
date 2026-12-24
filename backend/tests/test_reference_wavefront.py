@@ -17,10 +17,10 @@ MTF, by FFT at the same sampling, to 0.005.
 Indices are Kestrova's in both programs, so this checks how a lens is
 traced in each colour and not the glass catalog.
 
-Kestrova rejects the rays that travel backwards between two surfaces of
-the lens (ROADMAP.md, Finishing Phase A, step 5) and Optiland traces them.
-Both follow a ray back to a virtual image. The test checks that it rejects those and no others; the MTF is compared where no
-ray of the pupil is one.
+Rays that travel backwards between two surfaces of the lens, which cross
+there, are compared like the others: both programs follow a ray back to the
+surface and count its path negatively. Kestrova must trace every ray
+Optiland does.
 """
 
 import json
@@ -71,9 +71,9 @@ def full_pupil_mtf(system, field, n, wavelength, seq, fo, frequencies_mm) -> lis
 def compare(lens_id: str) -> list[dict]:
     """The largest differences from Optiland, one row per wavelength and
     field: "ray" (mm), "opd" (waves) and "mtf", None where not compared, and
-    how many "rays"; "missing" lists what kept something from being compared;
-    "wrongly_rejected" and "wrongly_accepted" count the rays on which
-    Kestrova does not follow the rule for backwards rays."""
+    how many "rays" and how many of them travel "backwards"; "missing" lists
+    what kept something from being compared; "rejected" counts the rays
+    Optiland traces and Kestrova does not."""
     data = RESULTS[lens_id]
     system, fields = resolve_fields(ld.to_system(LENSES[lens_id]))
     px, py = np.array(data["pupil_points"]).T
@@ -87,7 +87,7 @@ def compare(lens_id: str) -> list[dict]:
             row = {
                 "wavelength_um": result["wavelength_um"], "field": k,
                 "ray": None, "opd": None, "mtf": None, "rays": 0, "missing": [],
-                "wrongly_rejected": 0, "wrongly_accepted": 0, "backwards": 0,
+                "rejected": 0, "backwards": 0,
             }
             rows.append(row)
             if "error" in ref:
@@ -96,18 +96,14 @@ def compare(lens_id: str) -> list[dict]:
             W, ok, bundle = rt.opd(system, f.hx, f.hy, px, py, seq=seq, fo=fo, clip=False)
             xy = _image_local(seq, bundle)[1:, :2] * 1e3
             traced = np.array([r is not None for r in ref["rays"]])
-            backwards = np.array(ref["backwards"])
-            row["backwards"] = int(backwards.sum())
-            row["wrongly_rejected"] = int((traced & ~backwards & ~ok).sum())
-            row["wrongly_accepted"] = int((backwards & ok).sum())
+            row["rejected"] = int((traced & ~ok).sum())
             both = np.flatnonzero(traced & ok)
+            row["backwards"] = int(np.array(ref["backwards"])[both].sum())
             row["rays"] = both.size
             row["ray"] = max(math.dist(xy[i], ref["rays"][i]) for i in both)
             row["opd"] = max(abs(W[i] / w - ref["opd"][i]) for i in both)
             if "error" in ref["mtf"]:
                 row["missing"].append(f"MTF: {ref['mtf']['error']}")
-            elif ref["mtf_backwards"]:
-                row["missing"].append("MTF: rays travel backwards")
             else:
                 theirs = [np.array(ref["mtf"][d]) for d in ("tangential", "sagittal")]
                 mine = full_pupil_mtf(
@@ -151,19 +147,20 @@ def test_kestrova_agrees_with_optiland(lens_id):
     assert any(r["ray"] is not None for r in rows)
     for r in rows:
         where = f"{r['wavelength_um']} um, field {r['field']}"
-        assert r["wrongly_rejected"] == 0, f"{where}: a ray Kestrova does not trace"
-        assert r["wrongly_accepted"] == 0, f"{where}: Kestrova traces a backwards ray"
+        assert r["rejected"] == 0, f"{where}: a ray Kestrova does not trace"
         assert r["ray"] is None or r["ray"] <= RAY_MM, where
         assert r["opd"] is None or r["opd"] <= OPD_WAVES, where
         assert r["mtf"] is None or r["mtf"] <= MTF_ABS, where
 
 
 def test_enough_is_compared():
-    """Fields drop out where Optiland cannot aim or Kestrova rejects rays;
-    most must stay, and every lens has at least its axis."""
+    """Fields drop out where Optiland cannot aim or trace a ray; most must
+    stay, every lens has at least its axis, and rays that travel backwards
+    are among those compared."""
     rows = [r for i in LENSES for r in compare(i)]
     assert sum(r["ray"] is not None for r in rows) >= 0.95 * len(rows)
     assert sum(r["mtf"] is not None for r in rows) >= 0.7 * len(rows)
+    assert sum(r["backwards"] for r in rows) > 50
     for lens_id in LENSES:
         assert any(r["mtf"] is not None for r in compare(lens_id)), lens_id
 

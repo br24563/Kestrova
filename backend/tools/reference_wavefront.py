@@ -17,8 +17,8 @@ with its own tracer. Recorded, per wavelength and field:
 
 - rays: where each pupil point's ray meets the image surface (mm);
 - backwards: which of these rays travel backwards between two surfaces of
-  the lens (the surfaces cross where the ray meets them); Kestrova rejects
-  such rays. Travelling back to a virtual image is not counted;
+  the lens (the surfaces cross where the ray meets them). Travelling back
+  to a virtual image is not counted;
 - opd: its optical path difference (waves) on Kestrova's reference sphere,
   centred on the chief ray's image point and passing through the paraxial
   exit pupil of that wavelength on the chief ray. The path lengths are

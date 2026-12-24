@@ -1075,10 +1075,10 @@ def surface_shape(s: LensSurface):
 def _stop_plane_offset(s: LensSurface, semi: float, back: bool) -> float:
     """
     Axial offset from the vertex of the flat aperture that stands in for a
-    stop on a curved surface. At the vertex the plane would cut through a
-    surface curving toward it, and rays would have to run backwards to
-    reach the surface; at the surface's rim sag the plane lies wholly in
-    front of a front surface (behind a back one).
+    stop on a curved surface: the sag of the surface's rim, where the edge
+    of the stop is, for a surface that curves away from its element. The
+    marginal rays are then those the stop on the surface passes, and the
+    plane lies wholly in front of a front surface (behind a back one).
     """
     if s.surface_type not in SHAPED_TYPES or semi <= 0:
         return 0.0
@@ -1573,6 +1573,9 @@ def _fill_semi_diameters(lens: LensData, stop_semi: float) -> None:
         if incomplete:
             # paraxial estimate (marginal + chief height) as a floor
             h = max(h, abs(fo.marginal.y[k]) + abs(fo.chief.y[k]))
+        # never less than the paraxial beam on axis, by which the engine finds
+        # the stop: an aperture that passes every ray must not take its place
+        h = max(h, abs(fo.marginal.y[k]))
         lens.surfaces[i].semi_diameter = h * (1 + 1e-9) + 1e-12
         lens.surfaces[i].semi_diameter_auto = True
 

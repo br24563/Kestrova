@@ -10,10 +10,8 @@ Optiland by up to 4e-6 mm at the image (ROADMAP.md, A8).
 
 The lenses are the corpus lenses whose comparison with both programs
 failed for that reason, at the fields and pupil points the comparison uses.
-A few of their rays are not aimed at all: they would have to travel
-backwards to reach a surface, which the trace rejects (see KNOWN in
-test_reference_programs). This test checks the accuracy of the rays that
-are aimed; it does not decide whether those should be.
+This test checks the accuracy of the rays that are aimed;
+test_reference_programs checks which are.
 """
 
 import json

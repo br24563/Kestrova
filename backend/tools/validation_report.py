@@ -217,8 +217,10 @@ def wavefront_section() -> list[str]:
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     missing: dict[str, list[str]] = {}
+    backwards = 0
     for lens_id in sorted(RESULTS):
         rows = compare(lens_id)
+        backwards += sum(r["backwards"] for r in rows)
         ray, opd, mtf = (
             max(r[q] for r in rows if r[q] is not None) for q in ("ray", "opd", "mtf")
         )
@@ -226,7 +228,7 @@ def wavefront_section() -> list[str]:
             ray <= RAY_MM
             and opd <= OPD_WAVES
             and mtf <= MTF_ABS
-            and not any(r["wrongly_rejected"] or r["wrongly_accepted"] for r in rows)
+            and not any(r["rejected"] for r in rows)
         )
         with_mtf = sum(r["mtf"] is not None for r in rows)
         lines.append(
@@ -245,9 +247,9 @@ def wavefront_section() -> list[str]:
         lines.append(f"- {reason}. {', '.join(fields)}.")
     lines += [
         "",
-        "Kestrova rejects a ray that would travel backwards between two lens surfaces "
-        "and Optiland traces it (see the known differences above). On these lenses "
-        "the compared rays Kestrova rejects are exactly those.",
+        f"{backwards} of the compared rays travel backwards between two surfaces "
+        "that cross inside the beam; both programs follow them back to the surface "
+        "and count that path negatively.",
         "",
     ]
     return lines

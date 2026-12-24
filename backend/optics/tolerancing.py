@@ -102,8 +102,6 @@ _MISALIGN = {
 #: Percentiles reported (Code V's cumulative probability levels: 50 %, and
 #: the mean + 1, 2 and 3 sigma levels of a normal distribution).
 PERCENTILES = (50.0, 84.13, 97.72, 99.87)
-#: Air space (m) opened where an element touches the next surface.
-_CONTACT_GAP = 1e-6
 
 
 class Tolerance(BaseModel):
@@ -175,36 +173,6 @@ def freeze(lens: LensData) -> LensData:
         s.variables = []
     out.constraints = []
     return LensData.model_validate(out.model_dump())
-
-
-def _open_contacts(lens: LensData) -> LensData:
-    """
-    The lens with a :data:`_CONTACT_GAP` between each element and a surface
-    listed as touching it from behind. An element tilts about its first
-    vertex, which puts its last one nanometres past such a surface, and rays
-    are not traced backwards. A stop or other plane in air moves within its
-    air space, which changes nothing; a surface with glass behind it gains
-    that much air in front.
-    """
-    out = lens.model_copy(deep=True)
-    rows = out.surfaces
-    if any(s.material == "MIRROR" for s in rows):
-        return lens  # the direction of a zero thickness is not known
-    for _, last in elements(lens):
-        if last + 1 >= len(rows) or rows[last].thickness != 0:
-            continue
-        touching = rows[last + 1]
-        if touching.surface_type == "coordinate_break":
-            continue
-        rows[last].thickness = _CONTACT_GAP
-        if (
-            touching.surface_type == "standard"
-            and not touching.radius
-            and touching.material is None
-            and touching.thickness > _CONTACT_GAP
-        ):
-            touching.thickness -= _CONTACT_GAP
-    return out
 
 
 def _compensator_surface(lens: LensData, c: Compensator) -> int:
@@ -670,7 +638,7 @@ def sensitivity_residuals(
     small (in the spirit of Code V's SAB optimization).
     """
     compensators = list(compensators if compensators is not None else [Compensator()])
-    nominal = _open_contacts(freeze(lens))
+    nominal = freeze(lens)
     probe = _Probe(nominal, rings)
     _fitted_residuals("", nominal, probe)
     step = 1e-5
@@ -742,7 +710,7 @@ def analyze(
 ) -> ToleranceAnalysis:
     """Sensitivity table and predicted performance distribution."""
     compensators = list(compensators if compensators is not None else [Compensator()])
-    nominal = _open_contacts(freeze(lens))
+    nominal = freeze(lens)
     probe = _Probe(nominal, rings)
     _fitted_residuals("", nominal, probe)
     fidx = _field_index(probe)
@@ -902,7 +870,7 @@ def monte_carlo(
     from scipy.optimize import minimize, minimize_scalar
 
     compensators = list(compensators if compensators is not None else [Compensator()])
-    nominal = _open_contacts(freeze(lens))
+    nominal = freeze(lens)
     probe = _Probe(nominal, rings)
     _fitted_residuals("", nominal, probe)
     apertures = _clear_apertures(lens, probe)
