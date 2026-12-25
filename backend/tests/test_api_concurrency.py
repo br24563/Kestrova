@@ -54,9 +54,9 @@ def test_the_server_answers_during_a_calculation(monkeypatch, path, function):
     async def scenario():
         transport = httpx.ASGITransport(app=main.app)
         async with httpx.AsyncClient(transport=transport,
-                                     base_url="http://test") as client:
+                                     base_url="http://localhost") as client:
             analysis = asyncio.create_task(client.post(path, json=body))
-            while not started.is_set():
+            while not (started.is_set() or analysis.done()):
                 await asyncio.sleep(0.01)
             health = await client.get("/api/health")
             release.set()
