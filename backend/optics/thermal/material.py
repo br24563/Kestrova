@@ -12,14 +12,15 @@ index (relative to vacuum):
     dn_abs(lambda, dT) = (n^2 - 1)/(2n) [D0 dT + D1 dT^2 + D2 dT^3
                          + (E0 dT + E1 dT^2) / (lambda^2 - lambda_tk^2)]
 
-with dT = T - 20 C. The small change of the air index with temperature
+with dT = T - 20 C (for a user glass, T minus the temperature its catalog
+gives). The small change of the air index with temperature
 (about -0.9e-6 /K at room temperature) is not included.
 """
 
 from dataclasses import dataclass
 from typing import Optional
 
-from ..materials import get_material, refractive_index, D_LINE
+from ..materials import D_LINE, get_material, material_label, refractive_index
 
 
 @dataclass
@@ -63,18 +64,21 @@ def index_change(
     """
     Change of the absolute refractive index from ``reference_temperature``
     to ``temperature`` (C) by the Schott formula. The constants are defined
-    about 20 C; raises ValueError if the material has none.
+    about 20 C (or the user glass's own temperature); raises ValueError if the material has none.
     """
     m = get_material(material_name)
     k = m.dn_dT_constants
     if not k:
-        raise ValueError(f"No published dn/dT constants for '{material_name}'")
+        raise ValueError(
+            f"No published dn/dT constants for '{material_label(material_name)}'"
+        )
     n = refractive_index(material_name, wavelength)
     lam2 = (wavelength * 1e6) ** 2
     denom = lam2 - k["lambda_tk"] ** 2
+    t0 = k.get("T0", 20.0)
 
     def dn(T):
-        dT = T - 20.0
+        dT = T - t0
         return (
             (n * n - 1.0)
             / (2.0 * n)
@@ -109,5 +113,5 @@ def thermal_expansion(
     """Length after linear expansion with the catalog CTE."""
     props = get_thermal_properties(material_name)
     if props is None or props.CTE is None:
-        raise ValueError(f"No published CTE for '{material_name}'")
+        raise ValueError(f"No published CTE for '{material_label(material_name)}'")
     return base_length * (1.0 + props.CTE * 1e-6 * (target_temp - base_temp))

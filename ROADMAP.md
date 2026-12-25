@@ -51,7 +51,7 @@ As of version 0.7.0 (December 2026). Details and citations are in the research r
 | Image analysis  | FFT and Hopkins MTF, PSF, encircled energy, through-focus, field plots, Seidel                                                                                               | Line spread, footprint, distortion grid, full-field maps, fifth order                                  | Medium |
 | Physical optics | Polarization trace, coatings, paraxial Gaussian beam, scalar PSF                                                                                                             | Huygens and vector PSF, beam propagation, fiber coupling                                               | Large  |
 | Manufacturing   | ISO 10110 drawings, STEP/IGES, report                                                                                                                                        | Test-plate fitting, cost, weight, cam curves, interferogram data                                       | Medium |
-| Interchange     | `.seq` reads and writes about 35 commands and the zoom table at full precision, but rejects private (PRV) glasses; `.zmx` read first-class, written for configuration 1 only | Wider `.seq` and `.zmx` coverage                                                                       | Medium |
+| Interchange     | `.seq` reads and writes about 35 commands and the zoom table at full precision, private (PRV) glasses included; `.zmx` read first-class, written for configuration 1 only | Wider `.seq` and `.zmx` coverage                                                                       | Medium |
 | Project files   | Versioned JSON with a written schema and automatic upgrades (PROJECT_FORMAT.md)                                                                                              | Versioned, documented formats                                                                          | None   |
 | Validation      | Closed forms, ray-optics and Optiland on every corpus lens (first order and d-line rays; colour, OPD and MTF with Optiland), stated values from 18 patents, regression snapshots (VALIDATION.md)                | OPD, MTF and colour checked against independent programs                                              | Medium |
 
@@ -112,7 +112,7 @@ would make a professional distrust the program.
 
 - **A5. `.seq` reading.** Done (December 2026): Code V's material
   names (SPECIAL materials, lead-free successor glasses, glass codes such
-  as `611.572`, private catalogues rejected with a message) and aperture
+  as `611.572`; private catalogues followed in B1) and aperture
   qualifiers (`CIR [Sk] OBS` read and written as the central obscuration;
   `CIR EDG` and other qualifiers listed in the warnings, since Kestrova
   has no edge aperture). Tests use hand-written snippets and
@@ -329,8 +329,9 @@ move into Phase A.
   fisheye (92.5 degrees) is analysed only to 89; fisheyes need fields
   given as direction cosines or the angle itself through first-order
   data, field definitions and ray aiming. Decenter-and-return and bend.
-  Private glasses (PRV) defined in a `.seq` file are read, not rejected:
-  the reader already finds the `PRV ... END` block. Done only once the
+  Private glasses (PRV) defined in a `.seq` file are read, not rejected,
+  and AGF catalogs can be imported: **done** (December 2026), checked
+  against Optiland and ray-optics (VALIDATION.md). Done only once the
   off-axis three-mirror anastigmat (US 4,265,510) is in the set and
   agrees with Optiland.
 - **B2. Merit-function targets.** Real-ray data at any surface (heights,
@@ -379,8 +380,7 @@ Ordered by what users ask for in GitHub Discussions (Decision 19).
   `wavefront.py` to lens data.
 - **Surfaces and materials.** Anamorphic and biconic surfaces,
   reflective and linear gratings, Fresnel and user-defined surfaces; GRIN
-  and birefringent materials in the prescription; private glass
-  catalogues kept outside a lens file, and more vendors.
+  and birefringent materials in the prescription; more vendors.
 - **Lens files.** `.zmx` multi-configuration and more surface types;
   terms beyond r^8 (OpticStudio's Extended Odd Asphere).
 - **Manufacturing.** Test-plate fitting, weight and cost, cam curves for

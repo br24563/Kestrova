@@ -62,6 +62,7 @@ conic and the stop flag. Thickness is the distance to the next surface.
 |--------|--------------|
 | **Samples** | Published lenses with their sources: the Geiser triplet, a double Gauss (US 2,784,643), Kidger's Petzval, a phone camera lens with aspheres (US 7,535,658) and the Hubble telescope |
 | **Open .seq / .zmx** | Reads Code V and Zemax files; anything not carried over is listed |
+| **My glass catalogs** | Imports AGF glass catalogs and looks up their glasses; type a glass's name in the Material column to use it |
 | **Save .seq / .zmx** | Writes them back, listing anything the format cannot hold |
 | **STEP / IGES** | The elements and mirrors as CAD solids (STEP) or surfaces (IGES) in millimetres. Each element has a flat land and a cylindrical edge 0.5 mm outside its clear aperture, and mirrors a substrate D/8 thick. Tilted and non-rotationally-symmetric surfaces are left out and listed |
 

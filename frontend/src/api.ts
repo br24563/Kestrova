@@ -870,6 +870,61 @@ export async function importLensFile(
   return response.json();
 }
 
+/** One of the user's imported glass catalogs. */
+export interface GlassCatalog {
+  name: string;
+  glasses: {
+    name: string;
+    /** The self-contained material name a lens stores. */
+    material: string;
+    nd: number | null;
+    vd: number | null;
+    range_um: [number, number] | null;
+    /** Kestrova has a glass of this name, which the bare name means. */
+    built_in: boolean;
+  }[];
+}
+
+export async function getGlassCatalogs(): Promise<GlassCatalog[]> {
+  const response = await fetch(`${API_BASE}/glass-catalogs`);
+  if (!response.ok) {
+    throw new Error(
+      `Failed to list the glass catalogs: ${await errorDetail(response)}`,
+    );
+  }
+  return (await response.json()).catalogs;
+}
+
+/** Import an AGF catalog; warnings list the glasses that were left out. */
+export async function importGlassCatalog(
+  file: File,
+): Promise<GlassCatalog & { warnings: string[] }> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch(`${API_BASE}/glass-catalogs`, {
+    method: "POST",
+    body: form,
+  });
+  if (!response.ok) {
+    throw new Error(
+      `Failed to import the glass catalog: ${await errorDetail(response)}`,
+    );
+  }
+  return response.json();
+}
+
+export async function removeGlassCatalog(name: string): Promise<void> {
+  const response = await fetch(
+    `${API_BASE}/glass-catalogs/${encodeURIComponent(name)}`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) {
+    throw new Error(
+      `Failed to remove the glass catalog: ${await errorDetail(response)}`,
+    );
+  }
+}
+
 /** A Code V or Zemax lens file, or the elements as STEP / IGES CAD. */
 export async function exportLensFile(
   lens: LensData,

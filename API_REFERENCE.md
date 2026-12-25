@@ -299,7 +299,9 @@ and per surface `center_thickness` and `edge_thickness` (m). Give a
 
 A surface whose `material` is a model glass, `"MODEL:<nd>:<vd>"`, may list
 `glass_nd` and `glass_vd` among its `variables`; they stay inside the
-catalog glass map.
+catalog glass map. It may also be a glass of the user's imported catalogs
+(below), by name; the lens then stores its self-contained
+`"GLASS:<name>:..."` form.
 
 #### POST /api/lens/tolerance
 
@@ -367,11 +369,25 @@ editable starting points, not a standard.
 Multipart upload of a Code V sequence file (`.seq`) or a Zemax text lens
 file (`.zmx`) → `{"lens", "warnings"}`. The lens keeps the surfaces
 (standard, even asphere, odd asphere (Code V `SPS ODD`, Zemax `ODDASPH`), toroid and paraxial,
-coordinate breaks), catalog and model glasses (Code V `nd:vd`, Zemax `___BLANK`), stop, clear apertures,
+coordinate breaks), catalog, private (Code V `PRV`) and model glasses (Code V `nd:vd`, Zemax `___BLANK`), stop, clear apertures,
 aperture (`EPD`/`FNO`/`NA`/`NAO`, `ENPD`/`FNUM`/`OBNA`), wavelengths with weights, the field table with weights and
 vignetting, Code V's image solve (`PIM`) and variables (`CCY`/`THC`), and
 Code V's zoom table (`ZOO`), with zoomed variables. `warnings` lists
 commands or keywords the file contains that were not interpreted.
+
+#### GET, POST /api/glass-catalogs
+
+`GET` → `{"catalogs": [{"name", "glasses": [{"name", "material", "nd", "vd",
+"range_um", "built_in"}]}]}`, the user's imported glass catalogs. `POST`
+takes the multipart upload of an AGF catalog, replaces one of the same name
+and returns it with `warnings` (glasses left out, and indices that disagree
+with the formula). A surface's `material` may be a glass's `name`,
+`name_CATALOG` (needed when `built_in`: Kestrova has a glass of that name)
+or `material`.
+
+#### DELETE /api/glass-catalogs/{name}
+
+Removes a catalog. Lenses that use its glasses keep them.
 
 #### POST /api/lens/export
 

@@ -31,7 +31,7 @@ The schema of each version is committed in
 | ------- | ----------------- | -------------------------------------------------------------------------- |
 | 0       | before versioning | The bare `lens` object with no envelope. Read and upgraded; never written. |
 | 1       | 0.6.0             | The envelope above, with the lens model of 0.5.0.                          |
-| 2       | 0.7.1             | The aperture can be given as an F-number or NA.                            |
+| 2       | 0.7.1             | The aperture can be given as an F-number or NA; user glasses (`GLASS:...`).|
 
 ## Rules
 

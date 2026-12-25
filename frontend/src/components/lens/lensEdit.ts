@@ -73,6 +73,15 @@ export function modelGlassName(nd: number, vd: number): string {
   return `MODEL:${Number(nd.toPrecision(12))}:${Number(vd.toPrecision(12))}`;
 }
 
+/**
+ * A material's name to show: a user glass ("GLASS:<name>:<data>...", as
+ * optics.materials.user_glass_name) without its data.
+ */
+export function materialLabel(material: string | null | undefined): string {
+  const m = /^GLASS:([^:]*)/i.exec(material ?? "");
+  return m ? m[1] : (material ?? "");
+}
+
 export function hasParameter(surface: LensSurface, param: string): boolean {
   if (GLASS_PARAMETERS.includes(param)) {
     return (

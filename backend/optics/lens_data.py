@@ -302,6 +302,10 @@ class LensSurface(BaseModel):
             raise ValueError("The aperture stop must be circular")
         if self.material is not None and self.material.lower() == "air":
             self.material = None
+        if self.material is not None:
+            from .glass_library import expand
+
+            self.material = expand(self.material)
         for name in self.variables:
             if name not in allowed:
                 raise ValueError(

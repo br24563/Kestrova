@@ -24,6 +24,7 @@ from .lens_data import (
     resolve,
     to_system,
 )
+from .materials import material_label
 
 _COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2"]
 
@@ -224,7 +225,7 @@ def _prescription_section(lens: LensData) -> str:
                 s.surface_type,
                 "∞" if not s.radius else _mm(s.radius),
                 _mm(s.thickness),
-                s.material or "",
+                material_label(s.material),
                 _mm(s.semi_diameter, 3) if s.semi_diameter else "auto",
                 " ".join(extra),
             ]

@@ -209,6 +209,22 @@ files (odd aspheres among them), for reasons unrelated to the aperture.
 Closed forms for an ideal lens, a refracting surface and a telecentric
 object are in `test_aperture_kinds`, which CI runs.
 
+## User glasses
+
+Checked once by hand, on 24 December 2026, with the same programs.
+
+| Check                                                                       | Result                                                                             |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| The 2,409 glasses of the 23 AGF catalogs that come with the ZemaxGlass package, against Optiland's own evaluation of the formulas, 16,863 indices over each glass's range | Equal to 2e-15 |
+| The two AGF formulas those catalogs do not use (4 and 10), made-up coefficients | Equal to 1e-15 |
+| A private catalog written by Kestrova, read by ray-optics                   | The same indices and focal length |
+| A private catalog written by Optiland, read by Kestrova                     | The same indices; the focal length to the ten digits written |
+
+Nikon's catalog wraps its coefficient lines, which Optiland's reader does
+not join (it then refuses the glass), so Optiland was given that file with
+the lines joined. `test_user_glasses`, which CI runs, holds Optiland's values
+for all 13 formulas and both private catalogs.
+
 ## Not validated yet
 
 - The glass catalog's dispersion against another program: both are given Kestrova's indices.
