@@ -102,7 +102,8 @@ to start from.
 - **Image quality:**
   - polychromatic diffraction MTF (FFT and Hopkins), including obscured
     pupils;
-  - PSF, encircled energy and Strehl ratio;
+  - PSF, line and edge spread, encircled energy and Strehl ratio;
+  - distortion grid and beam footprints;
   - through-focus MTF and MTF across the field.
 - **Physical optics:**
   - polarization ray tracing (Fresnel losses, thin-film coatings,

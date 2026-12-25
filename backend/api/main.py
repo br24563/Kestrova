@@ -1086,6 +1086,40 @@ def analyze_psf(request: FieldPsfRequest):
     )
 
 
+class LineSpreadRequest(BaseModel):
+    system: OpticalSystem
+    field: int = Field(0, ge=0)
+    points: Optional[int] = Field(
+        None, ge=11, le=2001, description="Positions (default: enough for the fringes)"
+    )
+    half_width_mm: Optional[float] = Field(
+        None, gt=0, description="View to each side of the chief ray (default: fits)"
+    )
+    method: Literal["auto", "fft", "hopkins"] = "auto"
+
+
+@app.post("/api/analyze/line-spread")
+def analyze_line_spread(request: LineSpreadRequest):
+    """
+    Wavelength-weighted tangential and sagittal line spread of one
+    field-table entry (1/mm, unit area) with that of the diffraction limit,
+    the edge spreads and the full widths at half maximum. The Fourier
+    transform of the line spread is the OTF, its modulus the MTF of
+    ``/api/analyze/mtf``. ``resolved`` is false when the aberrations are too
+    large for a diffraction calculation: the spreads are then those of rays
+    (``method`` "geometric").
+    """
+    from optics.line_spread import line_spread
+
+    return line_spread(
+        request.system,
+        request.field,
+        request.points,
+        request.half_width_mm,
+        request.method,
+    )
+
+
 class PolarizationRequest(BaseModel):
     system: OpticalSystem
     field: int = Field(0, ge=0)
@@ -1222,14 +1256,17 @@ class LensReportRequest(BaseModel):
     tolerances: bool = True
     trials: int = Field(2000, ge=100, le=100000)
     drawings: bool = True
+    plots: bool = Field(
+        True, description="Line spreads, distortion grid and beam footprints"
+    )
 
 
 @app.post("/api/lens/report")
 def lens_report(request: LensReportRequest):
     """
     Design report of the prescription as one self-contained HTML page
-    (system data, first order, prescription, field performance, MTF,
-    Seidel sums, tolerance budget, ISO 10110 element drawings), laid out
+    (system data, first order, prescription, field performance, MTF, line
+    spreads, distortion grid, beam footprints, Seidel sums, tolerance budget, ISO 10110 element drawings), laid out
     for printing to PDF.
     """
     from optics.lens_report import lens_report_html
@@ -1243,6 +1280,7 @@ def lens_report(request: LensReportRequest):
         trials=request.trials,
         drawings=request.drawings,
         author=request.author,
+        plots=request.plots,
     )
     return {"html": html}
 
@@ -1377,6 +1415,59 @@ def analyze_field_plots(request: FieldPlotsRequest):
     from optics.image_quality import field_plots
 
     return field_plots(request.system, request.points)
+
+
+class DistortionGridRequest(BaseModel):
+    system: OpticalSystem
+    points: int = Field(11, ge=2, le=41, description="Grid lines each way")
+    reference: Literal["paraxial", "f_theta"] = Field(
+        "paraxial", description="The ideal image: f tan(theta) or f theta"
+    )
+    wavelength: Optional[float] = Field(None, gt=0)
+
+
+@app.post("/api/analyze/distortion-grid")
+def analyze_distortion_grid(request: DistortionGridRequest):
+    """Chief-ray image points of a square grid of field points against the
+    ideal grid, with the largest distortion, measured as in
+    ``/api/analyze/field-plots``."""
+    from optics.image_quality import distortion_grid
+
+    return distortion_grid(
+        request.system, request.points, request.reference, request.wavelength
+    )
+
+
+class FootprintRequest(BaseModel):
+    lens: _ld.LensData
+    surface: int = Field(
+        ..., ge=0, description="Surface number; the number of surfaces is the image"
+    )
+    configuration: int = _CONFIGURATION
+    fields: Optional[list[int]] = Field(
+        None, description="Entries of the field table (default: all)"
+    )
+    wavelengths: Optional[list[float]] = Field(
+        None, max_length=32, description="m (default: the reference wavelength)"
+    )
+    rings: int = Field(6, ge=2, le=20, description="Rings of rays across the pupil")
+
+
+@app.post("/api/lens/footprint")
+def lens_footprint(request: FootprintRequest):
+    """Where the beams of the chosen fields and wavelengths land on a surface
+    (m, in its own coordinates), its clear aperture, and what stops the rays
+    that do not reach the image."""
+    from optics.footprint import footprint
+
+    return footprint(
+        request.lens,
+        request.surface,
+        request.configuration,
+        request.fields,
+        request.wavelengths,
+        request.rings,
+    )
 
 
 class LensExportRequest(BaseModel):

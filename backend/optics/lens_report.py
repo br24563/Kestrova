@@ -4,8 +4,9 @@ CSS and SVG, no external files) laid out for printing to PDF.
 
 Sections: system data, first-order properties, the prescription, field
 performance (chief ray, distortion, RMS spot, vignetting), polychromatic
-MTF, third-order aberrations, the tolerance budget (sensitivities and the
-predicted RMS wavefront) and ISO 10110 element drawings.
+MTF, line spreads, the distortion grid, beam footprints, third-order
+aberrations, the tolerance budget (sensitivities and the predicted RMS
+wavefront) and ISO 10110 element drawings.
 
 No optical math lives here; every number comes from the optics modules.
 """
@@ -314,6 +315,245 @@ def _mtf_section(system, frequencies: Optional[list[float]]) -> str:
     return "<h2>Polychromatic MTF</h2>" + svg
 
 
+def _line_spread_section(system) -> str:
+    from .fields import resolve_fields
+    from .line_spread import line_spread
+
+    results: dict[int, dict] = {}
+    missing = []
+    for k in range(len(resolve_fields(system)[1])):
+        try:
+            results[k] = line_spread(system, k)
+        except ValueError as e:  # the chief ray cannot be traced
+            missing.append(f'<p class="note">F{k + 1}: {escape(str(e))}.</p>')
+    if not results:
+        return "<h2>Line spread</h2>" + "".join(missing)
+    rows, plots = [], []
+    for k, r in results.items():
+        limit = max(r["diffraction_limit"])
+        best = max(r["peak_ratio"].values())
+        # only as wide as the line is above 1 % of its peak
+        lit = [
+            i
+            for i, pair in enumerate(zip(r["tangential"], r["sagittal"]))
+            if max(pair) >= 0.01 * best * limit
+        ]
+        part = slice(max(0, lit[0] - 1), lit[-1] + 2)
+        color = _COLORS[k % len(_COLORS)]
+        curves = [("Tangential", "tangential", color), ("Sagittal", "sagittal", color)]
+        if best > 0.1:  # else it would dwarf the line
+            curves.append(("Diffraction", "diffraction_limit", "#999"))
+        series = [
+            {
+                "label": label,
+                "x": [v * 1e3 for v in r["position_mm"][part]],
+                "y": [v / limit for v in r[key][part]],
+                "color": ink,
+                "dashed": key != "tangential",
+            }
+            for label, key, ink in curves
+        ]
+        plots.append(
+            f"<h3>Field {k + 1}</h3>"
+            + line_plot_svg(
+                series,
+                "Position from the chief ray (µm)",
+                "Relative to the limit",
+                height=200,
+                y_range=(0.0, max(1.0, best) if best > 0.1 else 1.05 * best),
+            )
+        )
+        cells: list = [f"F{k + 1}"]
+        for d in ("tangential", "sagittal"):
+            w = r["fwhm_mm"][d]
+            cells += [
+                "—" if w is None else f"{w * 1e3:.3g}",
+                f"{r['peak_ratio'][d]:.3f}",
+            ]
+        rows.append(cells + ["rays" if r["method"] == "geometric" else "diffraction"])
+    note = (
+        '<p class="note">Image of a thin line (its Fourier transform is the OTF), '
+        "relative to the peak of the diffraction-limited one. Lines calculated from "
+        "rays: the aberrations are too large for diffraction to matter.</p>"
+    )
+    header = ["Field", "FWHM T (µm)", "Peak T", "FWHM S (µm)", "Peak S", "From"]
+    return (
+        "<h2>Line spread</h2>"
+        + "".join([*plots, *missing])
+        + _table(header, rows)
+        + note
+    )
+
+
+def _grid_svg(grid: dict, size: int = 300) -> str:
+    """The ideal grid (grey) and the real one (blue)."""
+    n = grid["points"]
+    everything = [p for p in grid["ideal_mm"] + grid["real_mm"] if p is not None]
+    reach = 1.05 * max(max(abs(v) for v in p) for p in everything)
+
+    def lines(points, color, width):
+        out = []
+        rows = [[i * n + j for j in range(n)] for i in range(n)]
+        for line in rows + [list(c) for c in zip(*rows)]:
+            run: list[str] = []
+            for i in line + [None]:
+                p = None if i is None else points[i]
+                if p is not None:
+                    x = size / 2 * (1 + p[0] / reach)
+                    y = size / 2 * (1 - p[1] / reach)
+                    run.append(f"{x:.2f},{y:.2f}")
+                    continue
+                if len(run) > 1:
+                    out.append(
+                        f'<polyline points="{" ".join(run)}" fill="none" '
+                        f'stroke="{color}" stroke-width="{width}"/>'
+                    )
+                run = []
+        return "".join(out)
+
+    return (
+        f'<svg class="plot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} '
+        f'{size}" width="{size}" height="{size}">'
+        + lines(grid["ideal_mm"], "#aaa", 0.8)
+        + lines(grid["real_mm"], _COLORS[0], 1.2)
+        + "</svg>"
+    )
+
+
+def _distortion_grid_section(system) -> str:
+    from .image_quality import distortion_grid
+
+    try:
+        grid = distortion_grid(system)
+    except ValueError as e:  # no field, or the image at infinity
+        return f'<h2>Distortion grid</h2><p class="note">{escape(str(e))}.</p>'
+    worst = grid["max_distortion"]
+    rows = [
+        ("Largest distortion", "—" if worst is None else f"{worst * 100:+.3g} %"),
+        ("Largest displacement (mm)", f"{grid['max_displacement_mm']:.4g}"),
+    ]
+    if grid["failed_count"]:
+        rows.append(("Chief rays that cannot be traced", str(grid["failed_count"])))
+    if grid["blocked_count"]:
+        rows.append(("Chief rays blocked", str(grid["blocked_count"])))
+    return (
+        "<h2>Distortion grid</h2>"
+        + _grid_svg(grid)
+        + _kv(rows)
+        + '<p class="note">Chief-ray image points of a square grid of field points '
+        "(blue) against the paraxial image (grey), to scale, in the paraxial image "
+        "plane; the corners are the full field.</p>"
+    )
+
+
+def _footprint_svg(out: dict, size: int = 210) -> str:
+    """One surface's footprints: dots pass, crosses are blocked there and
+    circles are lost later."""
+    clear = out["clear_aperture"]
+    radius = clear and clear["semi_diameter"]
+    box = [v for v in (radius, out["max_radius"]) if v]
+    reach = 1.08 * max(box) if box else 1e-6
+
+    def at(x, y):
+        return size / 2 * (1 + x / reach), size / 2 * (1 - y / reach)
+
+    marks = []
+    for b in out["beams"]:
+        color = _COLORS[b["field"] % len(_COLORS)]
+        for x, y, status in zip(b["x"], b["y"], b["status"]):
+            if x is None or status.endswith("_before"):
+                continue
+            px, py = at(x, y)
+            if status == "passed":
+                marks.append(
+                    f'<circle cx="{px:.1f}" cy="{py:.1f}" r="1.3" fill="{color}"/>'
+                )
+            elif status == "blocked_here":
+                marks.append(
+                    f'<path d="M{px - 2:.1f} {py - 2:.1f}l4 4m0-4l-4 4" '
+                    f'stroke="{color}" stroke-width="0.8"/>'
+                )
+            else:
+                marks.append(
+                    f'<circle cx="{px:.1f}" cy="{py:.1f}" r="1.6" fill="none" '
+                    f'stroke="{color}" stroke-width="0.7"/>'
+                )
+    edge = ""
+    if clear:
+        shapes = []
+        if radius:
+            shapes.append((radius, radius, True))
+        if clear["shape"] != "circular":
+            shapes.append(
+                (clear["half_x"], clear["half_y"], clear["shape"] == "elliptical")
+            )
+        if clear["obscuration"]:
+            shapes.append((clear["obscuration"], clear["obscuration"], True))
+        for half_x, half_y, round_ in shapes:
+            w, h = size / 2 * half_x / reach, size / 2 * half_y / reach
+            c = size / 2
+            edge += (
+                f'<ellipse cx="{c}" cy="{c}" rx="{w:.1f}" ry="{h:.1f}" '
+                if round_
+                else f'<rect x="{c - w:.1f}" y="{c - h:.1f}" width="{2 * w:.1f}" '
+                f'height="{2 * h:.1f}" '
+            ) + 'fill="none" stroke="#111" stroke-width="1"/>'
+    return (
+        f'<svg class="plot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} '
+        f'{size}" width="{size}" height="{size}">{edge}{"".join(marks)}</svg>'
+    )
+
+
+def _footprint_section(lens: LensData, configuration: int) -> str:
+    from .footprint import footprint
+
+    real = [
+        i for i, s in enumerate(lens.surfaces) if s.surface_type != "coordinate_break"
+    ]
+    figures, rows = [], []
+    for i in sorted({real[0], lens.stop_index, real[-1]}):
+        out = footprint(lens, i, configuration)
+        clear = out["clear_aperture"]
+        figures.append(
+            f'<div><h3>{escape(out["surface_name"])}</h3>{_footprint_svg(out)}</div>'
+        )
+        for b in out["beams"]:
+            rows.append(
+                [
+                    out["surface_name"],
+                    f"F{b['field'] + 1}",
+                    _mm(b["max_radius"], 3),
+                    _mm(clear["semi_diameter"], 3) if clear else "—",
+                    f"{b['arrived_fraction'] * 100:.1f}",
+                    f"{b['passed_fraction'] * 100:.1f}",
+                    str(sum(v["rays"] for v in b["lost"])),
+                ]
+            )
+    header = [
+        "Surface",
+        "Field",
+        "Beam reaches (mm)",
+        "Clear semi-diameter (mm)",
+        "Arrives (%)",
+        "Reaches the image (%)",
+        f"Rays lost of {out['beams'][0]['rays']}",
+    ]
+    key = " ".join(
+        f'<span style="color:{_COLORS[b["field"] % len(_COLORS)]}">●</span> '
+        f"F{b['field'] + 1}"
+        for b in out["beams"]
+    )
+    return (
+        '<h2>Beam footprints</h2><div class="iso-columns">'
+        + "".join(figures)
+        + f"</div><p>{key}</p>"
+        + _table(header, rows, numeric_from=2)
+        + '<p class="note">Reference wavelength, one colour per field. Dots reach the '
+        "image, crosses are blocked by the surface shown, circles are lost at a later "
+        "one; shares are of the pupil's area.</p>"
+    )
+
+
 def _seidel_section(system) -> str:
     from .seidel import seidel_analysis
 
@@ -399,6 +639,7 @@ def lens_report_html(
     trials: int = 2000,
     drawings: bool = True,
     author: str = "",
+    plots: bool = True,
 ) -> str:
     """
     The design report of a lens as a self-contained HTML document.
@@ -413,10 +654,12 @@ def lens_report_html(
         trials: Monte Carlo builds for the predicted RMS wavefront.
         drawings: Include ISO 10110 element drawings.
         author: Printed under the title.
+        plots: Include the line spreads, distortion grid and beam footprints.
     """
     from . import __version__
     from .lens_data import configured
 
+    every = lens
     if lens.num_configurations > 1:
         lens = configured(lens, configuration)
     lens = resolve(lens)
@@ -430,6 +673,10 @@ def lens_report_html(
     ]
     if mtf:
         sections.append(_mtf_section(system, frequencies))
+    if plots:
+        sections.append(_line_spread_section(system))
+        sections.append(_distortion_grid_section(system))
+        sections.append(_footprint_section(every, configuration))
     sections.append(_seidel_section(system))
     if tolerances:
         sections.append(_tolerance_section(lens, trials))

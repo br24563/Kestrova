@@ -103,6 +103,15 @@ class AnalyzeCommand(BaseModel):
     action: Literal["analyze"] = "analyze"
 
 
+class FootprintCommand(BaseModel):
+    """Where the fields' beams meet a surface, against its clear aperture."""
+
+    action: Literal["footprint"] = "footprint"
+    surface: int = Field(
+        ..., ge=0, description="Surface number; the number of surfaces is the image"
+    )
+
+
 class VariableRef(BaseModel):
     surface: int = Field(..., ge=0)
     parameter: str
@@ -181,6 +190,7 @@ LensCommand = Annotated[
         VaryCommand,
         SetSystemCommand,
         AnalyzeCommand,
+        FootprintCommand,
         OptimizeCommand,
         ExplainCommand,
         DiagnoseCommand,

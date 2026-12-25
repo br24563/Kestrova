@@ -35,6 +35,7 @@ from .lens_commands import (
     DiagnoseCommand,
     EDITING_ACTIONS,
     ExplainCommand,
+    FootprintCommand,
     InsertSurfaceCommand,
     LensCommand,
     OptimizeCommand,
@@ -298,6 +299,66 @@ def _analysis(lens: LensData, system) -> tuple[dict, str]:
     return result, text
 
 
+def _footprint(lens: LensData, surface: int) -> tuple[dict, str, list[str]]:
+    """Beam sizes on a surface, a summary and warnings of lost light."""
+    from optics.footprint import footprint
+
+    out = footprint(lens, surface)
+    name = out["surface_name"]
+    result: dict = {
+        "surface": surface,
+        "clear_aperture": out["clear_aperture"],
+        "max_radius": out["max_radius"],
+        "fields": [
+            {
+                k: b[k]
+                for k in (
+                    "field",
+                    "chief",
+                    "max_radius",
+                    "arrived_fraction",
+                    "passed_fraction",
+                    "lost",
+                )
+            }
+            for b in out["beams"]
+        ],
+    }
+    if out["max_radius"] is None:
+        return result, f"{name}: no ray gets there.", []
+    text = f"{name}: the beams reach {_mm(out['max_radius'])} from its vertex"
+    clear = out["clear_aperture"]
+    if clear and clear["semi_diameter"]:
+        text += f", in a clear semi-diameter of {_mm(clear['semi_diameter'])}"
+    warnings = []
+    for b in out["beams"]:
+        if b["lost"]:
+            where = ", ".join(
+                (
+                    "at the start"
+                    if row["surface"] is None
+                    else (
+                        "at the image"
+                        if row["surface"] == len(lens.surfaces)
+                        else f"at surface {row['surface']}"
+                    )
+                )
+                + (
+                    " (blocked)"
+                    if row["reason"] == "aperture"
+                    else " (cannot be traced)"
+                )
+                for row in b["lost"]
+            )
+            warnings.append(
+                f"Field {b['field'] + 1}: {b['passed_fraction']:.0%} of the pupil "
+                f"reaches the image; rays are lost {where}"
+            )
+    if not warnings:
+        text += ". Every ray reaches the image"
+    return result, text + ".", warnings
+
+
 def execute_lens_command(lens: LensData, command: LensCommand) -> dict:
     """
     Execute a command on a lens.
@@ -316,6 +377,11 @@ def execute_lens_command(lens: LensData, command: LensCommand) -> dict:
         resolved, system = _resolved(lens)
         result, text = _analysis(resolved, system)
         return _out(lens, resolved, system, False, result, "Analysis: " + text)
+
+    if isinstance(command, FootprintCommand):
+        resolved, system = _resolved(lens)
+        result, text, warnings = _footprint(lens, command.surface)
+        return _out(lens, resolved, system, False, result, text, warnings)
 
     if isinstance(command, (ExplainCommand, DiagnoseCommand)):
         from .explanations import diagnose_system, explain_system

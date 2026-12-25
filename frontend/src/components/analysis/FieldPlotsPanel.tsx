@@ -1,11 +1,12 @@
 /**
- * Standard field plots: distortion (and F-theta distortion for an object at
+ * Standard field plots: the distortion grid, distortion (and F-theta distortion for an object at
  * infinity), lateral colour at each wavelength relative to the reference,
  * and relative illumination with the cos^4 law, from axis to full field.
  */
 
 import type { OpticalSystem, LengthUnit } from "../../types";
 import { analyzeFieldPlots } from "../../api";
+import { DistortionGrid } from "./DistortionGrid";
 import { LinePlot, type PlotSeries } from "./LinePlot";
 import { ExportButton } from "../ExportButton";
 import { useAnalysis } from "./useAnalysis";
@@ -109,6 +110,15 @@ export function FieldPlotsPanel({ system }: FieldPlotsPanelProps) {
               symmetricY
             />
           </section>
+        </>
+      )}
+      {/* on its own: it can leave out chief rays that fail, the curves cannot */}
+      <DistortionGrid
+        system={system}
+        angular={data !== null && data.ftheta_distortion !== null}
+      />
+      {data && (
+        <>
           <section>
             <div className="flex justify-between items-center">
               <h4 className="font-medium text-gray-700">

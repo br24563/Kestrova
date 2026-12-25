@@ -243,12 +243,18 @@ On axis a shift of one pupil diameter corresponds to the cutoff
 2 NA' / lambda. Off axis the pupil is foreshortened, differently along and
 across the field, so the shift is scaled by the matrix M that relates pupil
 coordinates to direction cosines, d(alpha, beta) = NA' M d(px, py), taken
-from the field's own edge rays; the PSF is scaled by it too.
+from the field's own edge rays; the PSF is scaled by it too. M is negative
+where rays converge on the image from the other side of the pupil (every
+lens but a relay), which puts the PSF the right way up.
 For an aberration-free circular pupil both methods match
 (2/pi)(acos x - x sqrt(1 - x^2)), x = nu / nu_c: Hopkins to 1e-9 with
 32 nodes per axis, the FFT to about 3e-3 on a 64-sample grid. With a
 quarter wave of defocus both agree with the analytic defocus OTF to 2e-3.
-Polychromatic MTF is the weighted sum of each wavelength's complex OTF.
+Polychromatic MTF is the modulus of the weighted sum of each wavelength's
+complex OTF. Each is computed about its own chief ray, so in the sum it is
+turned by exp(2 pi i nu d), d the distance along the frequency's direction
+from the reference wavelength's chief ray to its own: lateral colour lowers
+the MTF.
 
 **PSF and energy.** The PSF is the FFT of the pupil function; for several
 wavelengths each is shifted by its chief-ray position (lateral colour),
@@ -264,6 +270,47 @@ paraxial height; F-θ distortion (object at infinity) is relative to f·θ, so
 an ideal lens, which maps f·tanθ, shows (tanθ − θ)/θ. Lateral colour is
 each wavelength's real chief-ray height minus the reference wavelength's,
 in the reference paraxial image plane.
+
+**Line and edge spread.** The line spread function (LSF) is the PSF summed
+along a line; its Fourier transform is the OTF. `optics/line_spread.py`
+calculates it from the same wavefront as the MTF, without a PSF grid:
+
+- where every ray passes, by Parseval's theorem from the fitted wavefront,
+  LSF(s) = ∫ dv |∫ P(u, v) exp(−2πi u s / c) du|² / (πc), with c the shear
+  of the pupil per unit of frequency (the same as the MTF's);
+- where rays are blocked, as the inverse transform of the FFT's OTF;
+- where the image is more than about 300 fringes wide, as the light of
+  240,000 rays per wavelength (`resolved: false`, method "geometric"). Its
+  transform matches the MTF at low frequencies only. The steps are no
+  finer than half an Airy radius: at a caustic the line of rays alone is
+  infinitely sharp, so a width of about that is a limit.
+
+Tangential is the spread along the field direction. Positions are from the
+reference wavelength's chief ray, and lateral colour is included. For a
+perfect circular pupil the LSF is (3π/8) H₁(2v)/v² of its peak
+8ν_c/(3π), v = 2πNA′s/λ, H₁ the Struve function. The edge spread is the
+running integral.
+
+**Distortion grid.** Field points whose ideal images form a square grid,
+the corners at full field, are traced by their real chief rays at one
+wavelength (the reference one unless another is given) to the paraxial
+image plane, where distortion is also measured above. The ideal image is
+the paraxial one: h′ = f·tanθ along each axis, or the magnification times
+the object. Kestrova takes f and the magnification from first-order data;
+Optiland takes its scale from a real ray next to the axis, which agrees to
+1e-10. The other choice, F-θ, puts the ideal point at the radius f·θ in
+the direction of the field. (Optiland applies f·θ to each axis by itself,
+which is the same on the axes only.) The distortion of a point is the
+radial one, (r − r₀)/r₀, so the grid's corners have the full-field value
+of the distortion curve. Chief rays that fail are left out and counted.
+
+**Footprint.** `optics/footprint.py` traces each beam over the field's
+vignetted pupil, on rings of equal steps, and gives the points on a
+surface in the surface's own coordinates, tilted or decentered with it. A
+ray's fate is the first surface that stops it: an aperture, or a failure
+(a miss or total internal reflection). The outline is the rim of the
+pupil. Shares are of the pupil's area. Apertures are those sized for all
+configurations.
 
 **Through focus.** The best focus at a given frequency lies between the
 paraxial focus and beyond the minimum-RMS-wavefront focus; for an

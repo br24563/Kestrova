@@ -102,9 +102,46 @@ describe("PsfPlot", () => {
   });
 });
 
+const grid = {
+  points: 2,
+  reference: "paraxial",
+  wavelength: 587.56e-9,
+  ideal_mm: [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ],
+  real_mm: [null, [1, -1], [-1, 1], [1, 1]],
+  distortion: [null, 0, 0, 0],
+  blocked: [false, false, false, false],
+  max_distortion: 0,
+  max_distortion_at_mm: [1, 1],
+  max_relative_displacement: 0,
+  max_displacement_mm: 0,
+  failed_count: 1,
+  blocked_count: 0,
+};
+
+/** The grid for its own route, `curves` (null: an error) for the other. */
+function mockEach(curves: unknown) {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const isGrid = String(url).includes("distortion-grid");
+    const ok = isGrid || curves !== null;
+    return {
+      ok,
+      status: ok ? 200 : 422,
+      json: async () =>
+        isGrid
+          ? grid
+          : (curves ?? { detail: "The chief ray cannot be traced" }),
+    } as Response;
+  });
+}
+
 describe("FieldPlotsPanel", () => {
   it("plots distortion with F-theta, lateral colour and illumination", async () => {
-    mockFetch({
+    mockEach({
       field_fractions: [0, 0.5, 1],
       field_angle_deg: [0, 10, 20],
       distortion: [0, -0.01, -0.03],
@@ -125,5 +162,15 @@ describe("FieldPlotsPanel", () => {
     expect(screen.getByText(/relative to 587.6 nm/)).toBeTruthy();
     expect(document.getElementById("field-colour")).toBeTruthy();
     expect(document.getElementById("field-illumination")).toBeTruthy();
+  });
+
+  it("shows the grid with the chief rays left when the curves fail", async () => {
+    mockEach(null);
+    render(<FieldPlotsPanel system={system} displayUnit="mm" />);
+    await waitFor(() => screen.getByTestId("distortion-grid-lost"));
+    await waitFor(() => screen.getByRole("alert"));
+    expect(screen.getByTestId("distortion-grid-lost").textContent).toContain(
+      "cannot be traced: 1",
+    );
   });
 });

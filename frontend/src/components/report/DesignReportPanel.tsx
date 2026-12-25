@@ -1,7 +1,7 @@
 /**
  * Design report of the prescription (system data, first order,
- * prescription, field performance, MTF, Seidel, tolerance budget, ISO
- * 10110 drawings) previewed in the app and saved as PDF or HTML. The
+ * prescription, field performance, MTF, line spread, distortion grid,
+ * footprints, Seidel, tolerance budget, ISO 10110 drawings) previewed in the app and saved as PDF or HTML. The
  * desktop app writes the PDF itself; in a browser the print dialog does.
  */
 import { useRef, useState } from "react";
@@ -27,6 +27,7 @@ export function DesignReportPanel({ lens }: { lens: LensData | null }) {
   const [mtf, setMtf] = useState(true);
   const [tolerances, setTolerances] = useState(true);
   const [drawings, setDrawings] = useState(true);
+  const [plots, setPlots] = useState(true);
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -54,6 +55,7 @@ export function DesignReportPanel({ lens }: { lens: LensData | null }) {
         mtf,
         tolerances,
         drawings,
+        plots,
       });
       setHtml(out.html);
     } catch (err) {
@@ -111,6 +113,7 @@ export function DesignReportPanel({ lens }: { lens: LensData | null }) {
         {(
           [
             ["MTF", mtf, setMtf],
+            ["Standard plots", plots, setPlots],
             ["Tolerances", tolerances, setTolerances],
             ["Drawings", drawings, setDrawings],
           ] as const

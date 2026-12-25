@@ -132,6 +132,7 @@ cd backend
 python -m tools.reference_inputs                   # Kestrova's env
 .venv-references/Scripts/python tools/reference_programs.py
 .venv-references/Scripts/python tools/reference_wavefront.py
+.venv-references/Scripts/python tools/reference_plots.py
 ```
 
 `test_reference_wavefront.py` compares Kestrova with Optiland at every
@@ -139,6 +140,10 @@ wavelength and field of the same lenses: real rays to 1e-6 mm, optical
 path difference to 1e-4 waves and the FFT MTF to 0.005. Its results are in
 `tests/references/wavefront`. Both programs use Kestrova's indices, and
 Optiland is set to Kestrova's reference sphere.
+
+`test_reference_plots.py` compares the footprints on every surface, the
+distortion grids and the line spreads of the same lenses with Optiland's
+(`tests/references/plots`).
 
 (see `tools/reference_programs.py` for setting up `.venv-references`).
 A test fails when the committed inputs no longer match what Kestrova
@@ -179,6 +184,10 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | Drawings and reports | Edge thickness from the sphere sag, ISO 10110 CX/CC sense, tolerance codes | `test_scripting_reports` |
 | Script console | Isolation, time limit, and refusal of non-loopback clients, Host headers and Origins | `test_scripting_reports` |
 | Compiled trace | The Numba kernel, its ray aiming and the merit against the NumPy trace, ray by ray; serial and parallel runs identical | `test_fasttrace`, `test_fasttrace_parallel` |
+| Image orientation, lateral colour | The PSF's centroid and the OTF's phase against where the rays land, both ways up; the polychromatic MTF of two colours a closed-form distance apart; the MTF against the transform of the PSF; the chief rays' colour offsets against Optiland | `test_image_orientation`, `test_reference_wavefront` |
+| Line spread | The Struve-function closed form of a perfect lens; its transform against the MTF, also on real lenses; the PSF summed across the line; two colours a known distance apart; the half circle of a defocused lens for the spread of rays | `test_line_spread`, `test_reference_plots` |
+| Footprint | The circles of a perfect lens by similar triangles, the common area of beam and aperture, a tilted plane, a ball that rays miss or are totally reflected in; every ray accounted for | `test_footprint`, `test_reference_plots` |
+| Distortion grid | None for a perfect lens, and tanθ/θ − 1 against f·θ; a tilted plate's displacements; the distortion curve's values on the grid | `test_distortion_grid`, `test_reference_plots` |
 | Pupil integrals | RMS wavefront error and Strehl ratio over the round pupil, and the off-axis MTF frequency scale, against closed forms and finer sampling | `test_pupil_statistics`, `test_pupil_scale` |
 | Merit system | Rays lost per corpus lens, and a merit that does not depend on where rays start or on apertures not known yet | `test_start_plane` |
 | Server | Other requests answered while one calculates; invalid input answered with 400 and the reason | `test_api_concurrency`, `test_api_errors` |

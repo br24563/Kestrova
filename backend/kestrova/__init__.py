@@ -229,6 +229,25 @@ class Lens:
 
         return field_mtf(self.system(), field, frequencies)
 
+    def line_spread(self, field: int = 0, **options: Any) -> dict:
+        """Line and edge spread of a field (points, half_width_mm)."""
+        from optics.line_spread import line_spread
+
+        return line_spread(self.system(), field, **options)
+
+    def distortion_grid(self, points: int = 11, reference: str = "paraxial") -> dict:
+        """Image of a square grid against the ideal one ("paraxial" or "f_theta")."""
+        from optics.image_quality import distortion_grid
+
+        return distortion_grid(self.system(), points, reference)
+
+    def footprint(self, surface: int, **options: Any) -> dict:
+        """Where the beams meet a surface (fields, wavelengths, rings,
+        configuration); the number of surfaces is the image."""
+        from optics.footprint import footprint
+
+        return footprint(self.data, surface, **options)
+
     def seidel(self) -> dict:
         """Third-order (Seidel) aberrations."""
         from optics.seidel import seidel_analysis
