@@ -159,7 +159,8 @@ validated yet. Regenerate it with the corpus or the reference results,
 and for each release.
 
 `python -m tools.benchmark_optimize` times an optimization of the
-corpus's long aspheric lens with the compiled and the NumPy traces.
+corpus's long aspheric lens with the compiled and the NumPy traces, and
+with `--targets` its cost with ray, Zernike and MTF targets in the merit.
 
 ## What is validated, and against what
 

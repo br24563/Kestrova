@@ -432,13 +432,24 @@ a step to a lens on which a target has no value, and a starting lens that has
 one. The MTF and Zernike terms are those of the part of the pupil that
 passes, as in the analyses, and fail when nothing passes (Zernike also when
 too few rays pass to fit all 37 terms). When only part of the pupil passes,
-Zernike coefficients depend on how it is sampled and are a poor target.
+Zernike coefficients depend on how it is sampled and are a poor target. An
+MTF target has a value even where the wavefront (hundreds of waves) is too
+steep to resolve, which the MTF analysis reports as not resolved: it is then
+near zero and good to a few hundredths only.
 
 **Derivatives** are finite differences, as for every other property. Rays,
 Zernike terms and the MTF are smooth in the lens parameters. The one
 exception is the MTF where the OTF passes through zero: its modulus has a
 corner there, and an optimizer holding an MTF near zero can stall. Aim for
 frequencies where the design's MTF is well above zero.
+
+**Cost.** An MTF traces the pupil densely enough to be exact at every
+wavelength. On one processor thread it takes 0.05 to 0.15 s per field for
+three corpus lenses of 6 to 18 surfaces and 0.5 s for the corpus's 19-surface aspheric
+lens. Optimizing that lens takes 0.03 s per evaluation with the default merit,
+0.04 s with four ray targets added, 0.06 s with four Zernike terms and 1.4 s
+with four MTF targets on two fields (`python -m tools.benchmark_optimize
+--targets`). Bring the design close with the ray or wavefront merit first.
 
 `tests/test_merit_targets.py` checks every kind against closed forms
 (diffraction-limited and defocused MTF, a defocus Zernike term, the lens
