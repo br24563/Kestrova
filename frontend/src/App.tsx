@@ -44,6 +44,8 @@ import { EnvironmentPanel } from "./components/analysis/EnvironmentPanel";
 import { GhostTracePanel } from "./components/analysis/GhostTracePanel";
 import { BeamPanel } from "./components/analysis/BeamPanel";
 import { ImageSimulationPanel } from "./components/analysis/ImageSimulationPanel";
+import { FootprintPanel } from "./components/analysis/FootprintPanel";
+import { LineSpreadPanel } from "./components/analysis/LineSpreadPanel";
 import { LensLayoutPanel } from "./components/analysis/LensLayoutPanel";
 import { ChromaticAberrationPlot } from "./components/analysis/ChromaticAberrationPlot";
 import { DesignReportPanel } from "./components/report/DesignReportPanel";
@@ -62,11 +64,13 @@ const STORAGE_KEY = "ai-optical-design-engineer-system";
 // so only it queries the backend.
 const ANALYSIS_TABS = [
   { id: "layout", label: "Lens Layout" },
+  { id: "footprint", label: "Footprint" },
   { id: "ray-fan", label: "Ray Fan" },
   { id: "opd", label: "OPD" },
   { id: "field", label: "Field Curvature" },
   { id: "mtf", label: "MTF" },
   { id: "psf", label: "PSF" },
+  { id: "line-spread", label: "Line Spread" },
   { id: "field-plots", label: "Distortion & Colour" },
   { id: "polarization", label: "Polarization" },
   { id: "environment", label: "Environment" },
@@ -708,6 +712,9 @@ function App() {
               {analysisTab === "layout" && (
                 <LensLayoutPanel lens={lens} displayUnit={displayUnit} />
               )}
+              {analysisTab === "footprint" && (
+                <FootprintPanel lens={lens} displayUnit={displayUnit} />
+              )}
               {analysisTab === "ray-fan" && (
                 <RayFanPlot system={system} displayUnit={displayUnit} />
               )}
@@ -722,6 +729,9 @@ function App() {
               )}
               {analysisTab === "psf" && (
                 <PsfPlot system={system} displayUnit={displayUnit} />
+              )}
+              {analysisTab === "line-spread" && (
+                <LineSpreadPanel system={system} />
               )}
               {analysisTab === "field-plots" && (
                 <FieldPlotsPanel system={system} displayUnit={displayUnit} />
