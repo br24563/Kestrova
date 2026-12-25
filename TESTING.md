@@ -160,6 +160,7 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | Area | Reference | Tests |
 |------|-----------|-------|
 | Glass indices | SCHOTT data sheets; every vendor glass against its catalog nd; Malitson, Li and Tatian for crystals and IR materials | `test_materials`, `test_glass_catalog` |
+| User glasses | Every AGF dispersion formula against Optiland; index tables against the catalog formulas they sample; dn/dT by hand; private catalogs written by Optiland and read by ray-optics | `test_user_glasses` |
 | First order and real rays | Published lenses: first-order data, paraxial rays, Seidel sums and exact rays through even and odd aspheres against ray-optics' printed output; designers' focal lengths; COMSOL's best focus; Hubble's focal length and aplanatism | `test_reference_lenses` |
 | Lenses and surfaces | Lensmaker equation, thick-lens EFL and BFL, mirror sag h²/4R, paraboloid without spherical aberration, Snell's law and TIR | `test_scientific_validation`, `test_surfaces`, `test_rays` |
 | Surface types | Closed-form sags (conic, Q-type with Gauss-Legendre normalisation, Zernike, XY, toroid), DOE grating equation | `test_surface_types` |

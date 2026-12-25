@@ -22,16 +22,24 @@ from .lens_optimize import (
     optimize,
     variable_keys,
 )
-from .materials import MATERIALS, parse_model_glass
+from .materials import (
+    MATERIALS,
+    get_material,
+    is_user_glass,
+    material_label,
+    parse_model_glass,
+)
 
 
 def _glass_point(material: str) -> tuple[float, float]:
     model = parse_model_glass(material)
     if model is not None:
         return model
-    m = MATERIALS.get(material)
+    m = get_material(material) if is_user_glass(material) else MATERIALS.get(material)
     if m is None or m.nd is None or m.vd is None:
-        raise ValueError(f"Glass '{material}' has no catalogue nd and Vd")
+        raise ValueError(
+            f"Glass '{material_label(material)}' has no catalogue nd and Vd"
+        )
     return m.nd, m.vd
 
 

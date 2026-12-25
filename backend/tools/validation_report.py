@@ -175,7 +175,10 @@ def reference_section() -> list[str]:
             )
             lines.append(f"- {reason} Affects: {', '.join(cases)}.")
         lines.append("")
-    lines += ["Reference program versions (Decision 15: a pin is raised in its own commit, with the results regenerated and the change reviewed):", ""]
+    lines += [
+        "Reference program versions (Decision 15: a pin is raised in its own commit, with the results regenerated and the change reviewed):",
+        "",
+    ]
     lines += [f"- {change}" for change in PIN_CHANGES] + [""]
     if errors:
         lines += [
@@ -276,6 +279,45 @@ CLOSED_FORMS = [
     "",
 ]
 
+#: Checks made once, by hand, with programs CI does not install.
+BY_HAND = """\
+## Apertures given as an F-number or NA
+
+Checked once by hand, on 24 December 2026, with Optiland and ray-optics (the
+versions above). Kestrova wrote every corpus lens at the d line with each
+kind of aperture, at its own object distance and, where that is infinity,
+also at four focal lengths. The entrance pupil diameter each program
+derives from the file was compared with Kestrova's.
+
+| Aperture         | Optiland (`.zmx`)            | ray-optics (`.seq`)         |
+| ---------------- | ---------------------------- | --------------------------- |
+| Image F-number   | 52 of 52 files, to 3e-14     | 44 files, to 4e-15          |
+| Working F-number | Not supported there          | 44 files, to 6e-15          |
+| Image NA         | Not supported there          | 44 files, to 5e-15          |
+| Object NA        | 27 of 27 files, to 4e-15     | 23 files, to 3e-15          |
+
+Differences are relative. ray-optics could not read or use the other 28
+files (odd aspheres among them), for reasons unrelated to the aperture.
+Closed forms for an ideal lens, a refracting surface and a telecentric
+object are in `test_aperture_kinds`, which CI runs.
+
+## User glasses
+
+Checked once by hand, on 24 December 2026, with the same programs.
+
+| Check                                                                       | Result                                                                             |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| The 2,409 glasses of the 23 AGF catalogs that come with the ZemaxGlass package, against Optiland's own evaluation of the formulas, 16,863 indices over each glass's range | Equal to 2e-15 |
+| The two AGF formulas those catalogs do not use (4 and 10), made-up coefficients | Equal to 1e-15 |
+| A private catalog written by Kestrova, read by ray-optics                   | The same indices and focal length |
+| A private catalog written by Optiland, read by Kestrova                     | The same indices; the focal length to the ten digits written |
+
+Nikon's catalog wraps its coefficient lines, which Optiland's reader does
+not join (it then refuses the glass), so Optiland was given that file with
+the lines joined. `test_user_glasses`, which CI runs, holds Optiland's values
+for all 13 formulas and both private catalogs.
+""".splitlines() + [""]
+
 NOT_YET = [
     "## Not validated yet",
     "",
@@ -302,7 +344,7 @@ def main() -> None:
         "",
     ]
     lines += published_section() + reference_section() + wavefront_section()
-    lines += CLOSED_FORMS + NOT_YET
+    lines += CLOSED_FORMS + BY_HAND + NOT_YET
     OUT.write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote {OUT}")
 

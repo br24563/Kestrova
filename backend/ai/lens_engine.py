@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from typing import Callable, Optional
 
+from optics import glass_library
 from optics import lens_data as ld
 from optics import materials as mat
 from optics import raytrace as rt
@@ -67,6 +68,9 @@ def canonical_material(name: Optional[str]) -> Optional[str]:
     for known in mat.material_names():
         if known.replace(" ", "").lower() == folded:
             return known
+    user = glass_library.find(text)
+    if user is not None:
+        return user
     mat.get_material(text)  # raises with the catalog's own message
     return text  # pragma: no cover
 

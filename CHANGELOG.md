@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (private and user glasses)
+- Import your own AGF glass catalogs ("My glass catalogs" under the lens
+  table) and use a glass by typing its name. All 13 dispersion formulas are
+  read, with the wavelength range, CTE, density and dn/dT. Lens files that
+  name such a glass open too.
+- `.seq` files with a private catalog (`PRV`) open; they were rejected. User
+  glasses are written to `.seq` files the same way.
+- A design carries the data of the user glasses in it, so it opens with the
+  same indices on any computer.
+- `&` at the end of a `.seq` line continues it on the next.
+
 ### Added (aperture by F-number or NA)
 - A lens's aperture can be given as an image F-number (focal length over
   pupil), a working F-number, an image NA or an object NA, not only as an

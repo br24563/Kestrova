@@ -8,6 +8,7 @@ import { useState } from "react";
 import { substituteLensGlasses } from "../../api";
 import type { GlassSubstitutionResult } from "../../api";
 import type { LensData } from "../../types";
+import { materialLabel } from "./lensEdit";
 
 export function GlassExpertPanel({
   lens,
@@ -80,7 +81,8 @@ export function GlassExpertPanel({
             <ul className="list-disc ml-5">
               {result.substitutions.map((s, k) => (
                 <li key={k}>
-                  Surface {s.surface}: {s.from} → <strong>{s.to}</strong>{" "}
+                  Surface {s.surface}: {materialLabel(s.from)} →{" "}
+                  <strong>{s.to}</strong>{" "}
                   <span className="text-gray-500">
                     (merit {s.merit.toPrecision(4)})
                   </span>

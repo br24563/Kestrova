@@ -34,7 +34,7 @@ from .lens_data import (
     to_system,
     with_pupil_diameter,
 )
-from .materials import parse_model_glass, refractive_index
+from .materials import material_label, parse_model_glass, refractive_index
 from .models import Environment, OpticalSystem
 from .thermal.material import get_thermal_properties, index_change
 
@@ -80,7 +80,7 @@ def _cte(material: str) -> float:
         raise ValueError(f"A model glass ({material}) has no CTE; snap it first")
     props = get_thermal_properties(material)
     if props is None or props.CTE is None:
-        raise ValueError(f"No published CTE for '{material}'")
+        raise ValueError(f"No published CTE for '{material_label(material)}'")
     return props.CTE * 1e-6
 
 

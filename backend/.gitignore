@@ -18,4 +18,5 @@ htmlcov/
 .ruff_cache/
 *.egg
 optical_systems.db
+/glasses/
 .venv-references/

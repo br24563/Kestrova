@@ -66,6 +66,8 @@ to start from.
 - **820 vendor glasses** from the SCHOTT, OHARA, HOYA and CDGM catalog
   files, plus 18 crystals, IR materials, polymers and water from cited
   dispersion formulas.
+- **Your own glasses:** imported AGF catalogs and the private catalogs of
+  Code V files. A design carries the data of the ones it uses.
 - **Reference lenses**, reproduced from their published prescriptions:
   - a Cooke triplet;
   - a double Gauss;

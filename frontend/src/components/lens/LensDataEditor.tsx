@@ -57,6 +57,7 @@ import {
   insertSurface,
   NORMALISED_TYPES,
   parseModelGlass,
+  materialLabel,
   setMaterial,
   setModifier,
   setStop,
@@ -75,6 +76,7 @@ import { SurfaceDetails } from "./SurfaceDetails";
 import { ConfigurationsPanel } from "./ConfigurationsPanel";
 import { MeritPanel } from "./MeritPanel";
 import { GlobalSearchPanel } from "./GlobalSearchPanel";
+import { GlassCatalogsPanel } from "./GlassCatalogsPanel";
 import { GlassExpertPanel } from "./GlassExpertPanel";
 import { ConstraintsEditor } from "./ConstraintsEditor";
 import { OptimizeReport } from "./OptimizeReport";
@@ -1061,8 +1063,8 @@ export function LensDataEditor({
                         <Cell
                           ariaLabel={`Material, surface ${row}`}
                           align="left"
-                          value={s.material ?? ""}
-                          title='Medium after the surface: a glass name, "MIRROR", blank for air, or a model glass "MODEL:nd:vd" whose nd and Vd can vary'
+                          value={materialLabel(s.material)}
+                          title='Medium after the surface: a glass name (Kestrova&apos;s or one of My glass catalogs), "MIRROR", blank for air, or a model glass "MODEL:nd:vd" whose nd and Vd can vary'
                           onCommit={(t) => {
                             const m = t.trim();
                             const material =
@@ -1301,6 +1303,7 @@ export function LensDataEditor({
         })()}
         onUse={loadDesign}
       />
+      <GlassCatalogsPanel disabled={busy !== null} />
       <GlassExpertPanel
         lens={lens}
         disabled={busy !== null}

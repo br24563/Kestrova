@@ -53,8 +53,14 @@ Code V commands read and written (lens units from DIM):
     A mirror is read from REFL on its own line or in the glass position
     (S r t REFL, as Code V writes it).
 
-    Glass: catalog names in Code V's convention (N-BK7 -> NBK7_SCHOTT) or a
-    model glass written nd:vd.
+    Glass: catalog names in Code V's convention (N-BK7 -> NBK7_SCHOTT), a
+    model glass written nd:vd, or a glass of the file's private catalog:
+    PRV, PWL w1 w2 ... (nm), 'name' n1 n2 ... (the index at each PWL
+    wavelength), END. The layout is the one ray-optics reads and Optiland
+    writes; a private glass given any other way is refused if the lens uses
+    it. Kestrova writes its user glasses this way.
+
+    "&" at the end of a line continues it on the next.
 
 Zemax keywords read and written:
 
@@ -64,7 +70,8 @@ Zemax keywords read and written:
     field and wavelength slots in use), XFLN, YFLN, FWGN,
     VDXN/VDYN/VCXN/VCYN, SURF, TYPE STANDARD|EVENASPH|ODDASPHE|TOROIDAL|
     PARAXIAL|COORDBRK, COMM, CURV, CONI, PARM, DISZ, GLAS (catalog name, or
-    ___BLANK with nd and Vd for a model glass), DIAM value [0 automatic |
+    ___BLANK with nd and Vd for a model glass; a name Kestrova does not have
+    is looked up in the user's imported AGF catalogs), DIAM value [0 automatic |
     1 fixed], CLAP min max (circular aperture), FLAP (floating aperture),
     STOP.
 
@@ -91,7 +98,7 @@ import math
 import re
 import shlex
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from .. import raytrace as rt
 from ..lens_data import (
@@ -111,9 +118,14 @@ from ..lens_data import (
 from ..materials import (
     D_LINE,
     MATERIALS,
+    get_material,
+    is_user_glass,
+    material_label,
     model_glass_name,
     parse_model_glass,
     parse_perturbed_glass,
+    refractive_index,
+    table_glass_name,
 )
 from .prescription import resolve_glass
 
@@ -282,7 +294,9 @@ def _solve_warnings(lens: LensData, keep: set[tuple[int, str]]) -> list[str]:
 # =============================================================================
 
 
-def _codev_glass_name(name: str) -> str:
+def _codev_glass_name(name: str, private: dict[str, str]) -> str:
+    if is_user_glass(name):
+        return f"'{private[name]}'"
     model = parse_model_glass(name)
     if model is not None:
         return f"{_num(model[0])}:{_num(model[1])}"
@@ -290,6 +304,67 @@ def _codev_glass_name(name: str) -> str:
     if m is None or m.manufacturer in ("Literature", "N/A"):
         return name.replace("-", "")
     return f"{name.replace('-', '')}_{m.manufacturer.upper()}"
+
+
+def _codev_private_names(lens: LensData) -> dict[str, str]:
+    """{material: name in the file} of the lens's user glasses: at most
+    eight letters and digits, and not a name another glass has."""
+    glasses = []
+    for s in lens.surfaces:
+        glass = _glass_for_file(s.material, [])
+        if glass is not None and glass not in glasses:
+            glasses.append(glass)
+    taken = {
+        _codev_glass_name(g, {}).upper()
+        for g in glasses
+        if g != "MIRROR" and not is_user_glass(g)
+    }
+    names: dict[str, str] = {}
+    for glass in filter(is_user_glass, glasses):
+        base = re.sub(r"[^A-Za-z0-9]", "", material_label(glass))[:8] or "GLASS"
+        if not base[0].isalpha():  # a number is a glass code
+            base = "G" + base[:7]
+        name, k = base, 1
+        while name.upper() in taken:
+            k += 1
+            name = f"{base[: 8 - len(str(k))]}{k}"
+        taken.add(name.upper())
+        names[glass] = name
+    return names
+
+
+def _codev_private_catalog(
+    names: dict[str, str], lens: LensData, warnings: list[str]
+) -> list[str]:
+    """The PRV block of the lens's user glasses. One index table is written
+    for all: at the glasses' own wavelengths if they share them, else at
+    the lens's wavelengths."""
+    if not names:
+        return []
+    tables = set()
+    for glass in names:
+        d = get_material(glass).dispersion
+        tables.add(d.P if d is not None and d.kind == "table" else None)
+    shared = tables.pop() if len(tables) == 1 else None
+    if shared is not None:
+        wavelengths = [w * 1e-6 for w in reversed(shared)]
+    else:
+        wavelengths = sorted(set(lens.wavelengths), reverse=True)
+        warnings.append(
+            "User glasses "
+            + ", ".join(material_label(g) for g in names)
+            + " are written as their indices at the lens's wavelengths; their "
+            "dispersion between and beyond them is not carried over"
+        )
+    lines = ["PRV", "  PWL " + " ".join(_num(w * 1e9) for w in wavelengths)]
+    for glass, name in names.items():
+        if name != material_label(glass):
+            warnings.append(
+                f"User glass {material_label(glass)} is called {name} in the file"
+            )
+        row = " ".join(_num(refractive_index(glass, w)) for w in wavelengths)
+        lines.append(f"  '{name}' {row}")
+    return lines + ["END"]
 
 
 #: Code V's SPECIAL catalog names for crystals, plastics and liquids, and
@@ -353,8 +428,29 @@ def _catalog_glass(name: str, warnings: list[str]) -> str:
     raise ValueError(f"Glass '{name}' is not in the material catalog")
 
 
+def _private_glass(
+    name: str, values: list[str], wavelengths: list[float]
+) -> Union[str, ValueError]:
+    """The material of one glass of a private catalog: its indices at the
+    PWL wavelengths (m). The error for a glass that cannot be read is
+    returned, to be raised only if the lens uses the glass."""
+    try:
+        indices = [float(v) for v in values]
+    except ValueError:
+        return ValueError(
+            f"Private glass '{name}' is not given as indices at the PWL "
+            "wavelengths, the only form of a private glass Kestrova reads"
+        )
+    if not wavelengths:
+        return ValueError(f"Private glass '{name}' has no PWL wavelengths")
+    try:
+        return table_glass_name(name, wavelengths, indices)
+    except ValueError as e:
+        return ValueError(f"Private glass: {e}")
+
+
 def _codev_glass_from_file(
-    token: str, warnings: list[str], private: set[str]
+    token: str, warnings: list[str], private: dict[str, Union[str, ValueError]]
 ) -> Optional[str]:
     """A Code V glass name (Lens System Setup Reference Manual, About Glass
     Names): AIR, REFL, a catalog name, nd:vd, a fictitious glass code
@@ -366,11 +462,11 @@ def _codev_glass_from_file(
         return None
     if token.upper() == "REFL":  # Code V's own files: S r t REFL
         return "MIRROR"
-    if token.upper() in private:
-        raise ValueError(
-            f"Glass '{token}' is a private catalog material (PRV), which is not "
-            "supported yet"
-        )
+    own = private.get(token.upper())
+    if isinstance(own, ValueError):
+        raise own
+    if own is not None:
+        return own
     if re.fullmatch(r"\d+(\.\d*)?:\d+(\.\d*)?", token):
         nd, vd = (float(v) for v in token.split(":"))
         return model_glass_name(nd, vd)
@@ -578,7 +674,8 @@ def read_codev(text: str) -> LensFileResult:
     zoom_names: list[str] = []
     zoom_weights: Optional[list[float]] = None
     special: dict[int, dict] = {}  # SPS ODD surfaces: nradius, terms, variables
-    private: set[str] = set()  # glasses defined in a private catalog (PRV)
+    private: dict[str, Union[str, ValueError]] = {}  # private catalog (PRV)
+    private_wavelengths: list[float] = []
     radius_mode = True  # RDM Y (radii) unless the file sets RDM N (curvatures)
     in_private = False
 
@@ -609,7 +706,8 @@ def read_codev(text: str) -> LensFileResult:
     def _medium_before(i: int) -> Optional[str]:
         return surfaces[i - 1].material if i > 0 else None
 
-    for raw in text.splitlines():
+    # "&" at the end of a line continues it on the next
+    for raw in re.sub(r"&[ \t]*\r?\n", " ", text).splitlines():
         if raw.strip().upper().startswith(_KESTROVA_NOTE):
             note = shlex.split(raw.strip()[len(_KESTROVA_NOTE) :])
             if note and note[0].upper() == "ZOOM-NAMES":
@@ -618,11 +716,18 @@ def read_codev(text: str) -> LensFileResult:
                 zoom_weights = [float(v) for v in note[1:]]
             continue
         line = raw.split("!")[0].strip()
-        if in_private:  # PRV ... END: a private catalog, names in quotes
-            if line.upper().startswith("END"):
-                in_private = False
-            elif line.startswith("'"):
-                private.add(line[1:].split("'")[0].upper())
+        if in_private:  # PRV ... END: a private catalog of index tables
+            for row in (shlex.split(part) for part in line.split(";")):
+                if not row:
+                    continue
+                if row[0].upper() == "END":
+                    in_private = False
+                elif row[0].upper() == "PWL":
+                    private_wavelengths = [float(v) * 1e-9 for v in row[1:]]
+                else:
+                    private[row[0].upper()] = _private_glass(
+                        row[0], row[1:], private_wavelengths
+                    )
             continue
         if line.upper().split()[:1] == ["PRV"]:
             in_private = True
@@ -1133,6 +1238,8 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
     if aperture is not None:
         cmd = _codev_aperture_command(aperture[0])
         lines.append(f"{cmd} {_num(aperture[1] * (mm if cmd == 'EPD' else 1.0))}")
+    private = _codev_private_names(lens)
+    lines += _codev_private_catalog(private, lens, warnings)
     ftype, fields = _field_table(lens)
 
     def conv(v: float) -> float:
@@ -1185,7 +1292,7 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
             continue
         _unwritten(i, s, "Code V", (), warnings, obscuration=True)
         glass = _glass_for_file(s.material, warnings)
-        g = "" if glass in (None, "MIRROR") else " " + _codev_glass_name(glass)
+        g = "" if glass in (None, "MIRROR") else " " + _codev_glass_name(glass, private)
         lines.append(f"S {_num(s.radius * mm)} {_num(s.thickness * mm)}{g}")
         if s.is_stop:
             lines.append("  STO")
@@ -1613,7 +1720,17 @@ def _write_zemax_glass(material, lines: list, warnings: list) -> None:
         lines.append("  GLAS MIRROR 0 0 1.5 40 0 0 0 0 0 0")
     elif glass is not None:
         model = parse_model_glass(glass)
-        if model is not None:
+        if is_user_glass(glass):
+            m = get_material(glass)
+            label = material_label(glass)
+            nd, vd = m.nd or 1.5, m.vd or 40.0
+            name = "_".join(label.split())
+            lines.append(f"  GLAS {name} 0 0 {_num(nd)} {_num(vd)} 0 0 0 0 0 0")
+            warnings.append(
+                f"User glass {label} is written by name: a Zemax file has no "
+                "place for its data, so OpticStudio needs the catalog it is in"
+            )
+        elif model is not None:
             lines.append(
                 f"  GLAS ___BLANK 1 0 {_num(model[0])} {_num(model[1])} 0 0 0 0 0 0"
             )

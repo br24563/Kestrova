@@ -127,6 +127,7 @@ def save_system(
                 (name, system_json, lens_json, now, now),
             )
             conn.commit()
+            assert cur.lastrowid is not None  # set by every INSERT
             return cur.lastrowid
     finally:
         conn.close()

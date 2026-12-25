@@ -187,7 +187,7 @@ def element_drawings(
         (label, value) pairs, the SVG and an HTML fragment.
     """
     from ..lens_data import resolve
-    from ..materials import abbe_number, refractive_index
+    from ..materials import abbe_number, material_label, refractive_index
     from .. import tolerancing as tol
 
     lens = resolve(lens)
@@ -238,7 +238,7 @@ def element_drawings(
             nd = float("nan")
         vd = abbe_number(glass) if glass else None
         material = [
-            ("Glass", glass),
+            ("Glass", material_label(glass)),
             ("nd", f"{nd:.5f}" + (f" ±{dn:g}" if dn else "")),
             ("νd", (f"{vd:.2f}" if vd else dash) + (f" ±{dv:.2f}" if dv else "")),
             ("0/", notes.get("0/", dash)),
@@ -257,7 +257,7 @@ def element_drawings(
             {
                 "name": front.element or f"Element {n}",
                 "surfaces": [i, j],
-                "glass": glass,
+                "glass": material_label(glass),
                 "center_thickness": ct,
                 "edge_thickness": edge,
                 "clear_diameter": clear,

@@ -2,7 +2,7 @@
 Optical materials and refractive index data.
 
 This is the single source of refractive-index data for the engine. Every
-material comes from one of two places, and nothing is estimated:
+built-in material comes from one of two places, and nothing is estimated:
 
 1. **Manufacturer glass catalogs** (Schott, Ohara, Hoya, CDGM), copied
    into ``data/glass_catalog.json`` by ``tools/build_glass_catalog.py``.
@@ -12,6 +12,9 @@ material comes from one of two places, and nothing is estimated:
    each with the dispersion formula and validity range of a cited
    peer-reviewed measurement (formulas as compiled in the public-domain
    refractiveindex.info database).
+
+A user glass (from a private catalog in a lens file, or an imported AGF
+catalog) carries its own data in its name: see :func:`user_glass_name`.
 
 Indices are relative to air, as in the vendor catalogs and in sequential
 design programs; ``air`` is therefore exactly 1.
@@ -27,7 +30,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -54,6 +57,10 @@ class Dispersion:
     ``power_series``: n^2 = sum_i A_i * l^p_i
                       (Hoya: powers 0, 2, -2, -4, -6, -8)
     ``cauchy``:       n = sum_i A_i * l^p_i
+    ``herzberger``:   n = B0 + B1 L + B2 L^2 + B3 l^2 + B4 l^4 + B5 l^6,
+                      L = 1 / (l^2 - 0.028)
+    ``table``:        n = B_i at the wavelengths P_i, and between them a
+                      cubic spline (see :func:`_table_coordinate`)
     """
 
     kind: str
@@ -74,11 +81,57 @@ class Dispersion:
             n2 = sum(a * lam_um**p for a, p in zip(self.B, self.P))
         elif self.kind == "cauchy":
             return sum(a * lam_um**p for a, p in zip(self.B, self.P))
+        elif self.kind == "herzberger":
+            L = 1.0 / (l2 - 0.028)
+            b = self.B
+            return (
+                b[0]
+                + b[1] * L
+                + b[2] * L * L
+                + b[3] * l2
+                + b[4] * l2 * l2
+                + b[5] * l2**3
+            )
+        elif self.kind == "table":
+            if lam_um in self.P:  # exactly the tabulated value
+                return self.B[self.P.index(lam_um)]
+            if len(self.P) == 1:
+                return self.B[0]
+            return float(
+                _table_spline(self.P, self.B)(_table_coordinate(self.P)(lam_um))
+            )
         else:
             raise ValueError(f"Unknown dispersion formula '{self.kind}'")
         if n2 <= 0:
             raise ValueError(f"Dispersion formula gives n^2 = {n2:.4g} at {lam_um} um")
         return math.sqrt(n2)
+
+
+def _table_coordinate(wavelengths_um: tuple) -> Callable:
+    """The variable an index table is interpolated in.
+
+    In Buchdahl's chromatic coordinate w = dl / (1 + 2.5 dl), dl = l -
+    0.5876 um (H. A. Buchdahl, J. Opt. Soc. Am. 44, 125 (1954)) the index of a
+    glass is close to a parabola: through the F, d and C lines alone it is
+    within 5e-6 between them for the median catalog glass, five times closer
+    than in 1 / l^2. Infrared tables are smoothest in the wavelength itself;
+    the coordinate has its pole at 0.19 um, so deep UV tables use 1 / l^2.
+    """
+    shortest = min(wavelengths_um)
+    if shortest < 0.25:
+        return lambda lam: 1.0 / lam**2
+    if shortest >= 1.0:
+        return lambda lam: lam
+    return lambda lam: (lam - 0.5876) / (1.0 + 2.5 * (lam - 0.5876))
+
+
+@functools.lru_cache(maxsize=256)
+def _table_spline(wavelengths_um: tuple, indices: tuple):
+    from scipy.interpolate import CubicSpline
+
+    x = _table_coordinate(wavelengths_um)(np.asarray(wavelengths_um))
+    order = np.argsort(x)
+    return CubicSpline(x[order], np.asarray(indices)[order])
 
 
 # ---------------------------------------------------------------------------
@@ -567,6 +620,237 @@ def _model_glass(nd: float, vd: float) -> Material:
 
 
 # ---------------------------------------------------------------------------
+# User glasses (private and imported catalogs)
+# ---------------------------------------------------------------------------
+
+#: Prefix of a user glass: "GLASS:<name>:<form>:<data>:<range>[:<properties>]".
+USER_PREFIX = "GLASS:"
+#: How far outside its table a table glass may be used, in micrometres: lens
+#: files round the wavelengths of a private catalog (656.3 for 656.2725 nm).
+TABLE_MARGIN_UM = 1e-3
+#: Thermal and mechanical data a user glass can carry: the Schott dn/dT
+#: constants, the temperature (C) they are defined about, CTE and density.
+_THERMAL_KEYS = ("D0", "D1", "D2", "E0", "E1", "lambda_tk", "T0")
+USER_GLASS_PROPERTIES = _THERMAL_KEYS + ("cte", "density")
+
+_LAURENT = (0, 2, -2, -4, -6, -8)
+#: Coefficients read by each dispersion formula of an AGF catalog, by number.
+AGF_COEFFICIENTS = {
+    1: 6,  # Schott
+    2: 6,  # Sellmeier 1
+    3: 6,  # Herzberger
+    4: 5,  # Sellmeier 2
+    5: 3,  # Conrady
+    6: 8,  # Sellmeier 3
+    7: 4,  # Handbook of Optics 1
+    8: 4,  # Handbook of Optics 2
+    9: 5,  # Sellmeier 4
+    10: 8,  # Extended
+    11: 10,  # Sellmeier 5
+    12: 8,  # Extended 2
+    13: 9,  # Extended 3
+}
+
+
+def agf_dispersion(
+    formula: int, c: tuple, range_um: Optional[tuple] = None
+) -> Dispersion:
+    """The dispersion formula of an AGF glass from its number and the
+    coefficients of its CD line (wavelength in micrometres)."""
+    count = AGF_COEFFICIENTS.get(formula)
+    if count is None:
+        raise ValueError(f"unknown AGF dispersion formula {formula}")
+    if len(c) < count:
+        raise ValueError(
+            f"AGF formula {formula} needs {count} coefficients, not {len(c)}"
+        )
+    c = tuple(float(v) for v in c[:count])
+    if formula in (2, 6, 11):
+        return Dispersion("sellmeier", 1.0, c[0::2], c[1::2], range_um=range_um)
+    if formula == 3:
+        return Dispersion("herzberger", B=c, range_um=range_um)
+    if formula == 4:  # 1 + c0 + c1 l^2 / (l^2 - c2^2) + c3 / (l^2 - c4^2)
+        return Dispersion(
+            "sellmeier",
+            1.0 + c[0],
+            (c[1], c[3]),
+            (c[2] ** 2, c[4] ** 2),
+            (2, 0),
+            range_um,
+        )
+    if formula == 5:
+        return Dispersion("cauchy", B=c, P=(0, -1, -3.5), range_um=range_um)
+    if formula in (7, 8):  # c0 + c1 [l^2] / (l^2 - c2) - c3 l^2
+        return Dispersion(
+            "sellmeier",
+            c[0],
+            (c[1], -c[3]),
+            (c[2], 0.0),
+            (0 if formula == 7 else 2, 4),
+            range_um,
+        )
+    if formula == 9:
+        return Dispersion(
+            "sellmeier", c[0], (c[1], c[3]), (c[2], c[4]), range_um=range_um
+        )
+    powers = {
+        1: _LAURENT,
+        10: _LAURENT + (-10, -12),
+        12: _LAURENT + (4, 6),
+        13: (0, 2, 4, -2, -4, -6, -8, -10, -12),
+    }[formula]
+    return Dispersion("power_series", B=c, P=powers, range_um=range_um)
+
+
+def _user_name(name: str, form: str, data: str, rng: str, properties: dict) -> str:
+    label = " ".join(name.replace(":", "_").split())
+    if not label:
+        raise ValueError("A glass needs a name")
+    if label in MATERIALS:  # never shown under a built-in glass's name
+        label += "_USER"
+    for key in properties:
+        if key not in USER_GLASS_PROPERTIES:
+            raise ValueError(f"'{key}' is not a property of a user glass")
+    parts = [label, form, data, rng]
+    if properties:
+        parts.append(",".join(f"{k}={float(v)!r}" for k, v in properties.items()))
+    material = USER_PREFIX + ":".join(parts)
+    _user_glass(material)  # reject bad data where it is entered
+    return material
+
+
+def user_glass_name(
+    name: str,
+    formula: int,
+    coefficients: list,
+    range_um: Optional[tuple] = None,
+    **properties: float,
+) -> str:
+    """The material name of a user glass with an AGF dispersion formula.
+
+    The name holds the data, as a model glass's does, so a design keeps its
+    own glasses wherever it is opened. ``properties`` are the optional
+    :data:`USER_GLASS_PROPERTIES`.
+    """
+    return _user_name(
+        name,
+        f"AGF{int(formula)}",
+        ",".join(repr(float(c)) for c in coefficients),
+        "" if range_um is None else f"{float(range_um[0])!r},{float(range_um[1])!r}",
+        properties,
+    )
+
+
+def table_glass_name(name: str, wavelengths: list, indices: list) -> str:
+    """The material name of a user glass given by its indices (relative to
+    air) at some wavelengths in meters."""
+    if len(wavelengths) != len(indices):
+        raise ValueError(
+            f"Glass {name}: {len(indices)} indices for {len(wavelengths)} wavelengths"
+        )
+    data = ",".join(
+        f"{float(f'{w * 1e6:.12g}')!r}={float(n)!r}"
+        for w, n in zip(wavelengths, indices)
+    )
+    return _user_name(name, "TABLE", data, "", {})
+
+
+def is_user_glass(material: Optional[str]) -> bool:
+    return bool(material) and str(material).upper().startswith(USER_PREFIX)
+
+
+def material_label(material: Optional[str]) -> str:
+    """A material's name to show: a user glass without its data."""
+    text = material or ""
+    perturbed = parse_perturbed_glass(text)
+    if perturbed is not None and is_user_glass(perturbed[0]):
+        base, dn, dvd = perturbed
+        return perturbed_glass_name(material_label(base), dn, dvd)
+    return text[len(USER_PREFIX) :].split(":")[0] if is_user_glass(text) else text
+
+
+@functools.lru_cache(maxsize=1024)
+def _user_glass(material: str) -> Material:
+    fields = material[len(USER_PREFIX) :].split(":")
+    label = fields[0]
+    try:
+        if len(fields) not in (4, 5):
+            raise ValueError(
+                "a user glass is written GLASS:<name>:<form>:<data>:<range>"
+            )
+        form, data, rng = fields[1].upper(), fields[2], fields[3]
+        range_um = None
+        if rng:
+            lo, hi = (float(v) for v in rng.split(","))
+            if not 0 < lo < hi:
+                raise ValueError(f"bad wavelength range {rng}")
+            range_um = (lo, hi)
+        if form == "TABLE":
+            rows = sorted(
+                tuple(float(v) for v in r.split("=")) for r in data.split(",")
+            )
+            wl, n = zip(*rows)
+            if wl[0] <= 0 or not all(0 < v < 10 for v in n):
+                raise ValueError("wavelengths and indices must be positive")
+            if len(set(wl)) != len(wl):
+                raise ValueError("a wavelength is given twice")
+            disp = Dispersion(
+                "table",
+                B=n,
+                P=wl,
+                range_um=(wl[0] - TABLE_MARGIN_UM, wl[-1] + TABLE_MARGIN_UM),
+            )
+        elif re.fullmatch(r"AGF\d+", form):
+            c = tuple(float(v) for v in data.split(","))
+            if not all(math.isfinite(v) for v in c):
+                raise ValueError("a coefficient is not a number")
+            disp = agf_dispersion(int(form[3:]), c, range_um)
+        else:
+            raise ValueError(f"unknown form '{fields[1]}'")
+        props = {}
+        if len(fields) == 5:
+            for item in fields[4].split(","):
+                key, value = item.split("=")
+                if key not in USER_GLASS_PROPERTIES:
+                    raise ValueError(f"'{key}' is not a property of a user glass")
+                props[key] = float(value)
+    except ValueError as e:
+        raise ValueError(f"Glass {label or '(no name)'}: {e}")
+
+    def n_at(wavelength: float) -> Optional[float]:
+        um = wavelength * 1e6
+        r = disp.range_um
+        if r is not None and not r[0] <= um <= r[1]:
+            return None
+        try:
+            return disp.n(um)
+        except (ValueError, ZeroDivisionError):
+            return None
+
+    nd, nF, nC = n_at(D_LINE), n_at(F_LINE), n_at(C_LINE)
+    vd = None
+    if nd is not None and nF is not None and nC is not None and nF != nC:
+        vd = (nd - 1.0) / (nF - nC)
+    k = None
+    if all(key in props for key in ("D0", "E0", "lambda_tk")):
+        k = {key: props.get(key, 0.0) for key in _THERMAL_KEYS if key != "T0"}
+        k["T0"] = props.get("T0", 20.0)
+    return Material(
+        name=material,
+        manufacturer="User",
+        nd=nd,
+        vd=vd,
+        dispersion=disp,
+        source=f"user glass {label}",
+        material_type="crown" if nd is None else classify_glass("USER", nd, vd),
+        density=props.get("density"),
+        cte=props.get("cte"),
+        dn_dT=None if nd is None else _schott_dn_dT(nd, D_LINE * 1e6, k),
+        dn_dT_constants=k,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Perturbed glasses (index and Abbe-number tolerances)
 # ---------------------------------------------------------------------------
 
@@ -626,6 +910,8 @@ def get_material(material: str) -> Material:
     model = parse_model_glass(material)
     if model is not None:
         return _model_glass(*model)
+    if is_user_glass(material):
+        return _user_glass(material)
     name = resolve_material_name(material)
     m = MATERIALS.get(name)
     if m is None:
@@ -679,7 +965,7 @@ def _refractive_index(material: str, wavelength: float) -> float:
     rng = m.dispersion.range_um
     if rng is not None and not (rng[0] - 1e-9 <= lam_um <= rng[1] + 1e-9):
         raise ValueError(
-            f"{m.name}: {lam_um * 1000:.1f} nm is outside the measured range "
+            f"{material_label(m.name)}: {lam_um * 1000:.1f} nm is outside the measured range "
             f"{rng[0] * 1000:.0f}-{rng[1] * 1000:.0f} nm of {m.source}"
         )
     return m.dispersion.n(lam_um)

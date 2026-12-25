@@ -1414,6 +1414,67 @@ def lens_import(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=f"Could not read the file: {e}")
 
 
+def _glass_catalog(name: str, glasses: dict[str, str]) -> dict:
+    from optics.materials import MATERIALS, get_material
+
+    rows = []
+    for glass, material in glasses.items():
+        m = get_material(material)
+        limits = m.dispersion.range_um if m.dispersion is not None else None
+        rows.append(
+            {
+                "name": glass,
+                "material": material,
+                "nd": m.nd,
+                "vd": m.vd,
+                "range_um": limits,
+                # typing just the name gives Kestrova's own glass
+                "built_in": glass in MATERIALS,
+            }
+        )
+    return {"name": name, "glasses": rows}
+
+
+@app.get("/api/glass-catalogs")
+def glass_catalogs():
+    """The user's imported glass catalogs. A surface's material may be a
+    glass's ``name``, ``name_CATALOG``, or its self-contained ``material``."""
+    from optics import glass_library
+
+    return {
+        "catalogs": [
+            _glass_catalog(name, glasses)
+            for name, glasses in glass_library.catalogs().items()
+        ]
+    }
+
+
+@app.post("/api/glass-catalogs")
+def glass_catalog_import(file: UploadFile = File(...)):
+    """Import an AGF glass catalog, replacing one of the same name.
+    ``warnings`` lists the glasses that could not be read."""
+    from optics import glass_library
+
+    try:
+        name, warnings = glass_library.import_catalog(
+            file.filename or "", file.file.read()
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"Could not read the file: {e}")
+    catalog = _glass_catalog(name, glass_library.catalogs()[name])
+    return {**catalog, "warnings": warnings}
+
+
+@app.delete("/api/glass-catalogs/{name}")
+def glass_catalog_remove(name: str):
+    """Remove an imported catalog. Designs that use its glasses keep them."""
+    from optics import glass_library
+
+    if not glass_library.remove_catalog(name):
+        raise HTTPException(status_code=404, detail=f"No glass catalog '{name}'")
+    return {"removed": name}
+
+
 def _sample_info(ref) -> dict:
     return {
         "id": ref.id,

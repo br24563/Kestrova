@@ -692,6 +692,32 @@ Every index comes from the dispersion formula and is refused outside the
 wavelength range the source states. Properties a source does not give are
 left empty rather than estimated.
 
+### User glasses
+
+A glass from a private catalog (`PRV` in a `.seq` file) or an imported AGF
+catalog becomes a material name that holds its data, as a model glass's
+does: `GLASS:<name>:AGF<formula>:<coefficients>:<range>[:<properties>]` or
+`GLASS:<name>:TABLE:<um>=<n>,...:`. A design therefore opens with the same
+indices on any computer, and does not change when a catalog does.
+
+- **AGF catalogs** (`backend/optics/io/agf.py`): all 13 dispersion formulas,
+  the wavelength range, CTE, density and the dn/dT constants about the
+  catalog's own temperature. A glass that lacks coefficients its formula
+  needs is left out and named, never completed with zeros. If the formula
+  and the catalog's stated nd differ by more than 1e-4, the import says so.
+  Transmittance is not read.
+- **Index tables:** exact at their own wavelengths. Between them the index is
+  a cubic spline in Buchdahl's chromatic coordinate (in wavelength for
+  tables wholly beyond 1 µm). Through the F, d and C lines alone the error
+  between them is 5e-6 for the median glass of the built-in catalog and
+  1.4e-4 for the worst. A table is refused more than 1 nm outside its ends.
+- **Names:** a built-in glass wins over a user glass of the same name;
+  `NAME_CATALOG` means the user's.
+- **Limits:** a `.seq` file holds indices at one list of wavelengths, so a
+  formula glass is written at the lens's wavelengths, with a warning. A
+  `.zmx` file holds only the name. Glass substitution and snapping choose
+  from the built-in catalogs.
+
 Reference wavelengths: d line 587.56 nm (helium), e line 546.07 nm
 (mercury), F line 486.13 nm, C line 656.27 nm.
 
