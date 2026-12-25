@@ -4,6 +4,30 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (standard plots)
+- **Footprint** tab: where the beams of the chosen fields and wavelengths
+  meet any surface or the image, in any configuration, with the clear
+  aperture. Rays that do not reach the image are marked where they are
+  lost (here or at a later surface) and counted by surface and cause.
+- **Line Spread** tab: the tangential and sagittal line spread, with the
+  diffraction limit, the full width at half maximum and the edge spread.
+  The Fourier transform of the line spread is the OTF of the MTF tab.
+  Images too aberrated for a diffraction calculation are drawn from rays,
+  and the tab says so.
+- **Distortion grid** in the Distortion & Colour tab: the chief-ray image
+  of a square grid of field points against the ideal image, paraxial
+  (f·tanθ, or the magnification) or F-θ, with the largest distortion and
+  where it is. Displacements can be exaggerated. Chief rays that cannot be
+  traced or are blocked are counted.
+- The design report has all three ("Standard plots"; `plots` in
+  `/api/lens/report`). Each has a scripting call (`lens.footprint`,
+  `lens.line_spread`, `lens.distortion_grid`) and a route
+  (`/api/lens/footprint`, `/api/analyze/line-spread`,
+  `/api/analyze/distortion-grid`). The assistant answers "footprint on
+  surface 2".
+- Checked against Optiland on all 27 corpus lens positions and samples
+  (VALIDATION.md) and against closed forms.
+
 ### Fixed (lateral colour in the MTF): results change
 - The polychromatic MTF now includes lateral colour. Each wavelength's OTF
   is about its own chief ray, and they were summed without the distances

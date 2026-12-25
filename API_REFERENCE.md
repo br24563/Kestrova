@@ -103,6 +103,30 @@ paraxial image height), `ftheta_distortion` (object at infinity:
 (y − fθ)/fθ), `lateral_colour_mm` (chief-ray offset of each wavelength from
 the reference, real rays) and `relative_illumination` with `cos4`.
 
+#### POST /api/analyze/line-spread
+
+`{ "system", "field": 0, "points": null, "half_width_mm": null,
+"method": "auto" }` → the wavelength-weighted line spread of a field-table
+entry: `position_mm` from the reference chief ray, `tangential`,
+`sagittal` and `diffraction_limit` (1/mm, unit area), `edge` (the edge
+spreads by direction), `fwhm_mm` (null where the view cuts it),
+`peak_ratio` (against the diffraction limit), `cutoff_cyc_per_mm`,
+`method` and `resolved`. The Fourier transform of a line spread is the OTF
+of `/api/analyze/mtf`. `resolved` is false where the aberrations are too
+large for diffraction; `method` is then "geometric", the spread of rays. A
+`half_width_mm` too wide for the diffraction calculation is a 400.
+
+#### POST /api/analyze/distortion-grid
+
+`{ "system", "points": 11, "reference": "paraxial" | "f_theta",
+"wavelength": null }` → `ideal_mm` and `real_mm`, the ideal and real
+chief-ray image points of `points` × `points` field points, row by row
+from the lower left, in the reference paraxial image plane (null where the
+chief ray cannot be traced); `distortion` per point, `blocked`,
+`max_distortion` (signed) with `max_distortion_at_mm`,
+`max_displacement_mm`, `max_relative_displacement`, `failed_count` and
+`blocked_count`. "f_theta" needs an object at infinity.
+
 #### POST /api/analyze/field-mtf
 
 `{ "system", "field": 1, "frequencies": [10, 20, 40], "grid": 64 }` →
@@ -209,10 +233,26 @@ and exact rays through every surface. `/api/lens/export` also takes
 `mirror_thickness`, default D/8): the elements as STEP AP214 solids or
 IGES surfaces of revolution, in mm.
 
+#### POST /api/lens/footprint
+
+`{ "lens", "surface", "configuration": 0, "fields": null, "wavelengths":
+null, "rings": 6 }` → where the beams meet a surface (`surface` = the
+number of surfaces is the image), in m in the surface's coordinates.
+`clear_aperture` has its `shape`, `semi_diameter`, `half_x`, `half_y`,
+`obscuration` and whether it is `automatic`; `max_radius` is the farthest
+ray. Each of `beams` (one per field and wavelength) has `x` and `y` per
+ray (null where it does not arrive), `status` (`passed`, `blocked_here`,
+`blocked_before`, `blocked_after`, `failed_before`, `failed_after`), the
+`outline`, the `chief`, `max_radius`, `arrived_fraction` and
+`passed_fraction` of the pupil, and `lost`: `{ "surface", "reason":
+"aperture" | "fails", "rays" }`, with `surface` null for rays that cannot
+be aimed. By default all fields at the reference wavelength. A coordinate
+break has no footprint (400).
+
 #### POST /api/lens/report
 
 `{ "lens", "configuration": 0, "title": null, "author": "", "mtf": true,
-"tolerances": true, "trials": 2000, "drawings": true }` → `{ "html" }`:
+"plots": true, "tolerances": true, "trials": 2000, "drawings": true }` → `{ "html" }`:
 the design report as one self-contained HTML page (inline CSS and SVG),
 laid out for printing to PDF.
 
@@ -615,7 +655,7 @@ radians): `set_parameter {surface, parameter, value}`, `set_material
 radius, thickness, material}`, `delete_surface {surface}`, `vary
 {surface, parameter, on}`, `set_system {object_distance,
 object_at_infinity, object_height, field_angle, entrance_pupil_diameter,
-wavelengths}`, `analyze`, `optimize {variables, constraints,
+wavelengths}`, `analyze`, `footprint {surface}`, `optimize {variables, constraints,
 max_iterations}`, `explain`, `diagnose`, `design {magnification,
 wavelength, aperture_diameter}`.
 
@@ -628,8 +668,8 @@ Execute one command on the lens.
 ```
 → `{ "lens", "system", "changed", "warnings", "result", "message" }`.
 An edit returns the lens resolved (as `/api/lens/resolve` does) and its
-component `system`; `changed` is false for analyze, explain and
-diagnose, which return the lens as sent. An invalid command (an unknown
+component `system`; `changed` is false for analyze, footprint, explain
+and diagnose, which return the lens as sent. An invalid command (an unknown
 surface, parameter or glass, deleting the stop, optimizing with no
 variables) is a 400 that says why.
 
