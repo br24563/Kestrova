@@ -1,7 +1,8 @@
 """
 Image quality per field: the polychromatic diffraction PSF with encircled
 and ensquared energy, and the standard field plots (distortion, F-theta
-distortion, lateral colour and relative illumination).
+distortion, lateral colour and relative illumination), and the distortion
+grid.
 
 PSF: for each wavelength, the FFT PSF of the real-ray pupil function
 (:func:`optics.pupil.psf`) within the field's vignetted pupil, centred on
@@ -20,6 +21,9 @@ along the field's y direction:
 - F-theta distortion (object at infinity) = (y_real - f theta) / (f theta),
   f the effective focal length, theta the field angle;
 - lateral colour = chief-ray height at each wavelength minus the reference.
+
+The distortion grid (:func:`distortion_grid`) measures distortion over the
+whole field, on a square grid of ideal image points in the same plane.
 """
 
 from __future__ import annotations
@@ -233,4 +237,106 @@ def field_plots(system: OpticalSystem, points: int = 11) -> dict:
         ],
         "relative_illumination": ri["relative_illumination"],
         "cos4": ri["cos4"],
+    }
+
+
+def distortion_grid(
+    system: OpticalSystem,
+    points: int = 11,
+    reference: str = "paraxial",
+    wavelength: Optional[float] = None,
+) -> dict:
+    """
+    Where the chief rays of a square grid of field points land, against the
+    ideal grid, in the reference wavelength's paraxial image plane, as the
+    distortion of :func:`field_plots` is measured.
+
+    The ideal grid is a regular square in the image whose corners are at the
+    full field. "paraxial": the ideal image point is the paraxial one, at the
+    object height (or the tangent of the field angle) times the paraxial
+    magnification (or focal length). "f_theta": it lies at the focal length
+    times the field angle, measured radially, for scanning and fisheye lenses
+    (object at infinity). The plate scale is the paraxial one at the
+    reference wavelength, also when the rays have another ``wavelength``.
+
+    ``distortion`` is the displacement along the radius over the ideal image
+    height, signed (negative: barrel), None at the centre and where the chief
+    ray fails; ``max_distortion`` is the largest of them by size. A lens
+    without symmetry also moves points across the radius:
+    ``max_relative_displacement`` is the largest displacement in any
+    direction over the ideal height. Chief rays that a clear aperture blocks
+    are traced through and marked ``blocked``.
+    """
+    if reference not in ("paraxial", "f_theta"):
+        raise ValueError("reference must be 'paraxial' or 'f_theta'")
+    lam = system.analysis_settings.wavelength
+    first = rt.first_order(system, seq=rt.build_sequence(system, lam))
+    if not math.isfinite(first.image_z):
+        raise ValueError("Image is at infinity: the distortion grid is undefined")
+    s = system.model_copy(update={"image_plane": ImagePlane(position=first.image_z)})
+    paraxial = rt.first_order(s, seq=rt.build_sequence(s, lam))
+    if not s.object.height or not paraxial.image_height:
+        raise ValueError("The distortion grid needs a field: this lens has none")
+    if reference == "f_theta" and not paraxial.object_infinite:
+        raise ValueError("The f-theta grid needs an object at infinity")
+
+    seq = rt.build_sequence(s, wavelength or lam)
+    fo = rt.first_order(s, seq=seq)
+    side = np.linspace(-1.0, 1.0, int(points)) / math.sqrt(2.0)
+    X, Y = (a.ravel() for a in np.meshgrid(side, side))
+    if reference == "f_theta":
+        # equal steps of the field angle; the field is given by its tangent
+        full = math.atan(abs(math.tan(paraxial.field_angle)))
+        radius = np.hypot(X, Y)
+        scale = np.where(
+            radius > 0,
+            np.tan(full * radius) / (math.tan(full) * np.where(radius > 0, radius, 1)),
+            full / math.tan(full),
+        )
+        hx, hy = X * scale, Y * scale
+        size = math.copysign(abs(paraxial.efl) * full, paraxial.image_height)
+    else:
+        hx, hy = X, Y
+        size = paraxial.image_height
+    ideal = size * np.column_stack([X, Y])
+
+    zero = np.zeros(1)
+    real = np.full(ideal.shape, np.nan)
+    blocked = np.zeros(len(ideal), dtype=bool)
+    for i in range(len(ideal)):
+        p0, d0, aimed = rt.aim_rays(seq, fo, float(hx[i]), float(hy[i]), zero, zero)
+        b = rt.trace_bundle(seq, p0, d0, clip=False)
+        if aimed[0] and b.valid[0]:
+            real[i] = ((b.image[0] - seq.image_origin) @ seq.image_rotation)[:2]
+            blocked[i] = not rt.trace_bundle(seq, p0, d0, clip=True).valid[0]
+    ok = np.isfinite(real[:, 0])
+    if not ok.any():
+        raise ValueError("No chief ray of the grid can be traced")
+    height = np.hypot(*ideal.T)
+    away = ok & (height > 1e-9 * abs(size))
+    move = real - ideal
+    distance = np.hypot(*move.T)
+    radial = np.full(len(ideal), np.nan)
+    radial[away] = (move * ideal).sum(axis=1)[away] / height[away] ** 2
+    worst = int(np.nanargmax(np.abs(radial))) if away.any() else None
+
+    def mm(values) -> Optional[list]:
+        return [float(v) * 1e3 for v in values]
+
+    return {
+        "points": int(points),
+        "reference": reference,
+        "wavelength": seq.wavelength,
+        "ideal_mm": [mm(p) for p in ideal],
+        "real_mm": [mm(p) if good else None for p, good in zip(real, ok)],
+        "distortion": [float(d) if a else None for d, a in zip(radial, away)],
+        "blocked": blocked.tolist(),
+        "max_distortion": None if worst is None else float(radial[worst]),
+        "max_distortion_at_mm": None if worst is None else mm(ideal[worst]),
+        "max_relative_displacement": (
+            float((distance[away] / height[away]).max()) if away.any() else None
+        ),
+        "max_displacement_mm": float(np.nanmax(distance)) * 1e3,
+        "failed_count": int((~ok).sum()),
+        "blocked_count": int(blocked.sum()),
     }
