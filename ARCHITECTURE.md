@@ -75,7 +75,8 @@
 ## The two system models
 
 - **`OpticalSystem`** (`models.py`): components at positions along the
-  axis. It covers thin lenses, thick lenses, spherical and aspheric
+  axis. It is internal: not part of the public Python API (see
+  [below](#the-public-python-api)). It covers thin lenses, thick lenses, spherical and aspheric
   surfaces, mirrors, stops and the advanced surface types. The
   `/api/analyze/*` endpoints run on it (the lens converts to it with
   `to_system()`), and presets are stored as it. Saved projects keep it
@@ -95,6 +96,33 @@ that everything traces: surfaces with shapes, frames, indices and
 apertures. Every surface type runs in the compiled kernel when Numba is
 installed. Without it they take the NumPy path, which gives identical
 results.
+
+## The public Python API
+
+The public names are `optics.__all__` and the `kestrova` package.
+`tests/test_public_api.py` holds both lists, so a name becomes public or
+goes only on purpose. `OpticalSystem` and its components are not among them
+(ROADMAP.md, Decision 18), so the component model can be retired without
+breaking scripts.
+
+The analyses themselves run on `OpticalSystem`. For each exported one,
+`optics/_public.py` makes the public form, which takes `LensData` and calls
+`to_system()`: `optics.coma(lens)` is
+`optics.seidel.coma(to_system(lens))`. A new export of this kind goes in
+`_EXPORTS` and `_ON_LENS` in `optics/__init__.py`. Give no such form to a
+calculation that looks for particular component types: `to_system()` makes
+single surfaces, so one that looks for `ThickLens` finds nothing.
+`optics/_removed.py` has the messages for names that were removed.
+
+The component model is still used by:
+
+- the analysis modules of `optics` (functions with a `system` parameter),
+  and `to_system()`, `from_system()` and `configuration_system()` of
+  `lens_data`;
+- `optics.systems`, `optics.presets`, `optics.thermal.analysis`,
+  `optics.io.drawings`, `optics.io.bom` and `optics.cad.lens_mesh`;
+- the HTTP API's `system` field, with the frontend and the saved projects
+  that carry it, and the assistant's `ai/explanations.py`.
 
 ## Adding a surface type
 

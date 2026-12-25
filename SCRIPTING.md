@@ -60,10 +60,45 @@ print(lens.efl * 1e3, "mm, F/", lens.f_number)
 | `lens.configuration(k)` | Configuration `k` of a zoom lens. |
 | `lens.report(path=None, ...)` | The HTML design report (see below). |
 | `lens.drawings()` | ISO 10110 element drawings. |
-| `lens.system()` | The engine's component system, for direct use of the `optics` modules. |
+| `lens.data` | The lens data itself (`optics.LensData`), which the functions of the `optics` package take (see below). |
 
 The Script tab's **API reference** button lists every call with its
 signature, generated from the code.
+
+## The optics package
+
+`optics` exports the engine's calculations as functions: thin-lens
+formulas, first-order properties, Seidel and chromatic aberrations, ray
+fans, wavefronts, diffraction, illumination, image simulation, radiometry
+and refractive indices. Those that analyse a lens take lens data first,
+which is `lens.data`:
+
+```python
+import optics
+
+print(optics.seidel_analysis(lens.data)["seidel_sums"])
+fan = optics.ray_fan(lens.data, num_rays=41, field_fraction=0.7)
+```
+
+You can also build lens data yourself, one row per surface:
+
+```python
+singlet = optics.LensData(
+    surfaces=[
+        optics.LensSurface(radius=0.05, thickness=0.004, material="N-BK7",
+                           semi_diameter=0.01, is_stop=True),
+        optics.LensSurface(radius=-0.08, thickness=0.06, semi_diameter=0.01),
+    ],
+    wavelengths=[587.6e-9],
+)
+print(optics.effective_focal_length(singlet))
+lens = ks.Lens(singlet)
+```
+
+`dir(optics)` lists the names and `help(optics.ray_fan)` describes one. The
+names in `optics.__all__` and the `kestrova` package are the public API. Use
+the modules inside `optics` with care: what they do with the engine's
+component model (`OpticalSystem`) is internal and can change in any release.
 
 ## Examples
 

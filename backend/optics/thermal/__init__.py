@@ -1,11 +1,7 @@
-"""Thermal analysis module."""
+"""Thermal properties of glasses. A lens over temperature is
+``optics.environment``; ``analysis`` here is the component model's
+(internal)."""
 
-from .analysis import (
-    ThermalAnalyzer,
-    thermal_defocus,
-    athermalization_check,
-    temperature_sweep,
-)
 from .material import (
     ThermalProperties,
     get_thermal_properties,
@@ -14,12 +10,14 @@ from .material import (
 )
 
 __all__ = [
-    "ThermalAnalyzer",
-    "thermal_defocus",
-    "athermalization_check",
-    "temperature_sweep",
     "ThermalProperties",
     "get_thermal_properties",
     "index_at_temperature",
     "thermal_expansion",
 ]
+
+
+def __getattr__(name: str):
+    from .._removed import missing
+
+    raise missing(__name__, name)

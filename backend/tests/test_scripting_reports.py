@@ -126,7 +126,8 @@ def test_analysis_methods_return_their_results():
     assert lens.merit()["merit"] >= 0
     assert lens.default_tolerances()
     assert lens.configuration(0).efl == pytest.approx(lens.efl)
-    assert lens.resolve().system().components
+    lens[1].semi_diameter = None
+    assert lens.resolve()[1].semi_diameter > 0
 
 
 def test_optimize_updates_the_lens():

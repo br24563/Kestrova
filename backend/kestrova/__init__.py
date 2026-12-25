@@ -90,7 +90,10 @@ def approve_python_target(code: str) -> None:
 
 
 class Lens:
-    """A prescription with analysis, optimisation and file methods."""
+    """A prescription with analysis, optimisation and file methods.
+
+    ``lens.data`` is the lens data itself (optics.LensData), which the
+    functions of the ``optics`` package take."""
 
     def __init__(self, data: _ld.LensData):
         if not isinstance(data, _ld.LensData):
@@ -167,9 +170,17 @@ class Lens:
         self.data = _ld.resolve(self.data)
         return self
 
-    def system(self):
-        """The engine's component-based system (for the optics modules)."""
+    def _component_model(self):
+        """The internal component model the engine's analyses run on."""
         return _ld.to_system(self.data)
+
+    def __getattr__(self, name: str):
+        if name == "system":
+            raise AttributeError(
+                "lens.system() is no longer public. The functions of the optics "
+                "package take lens data: pass lens.data, as in optics.coma(lens.data)"
+            )
+        raise AttributeError(f"{type(self).__name__!r} has no attribute {name!r}")
 
     # -- first order and image quality ---------------------------------------
 
@@ -179,7 +190,7 @@ class Lens:
 
         from optics.python_targets import first_order_summary
 
-        return first_order_summary(rt.first_order(self.system()))
+        return first_order_summary(rt.first_order(self._component_model()))
 
     def value(
         self,
@@ -211,7 +222,7 @@ class Lens:
             target = _ld.Target.model_construct(
                 kind=kind, field=field, surface=surface  # type: ignore[arg-type]
             )
-        return float(LensState(self.data, self.system()).value(target))
+        return float(LensState(self.data, self._component_model()).value(target))
 
     @property
     def efl(self) -> float:
@@ -240,25 +251,25 @@ class Lens:
         """Per-field chief ray, distortion, spot and vignetting."""
         from optics.fields import field_summary
 
-        return field_summary(self.system())
+        return field_summary(self._component_model())
 
     def mtf(self, field: int = 0, frequencies: Optional[list[float]] = None) -> dict:
         """Polychromatic diffraction MTF of a field (frequencies in cycles/mm)."""
         from optics.fields import field_mtf
 
-        return field_mtf(self.system(), field, frequencies)
+        return field_mtf(self._component_model(), field, frequencies)
 
     def line_spread(self, field: int = 0, **options: Any) -> dict:
         """Line and edge spread of a field (points, half_width_mm)."""
         from optics.line_spread import line_spread
 
-        return line_spread(self.system(), field, **options)
+        return line_spread(self._component_model(), field, **options)
 
     def distortion_grid(self, points: int = 11, reference: str = "paraxial") -> dict:
         """Image of a square grid against the ideal one ("paraxial" or "f_theta")."""
         from optics.image_quality import distortion_grid
 
-        return distortion_grid(self.system(), points, reference)
+        return distortion_grid(self._component_model(), points, reference)
 
     def footprint(self, surface: int, **options: Any) -> dict:
         """Where the beams meet a surface (fields, wavelengths, rings,
@@ -271,7 +282,7 @@ class Lens:
         """Third-order (Seidel) aberrations."""
         from optics.seidel import seidel_analysis
 
-        return seidel_analysis(self.system())
+        return seidel_analysis(self._component_model())
 
     def merit(self) -> dict:
         """The merit function report (operands, constraints, total)."""
@@ -294,6 +305,11 @@ class Lens:
         the lens and returns the optimiser's report (without the lens)."""
         from optics.lens_optimize import optimize
 
+        if "merit" in kwargs:  # a function of the internal component model
+            raise TypeError(
+                "optimize takes no merit function; set lens.data.merit "
+                "(image quality and operands) instead"
+            )
         result = optimize(self.data, max_iterations=max_iterations, **kwargs)
         self.data = result.pop("lens")
         result.pop("system", None)
@@ -346,13 +362,13 @@ class Lens:
         """Double-reflection ghosts, brightest first."""
         from optics.ghost_trace import ghost_analysis
 
-        return ghost_analysis(self.system(), field, top=top)["ghosts"]
+        return ghost_analysis(self._component_model(), field, top=top)["ghosts"]
 
     def polarization(self, field: int = 0) -> dict:
         """Transmittance, diattenuation and retardance over the pupil."""
         from optics.polarization_trace import transmittance
 
-        return transmittance(self.system(), field)
+        return transmittance(self._component_model(), field)
 
     def beam(
         self, waist_radius: float, waist_distance: float = 0.0, m2: float = 1.0
@@ -360,7 +376,9 @@ class Lens:
         """Paraxial Gaussian beam through the lens."""
         from optics.beam_lens import beam_through
 
-        return beam_through(self.system(), waist_radius, waist_distance, m2=m2)
+        return beam_through(
+            self._component_model(), waist_radius, waist_distance, m2=m2
+        )
 
     # -- files and reports ---------------------------------------------------
 

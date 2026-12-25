@@ -145,8 +145,8 @@ slope or an F-number) or picked up from another surface
 they and pickups are re-applied in surface order until nothing changes.
 Unset semi-diameters are the largest real-ray height at the surface over
 the pupil edge at the axial and full fields for all wavelengths. A lens
-converts to the component model below (and back) without changing the
-optics.
+converts to the engine's internal component model (and back) without
+changing the optics.
 
 Surface types (each on a base conic, `radius` 0 = flat, unless noted):
 

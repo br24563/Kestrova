@@ -104,6 +104,11 @@ export OLLAMA_ENABLED=1 OLLAMA_MODEL=llama3.2
   find out which is right before changing either.
 - **Python:** type hints, docstrings that say what the function computes
   and in what units, formatted with black. `mypy optics/` must pass.
+- **Public Python API:** `optics.__all__` and the `kestrova` package. They
+  take lens data, never the internal `OpticalSystem`
+  ([ARCHITECTURE.md](./ARCHITECTURE.md#the-public-python-api)).
+  `tests/test_public_api.py` holds the list of names: change it on purpose,
+  and record it in CHANGELOG.md.
 - **TypeScript:** strict mode, Prettier formatting. API calls go in
   `src/api.ts`, and shared types in `src/types.ts` (they mirror the
   engine's Pydantic models).
