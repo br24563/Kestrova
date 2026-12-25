@@ -133,6 +133,49 @@ describe("LensDataEditor", () => {
     expect(screen.getByText(/EFL 50.000 mm/)).toBeTruthy();
   });
 
+  it("offers object NA only for a finite object", () => {
+    setup();
+    const option = (name: string) =>
+      screen.getByRole("option", { name }) as HTMLOptionElement;
+    expect(option("Object NA").disabled).toBe(true);
+    expect(option("Image F-number").disabled).toBe(false);
+  });
+
+  it("takes a new aperture type once it has a value", () => {
+    const { onChange } = setup();
+    fireEvent.change(screen.getByLabelText("Aperture type"), {
+      target: { value: "image_f_number" },
+    });
+    expect(onChange).not.toHaveBeenCalled(); // nothing resolved to convert
+    const cell = screen.getByLabelText("Image F-number");
+    fireEvent.change(cell, { target: { value: "4" } });
+    fireEvent.blur(cell);
+    const next: LensData = onChange.mock.calls[0][0];
+    expect(next.image_f_number).toBe(4);
+    expect(next.entrance_pupil_diameter).toBeNull();
+  });
+
+  it("keeps the aperture's size when its type changes", async () => {
+    const first_order = {
+      efl: 0.05,
+      image_z: 0.096,
+      entrance_pupil_diameter: 0.01,
+      image_na: 0.0995,
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ lens, system, first_order }),
+    } as Response);
+    const { onChange, onResolved } = setup();
+    fireEvent.click(screen.getByText("Resolve"));
+    await waitFor(() => expect(onResolved).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("Aperture type"), {
+      target: { value: "image_na" },
+    });
+    expect(onChange.mock.calls[0][0].image_na).toBe(0.0995);
+  });
+
   it("disables Optimize without variables", () => {
     setup();
     expect(

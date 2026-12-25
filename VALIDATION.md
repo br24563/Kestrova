@@ -189,6 +189,26 @@ Expected values written out in the tests from textbook formulas or exact geometr
 - Thick-lens focal length and back focus (lensmaker), conjugates of a relay, an ideal lens and an on-axis paraboloid without aberration, exact defocus wavefront, Airy radius, encircled energy and the diffraction MTF of a perfect lens (tests/test_scientific_validation.py).
 - Paraxial imaging, two-lens focal lengths, Snell's law and total internal reflection, Airy and MTF cutoff, catalog indices and Abbe numbers, ABCD matrices (tests/test_validation_suite.py); Seidel spherical aberration of a mirror (h^2/4R), the Petzval sum, and third-order scaling laws (tests/test_seidel.py).
 
+## Apertures given as an F-number or NA
+
+Checked once by hand, on 24 December 2026, with Optiland and ray-optics (the
+versions above). Kestrova wrote every corpus lens at the d line with each
+kind of aperture, at its own object distance and, where that is infinity,
+also at four focal lengths. The entrance pupil diameter each program
+derives from the file was compared with Kestrova's.
+
+| Aperture         | Optiland (`.zmx`)            | ray-optics (`.seq`)         |
+| ---------------- | ---------------------------- | --------------------------- |
+| Image F-number   | 52 of 52 files, to 3e-14     | 44 files, to 4e-15          |
+| Working F-number | Not supported there          | 44 files, to 6e-15          |
+| Image NA         | Not supported there          | 44 files, to 5e-15          |
+| Object NA        | 27 of 27 files, to 4e-15     | 23 files, to 3e-15          |
+
+Differences are relative. ray-optics could not read or use the other 28
+files (odd aspheres among them), for reasons unrelated to the aperture.
+Closed forms for an ideal lens, a refracting surface and a telecentric
+object are in `test_aperture_kinds`, which CI runs.
+
 ## Not validated yet
 
 - The glass catalog's dispersion against another program: both are given Kestrova's indices.

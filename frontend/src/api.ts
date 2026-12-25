@@ -74,6 +74,10 @@ export type AICommand =
       object_height?: number | null;
       field_angle?: number | null;
       entrance_pupil_diameter?: number | null;
+      image_f_number?: number | null;
+      working_f_number?: number | null;
+      image_na?: number | null;
+      object_na?: number | null;
       wavelengths?: number[] | null;
     }
   | { action: "analyze" }

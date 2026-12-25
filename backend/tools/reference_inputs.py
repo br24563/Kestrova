@@ -63,7 +63,7 @@ def reference_lens(lens: LensData) -> LensData:
     """The lens at the d line alone, with every glass a model glass of its
     d-line index (the mirror and air unchanged), and its aperture as an
     entrance pupil diameter."""
-    out = ld.resolve(lens).model_copy(deep=True)
+    out = ld.resolve(ld.with_pupil_diameter(lens)).model_copy(deep=True)
     if out.entrance_pupil_diameter is None:
         # the aperture is the stop's size: written as the entrance pupil it
         # gives, so that every program has the aperture in the same form
@@ -134,7 +134,7 @@ def odd_asphere_terms(lens: LensData) -> dict:
 def design_lens(lens: LensData) -> LensData:
     """The lens with its own glasses and wavelengths, solved, and its
     aperture as an entrance pupil diameter at its reference wavelength."""
-    out = ld.resolve(lens).model_copy(deep=True)
+    out = ld.resolve(ld.with_pupil_diameter(lens)).model_copy(deep=True)
     if out.entrance_pupil_diameter is None:
         fo = rt.first_order(ld.to_system(out))
         out.entrance_pupil_diameter = 2.0 * fo.entrance_pupil_semi_diameter

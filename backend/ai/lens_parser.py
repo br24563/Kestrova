@@ -319,6 +319,23 @@ class LensCommandParser:
         if m:
             return SetSystemCommand(field_angle=_angle(m.group(1), m.group(2)))
         m = re.search(
+            rf"\b(working\s+)?(?:f\s*/\s*#|f[\s-]number)\s*(?:to|=|at|of)?\s*({_NUM})",
+            low,
+        ) or re.search(
+            rf"\baperture\s+(?:to|=|at|of)\s*(working\s+)?f\s*/\s*({_NUM})", low
+        )
+        if m:
+            if m.group(1):
+                return SetSystemCommand(working_f_number=float(m.group(2)))
+            return SetSystemCommand(image_f_number=float(m.group(2)))
+        m = re.search(
+            rf"\b(object|image)(?:[\s-]space)?\s+(?:na|numerical\s+aperture)\s*"
+            rf"(?:to|=|at|of)?\s*({_NUM})",
+            low,
+        )
+        if m:
+            return SetSystemCommand(**{f"{m.group(1)}_na": float(m.group(2))})
+        m = re.search(
             rf"\b(?:entrance\s+pupil(?:\s+diameter)?|epd|aperture\s+diameter)\s+"
             rf"(?:to|=|at|of)?\s*{_LEN}",
             low,
@@ -392,8 +409,9 @@ SCHEMA_PROMPT = (
     'value}; set_material {surface, material (null = air, "MIRROR")}; '
     "insert_surface {index, radius, thickness, material}; delete_surface "
     "{surface}; vary {surface, parameter, on}; set_system {object_distance, "
-    "object_at_infinity, object_height, field_angle, entrance_pupil_diameter, "
-    "wavelengths}; analyze; optimize {variables: [{surface, parameter}], "
+    "object_at_infinity, object_height, field_angle, wavelengths, and one "
+    "aperture: entrance_pupil_diameter, image_f_number (focal length / pupil), "
+    "working_f_number, image_na or object_na}; analyze; optimize {variables: [{surface, parameter}], "
     "constraints: [{kind, target}]}; explain; diagnose; design "
     "{magnification, wavelength, aperture_diameter}. Parameters: radius, "
     "thickness, conic, semi_diameter, focal_length, asphere_4 ... asphere_20, "

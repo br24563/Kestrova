@@ -19,7 +19,7 @@ import pytest
 from optics import lens_data as ld
 from optics import raytrace as rt
 from optics.io import lensfile as LF
-from optics.lens_data import FieldPoint, LensData, LensSurface, Solve
+from optics.lens_data import FieldPoint, LensData, LensSurface, Solve, aperture_of
 from optics.materials import C_LINE, D_LINE, F_LINE
 
 
@@ -468,10 +468,19 @@ class TestOpticStudioFiles:
         assert res.lens.field_type == "paraxial_image_height"
         assert any("real image height" in w for w in res.warnings)
 
-    def test_object_space_na_is_reported(self):
-        res = LF.read_zemax(opticstudio(aperture="OBNA 0.05 0"))
-        assert res.lens.entrance_pupil_diameter is None
-        assert any("OBNA" in w and "0.05" in w for w in res.warnings)
+    @pytest.mark.parametrize(
+        "line, kind, value",
+        [
+            ("OBNA 0.05 0", "object_na", 0.05),
+            ("OBNA 30 1", "object_na", 0.5),  # half angle of the cone, degrees
+            ("FNUM 4 0", "image_f_number", 4.0),
+            ("FNUM 4 1", "working_f_number", 4.0),
+        ],
+    )
+    def test_f_number_and_na_apertures(self, line, kind, value):
+        lens = LF.read_zemax(opticstudio(aperture=line)).lens
+        got_kind, got = aperture_of(lens)
+        assert got_kind == kind and got == pytest.approx(value, rel=1e-14)
 
     def test_several_configurations_are_reported(self):
         res = LF.read_zemax(opticstudio(mnum=3))

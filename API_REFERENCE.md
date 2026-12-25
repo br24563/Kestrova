@@ -136,7 +136,7 @@ component-based system (round trip is exact).
 `{ "lens": {...}, "configuration": 0 }` → `{ "lens", "system",
 "first_order", "configuration" }`: pickups and solves applied, automatic
 semi-diameters filled, the component-based `system` for every other
-analysis endpoint, and EFL, BFL, F-numbers, image position and pupils. For
+analysis endpoint, and EFL, BFL, F-numbers, NAs, image position and pupils. For
 a multi-configuration lens, `system` and `first_order` are those of
 `configuration` (0-based); `/api/lens/optimize` and the tolerancing
 endpoints take the same field.
@@ -368,7 +368,7 @@ Multipart upload of a Code V sequence file (`.seq`) or a Zemax text lens
 file (`.zmx`) → `{"lens", "warnings"}`. The lens keeps the surfaces
 (standard, even asphere, odd asphere (Code V `SPS ODD`, Zemax `ODDASPH`), toroid and paraxial,
 coordinate breaks), catalog and model glasses (Code V `nd:vd`, Zemax `___BLANK`), stop, clear apertures,
-entrance pupil, wavelengths with weights, the field table with weights and
+aperture (`EPD`/`FNO`/`NA`/`NAO`, `ENPD`/`FNUM`/`OBNA`), wavelengths with weights, the field table with weights and
 vignetting, Code V's image solve (`PIM`) and variables (`CCY`/`THC`), and
 Code V's zoom table (`ZOO`), with zoomed variables. `warnings` lists
 commands or keywords the file contains that were not interpreted.
@@ -378,7 +378,8 @@ commands or keywords the file contains that were not interpreted.
 `{ "lens", "format": "seq" | "zmx" }` → `{"filename", "content",
 "warnings"}`. Solves and pickups the format cannot express here are written
 as their current values and listed in `warnings`. Numbers are written to
-15 significant digits. Code V files carry the zoom table; Zemax files
+15 significant digits. An aperture the format cannot hold is written as the
+entrance pupil diameter it gives, with a warning. Code V files carry the zoom table; Zemax files
 carry configuration 1, with a warning. Code V has no paraxial
 (ideal lens) surface, so such a lens can only be written as `.zmx`. Odd
 aspheres are written to Code V as `SPS ODD` (every term) and to Zemax as

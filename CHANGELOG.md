@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (aperture by F-number or NA)
+- A lens's aperture can be given as an image F-number (focal length over
+  pupil), a working F-number, an image NA or an object NA, not only as an
+  entrance pupil diameter or the stop's size. It is held while the lens is
+  edited, optimized or zoomed. The editor has a menu for it, which keeps the
+  aperture's size when its type changes, and the assistant and the zoom table
+  take it too.
+- `.seq` files read and write `FNO`, `NA` and `NAO`; `.zmx` files read and
+  write `FNUM` and `OBNA`. Files with these opened without their aperture
+  before. At a finite object distance the two programs mean different things
+  by F-number, and each is read as its own. An aperture a format cannot hold
+  is written as the pupil diameter it gives, with a warning.
+- Project files are now format 2. Older projects open as before; Kestrova
+  0.7.0 and earlier refuse the new ones rather than drop the aperture.
+
 ### Fixed (rays that travel backwards): results change
 - Where two lens surfaces cross inside the beam, the rays outside the
   crossing now run back to the next surface, and that path counts

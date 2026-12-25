@@ -18,7 +18,14 @@ from typing import Callable, Optional
 from optics import lens_data as ld
 from optics import materials as mat
 from optics import raytrace as rt
-from optics.lens_data import Constraint, LensData, LensSurface
+from optics.lens_data import (
+    APERTURE_KINDS,
+    APERTURE_NAMES,
+    Constraint,
+    LensData,
+    LensSurface,
+    set_aperture,
+)
 
 from .lens_commands import (
     AnalyzeCommand,
@@ -217,11 +224,17 @@ def apply_edit(lens: LensData, command: LensCommand) -> tuple[LensData, str]:
         if command.field_angle is not None:
             out.field_angle = command.field_angle
             parts.append(f"field angle {math.degrees(command.field_angle):.4g}°")
-        if command.entrance_pupil_diameter is not None:
-            out.entrance_pupil_diameter = command.entrance_pupil_diameter
-            parts.append(
-                f"entrance pupil diameter {_mm(command.entrance_pupil_diameter)}"
-            )
+        apertures = [
+            (kind, value)
+            for kind in APERTURE_KINDS
+            if (value := getattr(command, kind)) is not None
+        ]
+        if len(apertures) > 1:
+            raise ValueError("Give the aperture one way only")
+        for kind, value in apertures:
+            set_aperture(out, kind, value)
+            shown = _mm(value) if kind == "entrance_pupil_diameter" else f"{value:.4g}"
+            parts.append(f"{APERTURE_NAMES[kind]} {shown}")
         if command.wavelengths is not None:
             if not command.wavelengths:
                 raise ValueError("Give at least one wavelength")

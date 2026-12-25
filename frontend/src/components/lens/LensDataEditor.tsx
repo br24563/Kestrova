@@ -28,6 +28,7 @@ import type {
   SurfaceType,
 } from "../../types";
 import {
+  APERTURE_KINDS,
   fmtLen,
   fmtNum,
   fromMeters,
@@ -63,6 +64,13 @@ import {
   SURFACE_PARAMETERS,
   type Modifier,
 } from "./lensEdit";
+import {
+  APERTURE_HINTS,
+  APERTURE_LABELS,
+  apertureKind,
+  equivalentAperture,
+  withAperture,
+} from "./aperture";
 import { SurfaceDetails } from "./SurfaceDetails";
 import { ConfigurationsPanel } from "./ConfigurationsPanel";
 import { MeritPanel } from "./MeritPanel";
@@ -73,6 +81,7 @@ import { OptimizeReport } from "./OptimizeReport";
 import { LensTolerancePanel } from "./LensTolerancePanel";
 import { downloadBlob } from "../ExportButton";
 import type { LensFileFormat, LensSample } from "../../api";
+import type { ApertureKind } from "../../types";
 
 interface LensDataEditorProps {
   lens: LensData | null;
@@ -236,6 +245,10 @@ export function LensDataEditor({
   const [samplesOpen, setSamplesOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  // an aperture type chosen but not given a value yet
+  const [pendingAperture, setPendingAperture] = useState<ApertureKind | null>(
+    null,
+  );
   const [firstOrder, setFirstOrder] = useState<LensFirstOrder | null>(null);
   const [rms, setRms] = useState<{
     before: number | null;
@@ -258,6 +271,7 @@ export function LensDataEditor({
     try {
       const { lens: imported } = await lensFromSystem(system);
       onImported(imported);
+      setPendingAperture(null);
       setFirstOrder(null);
       setRms(null);
       setFlagCell(null);
@@ -273,6 +287,7 @@ export function LensDataEditor({
   /** Show an opened lens and resolve it. */
   const showOpened = async (opened: LensData) => {
     onImported(opened);
+    setPendingAperture(null);
     setFirstOrder(null);
     setRms(null);
     setFlagCell(null);
@@ -697,16 +712,44 @@ export function LensDataEditor({
         : { ...lens, object_height: toMeters(v, displayUnit) },
     );
   };
-  const commitEpd = (text: string) => {
+  const lensAperture = apertureKind(lens);
+  const aperture = pendingAperture ?? lensAperture;
+  const chooseAperture = (kind: ApertureKind | null) => {
+    setPendingAperture(null);
+    if (kind === lensAperture) return;
+    if (
+      (lens.zoom ?? []).some(
+        (r) => r.surface === null && r.parameter in APERTURE_LABELS,
+      )
+    )
+      return setError(
+        "The aperture differs between configurations: remove its row under Configurations first",
+      );
+    setError(null);
+    if (kind === null) return update(withAperture(lens, null, null));
+    // keep the aperture the lens has, if its first-order data is current
+    const same =
+      dirty || activeConfig !== 0 ? null : equivalentAperture(kind, firstOrder);
+    if (same === null) setPendingAperture(kind);
+    else update(withAperture(lens, kind, same));
+  };
+  const commitAperture = (text: string) => {
+    if (aperture === null) return;
     const v = parseNumber(text);
     if (v === undefined) return setError(`'${text}' is not a number`);
     if (v !== null && v <= 0)
-      return setError("The entrance pupil diameter must be positive");
-    update({
-      ...lens,
-      entrance_pupil_diameter: v === null ? null : toMeters(v, displayUnit),
-    });
+      return setError(`${APERTURE_LABELS[aperture]} must be positive`);
+    setPendingAperture(null);
+    const length = aperture === "entrance_pupil_diameter";
+    update(
+      withAperture(
+        lens,
+        aperture,
+        v !== null && length ? toMeters(v, displayUnit) : v,
+      ),
+    );
   };
+  const apertureValue = aperture === null ? null : (lens[aperture] ?? null);
 
   return (
     <div className="p-4">
@@ -847,21 +890,49 @@ export function LensDataEditor({
             />
           </span>
         </label>
-        <label className="flex items-center gap-1">
-          Entrance pupil diameter ({unit})
-          <span className="w-20 border border-gray-200 rounded">
-            <Cell
-              ariaLabel="Entrance pupil diameter"
-              value={
-                lens.entrance_pupil_diameter === null
-                  ? ""
-                  : lengthText(lens.entrance_pupil_diameter)
-              }
-              title="Blank: the stop's semi-diameter sets the aperture"
-              onCommit={commitEpd}
-            />
-          </span>
-        </label>
+        <span className="flex items-center gap-1">
+          <select
+            aria-label="Aperture type"
+            value={aperture ?? ""}
+            title={
+              aperture === null
+                ? "The stop's semi-diameter sets the aperture"
+                : APERTURE_HINTS[aperture]
+            }
+            onChange={(e) =>
+              chooseAperture((e.target.value || null) as ApertureKind | null)
+            }
+            className="border border-gray-200 rounded px-1 py-0.5 bg-white"
+          >
+            <option value="">Aperture from the stop</option>
+            {APERTURE_KINDS.map((k) => (
+              <option
+                key={k}
+                value={k}
+                disabled={k === "object_na" && lens.object_distance === null}
+              >
+                {APERTURE_LABELS[k]}
+                {k === "entrance_pupil_diameter" ? ` (${unit})` : ""}
+              </option>
+            ))}
+          </select>
+          {aperture !== null && (
+            <span className="w-20 border border-gray-200 rounded">
+              <Cell
+                ariaLabel={APERTURE_LABELS[aperture]}
+                value={
+                  apertureValue === null
+                    ? ""
+                    : aperture === "entrance_pupil_diameter"
+                      ? lengthText(apertureValue)
+                      : String(Number(apertureValue.toPrecision(8)))
+                }
+                title="Blank: the stop's semi-diameter sets the aperture"
+                onCommit={commitAperture}
+              />
+            </span>
+          )}
+        </span>
       </div>
 
       <div className="overflow-x-auto border border-gray-200 rounded">

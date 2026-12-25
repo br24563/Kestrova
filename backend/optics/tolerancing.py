@@ -67,6 +67,7 @@ from .lens_data import (
     _seq_index,
     _stop_semi,
     resolve,
+    with_pupil_diameter,
 )
 from .materials import parse_perturbed_glass, perturbed_glass_name
 from .pupil import vignetted_pupil
@@ -165,8 +166,9 @@ class Compensator(BaseModel):
 
 def freeze(lens: LensData) -> LensData:
     """The lens with solves and pickups replaced by their values (and no
-    variables or constraints)."""
-    out = resolve(lens, fill_apertures=False)
+    variables or constraints). An F-number or NA becomes the entrance pupil
+    diameter it gives: an error does not resize the pupil to keep it."""
+    out = resolve(with_pupil_diameter(lens), fill_apertures=False)
     for s in out.surfaces:
         s.solves = {}
         s.pickups = {}
