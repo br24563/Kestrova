@@ -1,8 +1,13 @@
 """Import/Export module for optical design files.
 
 Lens files (Code V .seq, Zemax .zmx) are read and written by
-``optics.io.lensfile``; project documents by ``optics.io.project``.
+``optics.io.lensfile``; project documents by ``optics.io.project``; ISO 10110
+drawings are made by ``optics.io.element_drawing``. ``drawings`` and ``bom``
+work on the component model (internal).
 """
 
-from .drawings import generate_lens_drawing, generate_iso10110_drawing
-from .bom import generate_bom
+
+def __getattr__(name: str):
+    from .._removed import missing
+
+    raise missing(__name__, name)

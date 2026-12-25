@@ -11,6 +11,11 @@ running server documents every endpoint interactively at `/docs` (Swagger
 UI) and `/openapi.json`. All lengths are metres and angles radians unless
 a field's name says otherwise (`..._mm`, `..._deg`).
 
+Many endpoints take a `system`. That is the engine's internal form of a
+lens: get it from `POST /api/lens/resolve` and pass it on as it is. Its
+contents are not part of the public API and can change; describe lenses with
+`lens` (lens data).
+
 ## Endpoints
 
 ### System
