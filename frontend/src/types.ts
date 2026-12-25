@@ -463,7 +463,12 @@ export interface LensData {
   object_distance: number | null; // null = object at infinity
   object_height: number;
   field_angle: number; // rad, for an object at infinity
+  /** The aperture: at most one of these; none = the stop's semi-diameter. */
   entrance_pupil_diameter: number | null;
+  image_f_number?: number | null; // focal length / entrance pupil diameter
+  working_f_number?: number | null; // of the image cone, 1 / (2 n' tan U')
+  image_na?: number | null;
+  object_na?: number | null;
   wavelengths: number[];
   fields?: FieldPoint[] | null;
   field_type?: FieldType | null;
@@ -530,12 +535,23 @@ export interface MeritReport {
   merit: number;
 }
 
+/** The ways to give the aperture (mirrors lens_data.APERTURE_KINDS). */
+export const APERTURE_KINDS = [
+  "entrance_pupil_diameter",
+  "image_f_number",
+  "working_f_number",
+  "image_na",
+  "object_na",
+] as const;
+
+export type ApertureKind = (typeof APERTURE_KINDS)[number];
+
 /** System parameters a zoom row can vary (mirrors lens_data.SYSTEM_ZOOM_PARAMS). */
 export const SYSTEM_ZOOM_PARAMETERS = [
   "object_distance",
   "object_height",
   "field_angle",
-  "entrance_pupil_diameter",
+  ...APERTURE_KINDS,
 ] as const;
 
 /**
@@ -615,6 +631,8 @@ export interface LensFirstOrder {
   image_height: number | null;
   magnification: number | null;
   entrance_pupil_diameter: number;
+  image_na?: number | null;
+  object_na?: number | null; // null for an object at infinity
   exit_pupil_z: number | null;
 }
 

@@ -27,7 +27,13 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from .lens_data import LensData, configured, resolve, to_system
+from .lens_data import (
+    LensData,
+    configured,
+    resolve,
+    to_system,
+    with_pupil_diameter,
+)
 from .materials import parse_model_glass, refractive_index
 from .models import Environment, OpticalSystem
 from .thermal.material import get_thermal_properties, index_change
@@ -116,11 +122,12 @@ def environment_lens(
     """
     The prescription's geometry at ``temperature`` (C): glass elements grown
     by their CTE, air spaces by ``mount_cte`` (1e-6/K) when given. Solves
-    and pickups are resolved first and kept as values. The glass indices
+    and pickups are resolved first and kept as values, and an F-number or NA
+    as the entrance pupil diameter it gives at 20 C. The glass indices
     change in the traced system (see :func:`environment_system`).
     """
     dT = temperature - REFERENCE_TEMPERATURE
-    out = resolve(lens)
+    out = resolve(with_pupil_diameter(lens))
     for s in out.surfaces:
         s.solves, s.pickups, s.semi_diameter_auto = {}, {}, False
     if dT == 0:

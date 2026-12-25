@@ -171,6 +171,7 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | Polarization and coatings | Fresnel equations, the quarter-wave AR layer, ideal mirror phases | `test_polarization_trace`, `test_coatings` |
 | Environment and ghosts | The Edlén / Birch-Downs air index, a singlet's thermal focal shift, a plate's ghost focus 2t/n before the image | `test_environment_ghost_beam` |
 | Gaussian beams | S. A. Self's thin-lens waist formulas | `test_environment_ghost_beam` |
+| Aperture | F-number and NA against closed forms of an ideal lens, a single surface into glass and a telecentric object; held while optimizing and zooming; both file formats | `test_aperture_kinds` |
 | Files | Code V and Zemax round trips keep the first-order values and Seidel sums; files in inches against hand conversion; every corpus lens through a Code V file against its snapshot, zoom lenses with their zoom table | `test_lensfile`, `test_corpus_lensfiles`, `test_configurations` |
 | CAD | Element volumes against the closed form (cylinder plus spherical segments); STEP shells closed (every edge used once in each sense); IGES fixed-format records; when OpenCascade is installed, the files read back as valid solids with the right volumes | `test_cad_layout` |
 | Drawings and reports | Edge thickness from the sphere sag, ISO 10110 CX/CC sense, tolerance codes | `test_scripting_reports` |

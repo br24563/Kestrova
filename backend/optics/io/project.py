@@ -33,7 +33,7 @@ from typing import Any, Callable
 from ..lens_data import LensData
 
 FORMAT = "kestrova-project"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 SCHEMA_DIR = Path(__file__).resolve().parent / "schemas"
 
@@ -48,8 +48,13 @@ def _v0_to_v1(doc: dict) -> dict:
     }
 
 
+def _v1_to_v2(doc: dict) -> dict:
+    """The aperture can also be an F-number or NA; older lenses have none."""
+    return {**doc, "format_version": 2}
+
+
 #: Upgrade from version N to N + 1, keyed by N.
-_UPGRADES: dict[int, Callable[[dict], dict]] = {0: _v0_to_v1}
+_UPGRADES: dict[int, Callable[[dict], dict]] = {0: _v0_to_v1, 1: _v1_to_v2}
 
 
 def version_of(doc: dict) -> int:

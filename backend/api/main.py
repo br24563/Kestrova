@@ -13,6 +13,7 @@ Run with:
     uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
 """
 
+import math
 import sys
 import os
 from pathlib import Path
@@ -633,6 +634,11 @@ def _configured(lens: _ld.LensData, k: int) -> _ld.LensData:
     return _ld.configured(lens, k) if lens.num_configurations > 1 else lens
 
 
+def _numerical_aperture(nu: float, n: float) -> float:
+    """n sin U of a paraxial ray with slope tan U, from nu = n tan U."""
+    return n * math.sin(math.atan(nu / n))
+
+
 def _first_order_summary(system: OpticalSystem) -> dict:
     from optics import raytrace as rt
 
@@ -646,6 +652,10 @@ def _first_order_summary(system: OpticalSystem) -> dict:
         "image_height": fo.image_height,
         "magnification": fo.magnification,
         "entrance_pupil_diameter": 2 * fo.entrance_pupil_semi_diameter,
+        "image_na": _numerical_aperture(fo.na_image, fo.n_image),
+        "object_na": (
+            None if fo.object_infinite else _numerical_aperture(fo.na_object, 1.0)
+        ),
         "exit_pupil_z": fo.exit_pupil_z,
     }
 

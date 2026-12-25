@@ -116,6 +116,25 @@ f_eff = -1 / C
 
 ## Lens Data (surface prescription)
 
+The aperture of a lens is given one way, and the stop is sized to it by a
+paraxial trace at the reference wavelength (`APERTURE_KINDS`):
+
+| Aperture                  | What is held                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------- |
+| Stop size                 | The stop's semi-diameter; used when nothing else is given                       |
+| `entrance_pupil_diameter` | The entrance pupil's diameter D                                                 |
+| `image_f_number`          | f / D, whatever the object distance                                             |
+| `working_f_number`        | 1 / (2 n' tan U'), of the cone at the image                                     |
+| `image_na`                | n' sin U', of the cone at the image                                             |
+| `object_na`               | n sin U, of the cone at the object (finite object); works when the pupil is at infinity |
+
+The two F-numbers are the same only for an object at infinity, in air: at
+1:1 the working F-number is twice the other. U and U' are the angles of the
+paraxial marginal ray. Real rays are aimed at the edge of the stop, so with
+pupil aberration the real cone differs slightly. The aperture is held as the
+lens changes (editing, optimizing, zooming). Tolerances and temperature do
+not resize the pupil: they start from the entrance pupil diameter it gives.
+
 `optics/lens_data.py` holds the Code V / Zemax style prescription: an
 ordered list of surfaces, each with a thickness to the next surface, so a
 change of one thickness moves everything after it. Thicknesses after a
@@ -299,8 +318,8 @@ alternate fields), as in Code V's zoom table: `configuration_names` and
 `zoom` rows, each a parameter with one value per configuration. A row is a
 surface parameter (any parameter of that surface: spacings, radii, tilts,
 decenters, aspheric terms, model glass) or a system parameter (object
-distance, object height, field angle, entrance pupil diameter; an explicit
-field table is scaled with the field). The surface table always holds
+distance, object height, field angle, the aperture; an explicit field
+table is scaled with the field). The surface table always holds
 configuration 1. Every analysis runs on one configuration, with the clear
 apertures of the whole lens: automatic semi-diameters pass the beam of
 every configuration. Solves are recomputed in each configuration (an image

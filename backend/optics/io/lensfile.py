@@ -20,7 +20,8 @@ snapshots' round-off tolerances (tests/test_corpus_lensfiles.py).
 
 Code V commands read and written (lens units from DIM):
 
-    LEN, TITLE, DIM M|C|I, WL, WTW, REF, EPD, YAN/XAN, YOB/XOB, YIM/XIM,
+    LEN, TITLE, DIM M|C|I, WL, WTW, REF, EPD, FNO, NA (image space), NAO
+    (object space), YAN/XAN, YOB/XOB, YIM/XIM,
     WTF, VUY/VLY/VUX/VLX, SO, S, STO, SI, ASP, K, A..J (r^4 .. r^20),
     CIR [Sk] r (clear aperture), CIR [Sk] OBS r (central obscuration;
     CIR EDG and other qualifiers are listed, not read), REFL,
@@ -30,11 +31,17 @@ Code V commands read and written (lens units from DIM):
 
     Zoom: ZOO n (the number of positions), then one row per zoomed value,
     ZOO <cmd> <qualifier> v1 .. vn, for RDY/THI/K/CIR/XDE..CDE Sk,
-    THI S0 (object distance), EPD, and YAN/XAN/YOB/XOB Fj; CCY/THC Sk Zi 0
+    THI S0 (object distance), EPD/FNO/NA/NAO, and YAN/XAN/YOB/XOB Fj;
+    CCY/THC Sk Zi 0
     flag a zoomed variable. Kestrova zooms a field table by one factor, so
     per-field rows must scale the table together. Configuration names and
     weights, which have no Code V command here, go in a comment line Code V
     ignores: "! KESTROVA ZOOM-NAMES ..." and "! KESTROVA ZOOM-WEIGHTS ...".
+
+    FNO is the working F-number of the image cone, as Optiland and
+    ray-optics read it. That is the focal length over the entrance pupil
+    only for an object at infinity: at a finite distance an image F-number
+    is written as the pupil diameter it gives, with a warning.
 
     Odd aspheres: Code V's odd polynomial, SPS ODD [nradius], with
     SCO [Sk] Cj|alias value and SCC [Sk] Cj 0 (variables). Per Code V's
@@ -51,7 +58,9 @@ Code V commands read and written (lens units from DIM):
 
 Zemax keywords read and written:
 
-    NAME, UNIT, ENPD, WAVM n w weight, PWAV, FTYP (type, then the counts of
+    NAME, UNIT, ENPD, FNUM value [0 focal length / pupil | 1 paraxial
+    working F-number], OBNA value [0 NA | 1 half cone angle, read only],
+    WAVM n w weight, PWAV, FTYP (type, then the counts of
     field and wavelength slots in use), XFLN, YFLN, FWGN,
     VDXN/VDYN/VCXN/VCYN, SURF, TYPE STANDARD|EVENASPH|ODDASPHE|TOROIDAL|
     PARAXIAL|COORDBRK, COMM, CURV, CONI, PARM, DISZ, GLAS (catalog name, or
@@ -59,7 +68,7 @@ Zemax keywords read and written:
     1 fixed], CLAP min max (circular aperture), FLAP (floating aperture),
     STOP.
 
-    Read only, to report or check defaults: OBNA, ENVD, GFAC, MNUM, COAT,
+    Read only, to report or check defaults: ENVD, GFAC, MNUM, COAT,
     HIDE. Layouts follow a file OpticStudio 2025 saved (UTF-16; see
     decode_lens_file). OpticStudio clips rays at CLAP/FLAP apertures, not at
     semi-diameters, so a semi-diameter without one reads as automatic.
@@ -84,14 +93,20 @@ import shlex
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from .. import raytrace as rt
 from ..lens_data import (
+    APERTURE_KINDS,
     FieldPoint,
     LensData,
     LensSurface,
     Solve,
     ZoomRow,
+    _merit_system,
+    aperture_of,
     configured,
     resolve,
+    set_aperture,
+    with_pupil_diameter,
 )
 from ..materials import (
     D_LINE,
@@ -125,6 +140,52 @@ class LensFileResult:
 # =============================================================================
 # Shared
 # =============================================================================
+
+
+#: Code V aperture commands and what they give. FNO is the working F-number
+#: at the actual conjugates; read as such, it is right at every object
+#: distance, and at infinity it is the image F-number.
+_CODEV_APERTURE = {
+    "EPD": "entrance_pupil_diameter",
+    "FNO": "working_f_number",
+    "NA": "image_na",
+    "NAO": "object_na",
+}
+
+
+def _codev_aperture_value(cmd: str, value: float, unit: float) -> tuple[str, float]:
+    return _CODEV_APERTURE[cmd], value * unit if cmd == "EPD" else value
+
+
+def _image_in_air(lens: LensData) -> bool:
+    """Whether the F-number of the image cone needs no index: files do not
+    say whether theirs includes the image medium's."""
+    for s in reversed(lens.surfaces):
+        if s.surface_type != "coordinate_break" and s.material != "MIRROR":
+            return s.material is None
+    return True
+
+
+def _aperture_for_file(
+    lens: LensData, held: tuple[str, ...], program: str, warnings: list[str]
+) -> LensData:
+    """The lens with its aperture in a form the program's files hold (one of
+    the kinds ``held``), else as the entrance pupil diameter it gives."""
+    aperture = aperture_of(lens)
+    if aperture is None or aperture[0] in ("entrance_pupil_diameter", *held):
+        return lens
+    out = with_pupil_diameter(lens)
+    now = aperture_of(out)
+    as_what = (
+        "the stop's size"
+        if now is None
+        else f"an entrance pupil diameter of {_num(now[1] * 1e3)} mm"
+    )
+    warnings.append(
+        f"The aperture ({aperture[0].replace('_', ' ')} {aperture[1]:g}) is "
+        f"written as {as_what}: {program} files do not hold it as given here"
+    )
+    return out
 
 
 def _vignetting_to_zemax(vu: float, vl: float) -> tuple[float, float]:
@@ -164,7 +225,7 @@ def _finish(
     wavelengths: list[float],
     weights: Optional[list[float]],
     reference: int,
-    epd: Optional[float],
+    aperture: Optional[tuple[str, float]],
     field_type: str,
     fields: list[FieldPoint],
     name: str,
@@ -187,9 +248,10 @@ def _finish(
         wavelength_weights=(
             weights if weights and any(w != 1 for w in weights) else None
         ),
-        entrance_pupil_diameter=epd,
         analysis_settings={"wavelength": wavelengths[reference]},
     )
+    if aperture is not None:
+        kwargs[aperture[0]] = aperture[1]
     if object_distance is None:
         if field_type == "object_height" and max_field > 0:
             raise ValueError("Object heights need a finite object distance")
@@ -498,7 +560,7 @@ def read_codev(text: str) -> LensFileResult:
     wavelengths: list[float] = []
     weights: Optional[list[float]] = None
     reference = 0
-    epd = None
+    aperture: Optional[tuple[str, float]] = None
     fx: list[float] = []
     fy: list[float] = []
     ftype = "angle"
@@ -592,8 +654,8 @@ def read_codev(text: str) -> LensFileResult:
                 weights = [float(a) for a in args]
             elif cmd == "REF":
                 reference = int(args[0]) - 1
-            elif cmd == "EPD":
-                epd = float(args[0]) * unit
+            elif cmd in _CODEV_APERTURE:
+                aperture = _codev_aperture_value(cmd, float(args[0]), unit)
             elif cmd in ("YAN", "XAN"):
                 ftype = "angle"
                 vals = [math.radians(float(a)) for a in args]
@@ -760,14 +822,14 @@ def read_codev(text: str) -> LensFileResult:
         fields.append(f)
     extra: dict[str, Any] = {}
     if n_zoom > 1:
-        rows, object_distance, epd, fields = _codev_zoom_rows(
+        rows, object_distance, aperture, fields = _codev_zoom_rows(
             n_zoom,
             zoom_data,
             zoom_variables,
             surfaces,
             unit,
             object_distance,
-            epd,
+            aperture,
             ftype,
             fields,
             warnings,
@@ -781,19 +843,25 @@ def read_codev(text: str) -> LensFileResult:
             extra["configuration_weights"] = zoom_weights
     elif zoom_data:
         warnings.append("ZOO data without a number of zoom positions (ZOO n) ignored")
-    return _finish(
+    result = _finish(
         surfaces,
         object_distance,
         wavelengths,
         weights,
         reference,
-        epd,
+        aperture,
         ftype,
         fields,
         name,
         warnings,
         extra,
     )
+    if result.lens.working_f_number is not None and not _image_in_air(result.lens):
+        warnings.append(
+            "FNO with an image that is not in air: read as 1 / (2 n' tan U'), "
+            "the index included. Check the aperture"
+        )
+    return result
 
 
 def _codev_zoom_rows(
@@ -803,11 +871,16 @@ def _codev_zoom_rows(
     surfaces: list[LensSurface],
     unit: float,
     object_distance: Optional[float],
-    epd: Optional[float],
+    aperture: Optional[tuple[str, float]],
     ftype: str,
     fields: list[FieldPoint],
     warnings: list[str],
-) -> tuple[list[ZoomRow], Optional[float], Optional[float], list[FieldPoint]]:
+) -> tuple[
+    list[ZoomRow],
+    Optional[float],
+    Optional[tuple[str, float]],
+    list[FieldPoint],
+]:
     """Kestrova's zoom table from Code V's ZOO rows. Each surface row also
     sets the surface's own value to position 1's, as Code V shows it."""
     rows: list[ZoomRow] = []
@@ -829,13 +902,11 @@ def _codev_zoom_rows(
             dists = [None if abs(v) >= _INFINITY else v * unit for v in vals]
             rows.append(ZoomRow(parameter="object_distance", values=dists))
             object_distance = dists[0]
-        elif cmd == "EPD" and not qual:
-            rows.append(
-                ZoomRow(
-                    parameter="entrance_pupil_diameter", values=[v * unit for v in vals]
-                )
-            )
-            epd = vals[0] * unit
+        elif cmd in _CODEV_APERTURE and not qual:
+            given = [_codev_aperture_value(cmd, v, unit) for v in vals]
+            rows = [r for r in rows if r.parameter not in APERTURE_KINDS]
+            rows.append(ZoomRow(parameter=given[0][0], values=[v for _, v in given]))
+            aperture = given[0]
         elif cmd in ("YAN", "XAN", "YOB", "XOB") and re.fullmatch(r"F\d+", qual):
             per_field[(cmd[0], int(qual[1:]) - 1)] = vals
         elif cmd in _CODEV_ZOOM_PARAM and re.fullmatch(r"S\d+", qual):
@@ -886,7 +957,7 @@ def _codev_zoom_rows(
         fields, row = _zoom_fields(configs, ftype, warnings)
         if row is not None:
             rows.append(row)
-    return rows, object_distance, epd, fields
+    return rows, object_distance, aperture, fields
 
 
 _TYPE_NAMES = {
@@ -933,6 +1004,12 @@ def _field_table(lens: LensData) -> tuple[str, list[FieldPoint]]:
     return ftype, fields
 
 
+def _codev_aperture_command(kind: str) -> str:
+    if kind == "image_f_number":  # only written where FNO is the same number
+        return "FNO"
+    return next(c for c, k in _CODEV_APERTURE.items() if k == kind)
+
+
 def _codev_zoom(
     lens: LensData, conv_field, ycmd: str, xcmd: str, warnings: list[str]
 ) -> tuple[list[str], list[str]]:
@@ -950,10 +1027,12 @@ def _codev_zoom(
                         "1.0E+20" if v is None else _num(v * mm) for v in row.values
                     )
                 )
-            elif row.parameter == "entrance_pupil_diameter":
+            elif row.parameter in APERTURE_KINDS:
+                cmd = _codev_aperture_command(row.parameter)
+                scale = mm if cmd == "EPD" else 1.0
                 lines.append(
-                    "ZOO EPD "
-                    + " ".join(_num(v * mm) for v in row.values if v is not None)
+                    f"ZOO {cmd} "
+                    + " ".join(_num(v * scale) for v in row.values if v is not None)
                 )
             continue  # zoomed fields: written per field below
         spec = _CODEV_ZOOM.get(row.parameter)
@@ -1015,6 +1094,15 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
     and system data carry configuration 1's values."""
     warnings: list[str] = []
     n_zoom = lens.num_configurations
+    held = ["object_na", "image_na"]
+    if _image_in_air(lens):
+        held.append("working_f_number")
+        distances = [lens.object_distance] + [
+            d for r in lens.zoom if r.parameter == "object_distance" for d in r.values
+        ]
+        if all(d is None for d in distances):
+            held.append("image_f_number")  # FNO is then the same number
+    lens = _aperture_for_file(lens, tuple(held), "Code V", warnings)
     zoomed = lens
     if n_zoom > 1:
         lens = configured(lens, 0).model_copy(update={"name": zoomed.name})
@@ -1041,8 +1129,10 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
     if lens.wavelength_weights:
         lines.append("WTW " + " ".join(_num(w) for w in lens.wavelength_weights))
     lines.append(f"REF {_default_wavelength_index(lens) + 1}")
-    if lens.entrance_pupil_diameter is not None:
-        lines.append(f"EPD {_num(lens.entrance_pupil_diameter * mm)}")
+    aperture = aperture_of(lens)
+    if aperture is not None:
+        cmd = _codev_aperture_command(aperture[0])
+        lines.append(f"{cmd} {_num(aperture[1] * (mm if cmd == 'EPD' else 1.0))}")
     ftype, fields = _field_table(lens)
 
     def conv(v: float) -> float:
@@ -1188,13 +1278,13 @@ def _zemax_glass_from_file(args: list[str], warnings: list[str]) -> Optional[str
 _ZEMAX_QUIET = {"VERS", "MODE", "NOTE", "GCAT", "BLNK", "MOFF", "RAIM"}
 
 
-def _zemax_aperture(rs: dict, s: LensSurface, unit: float, no_epd: bool) -> None:
+def _zemax_aperture(rs: dict, s: LensSurface, unit: float, no_aperture: bool) -> None:
     """The clear aperture of a surface read from a Zemax file. OpticStudio
     clips rays only at a surface aperture: CLAP min max (a circular
     aperture, min > 0 obscuring the centre) or FLAP (floating at the
     semi-diameter). A semi-diameter alone, fixed or automatic, is drawn but
     does not clip, so it reads as automatic, except at the stop when no
-    entrance pupil is given (the stop's size is then the aperture) and in
+    aperture is given (the stop's size is then the aperture) and in
     Kestrova's earlier files, which wrote the clear aperture as DIAM alone."""
     if rs["clap"] is not None:
         low, high = rs["clap"]
@@ -1202,7 +1292,7 @@ def _zemax_aperture(rs: dict, s: LensSurface, unit: float, no_epd: bool) -> None
         if low > 0:
             s.obscuration_semi = low * unit
     elif rs["diam"] is not None and (
-        rs["flap"] or rs["diam_legacy"] or (rs["stop"] and no_epd)
+        rs["flap"] or rs["diam_legacy"] or (rs["stop"] and no_aperture)
     ):
         s.semi_diameter = rs["diam"] * unit
 
@@ -1229,7 +1319,7 @@ def read_zemax(text: str) -> LensFileResult:
     name = ""
     waves: dict[int, tuple[float, float]] = {}
     primary = 1
-    epd = None
+    aperture: Optional[tuple[str, float]] = None
     ftype = "angle"
     n_fields: Optional[int] = None  # FTYP's counts: the slots in use
     n_waves: Optional[int] = None
@@ -1320,7 +1410,16 @@ def read_zemax(text: str) -> LensFileResult:
         elif key == "UNIT":
             unit = _ZEMAX_UNITS[args[0].upper()]
         elif key == "ENPD":
-            epd = float(args[0])
+            aperture = ("entrance_pupil_diameter", float(args[0]))
+        elif key in ("FNUM", "OBNA"):
+            flag = int(float(args[1])) if len(args) > 1 else 0
+            value = float(args[0])
+            if key == "FNUM":
+                aperture = ("working_f_number" if flag else "image_f_number", value)
+            elif flag:  # half angle of the object cone in degrees; object in air
+                aperture = ("object_na", math.sin(math.radians(value)))
+            else:
+                aperture = ("object_na", value)
         elif key == "WAVM":
             waves[int(args[0])] = (
                 float(args[1]) * 1e-6,
@@ -1349,12 +1448,6 @@ def read_zemax(text: str) -> LensFileResult:
                 )
             if len(args) > 3:
                 n_fields, n_waves = int(args[2]), int(args[3])
-        elif key == "OBNA":
-            warnings.append(
-                f"The aperture is given as object-space NA {args[0]} (OBNA), "
-                "which Kestrova does not have yet: the stop's semi-diameter "
-                "sets the aperture"
-            )
         elif key == "ENVD":
             if [float(a) for a in args[:2]] != [20.0, 1.0]:
                 warnings.append(
@@ -1465,7 +1558,7 @@ def read_zemax(text: str) -> LensFileResult:
                 f"Surface {rs['index']}: type {rs['type']} is not supported"
             )
         if s.surface_type != "coordinate_break":
-            _zemax_aperture(rs, s, unit, epd is None)
+            _zemax_aperture(rs, s, unit, aperture is None)
         i = rs["index"] - 1
         if rs["coat"]:
             warnings.append(f"Surface {i}: coating COAT {rs['coat']} not carried")
@@ -1475,6 +1568,8 @@ def read_zemax(text: str) -> LensFileResult:
                 "OpticStudio); read as a normal surface"
             )
         surfaces.append(s)
+    if aperture is not None and aperture[0] == "entrance_pupil_diameter":
+        aperture = (aperture[0], aperture[1] * unit)
     order = sorted(waves)[:n_waves]
     wavelengths = [waves[k][0] for k in order]
     weights = [waves[k][1] for k in order]
@@ -1504,7 +1599,7 @@ def read_zemax(text: str) -> LensFileResult:
         wavelengths,
         weights,
         reference,
-        None if epd is None else epd * unit,
+        aperture,
         ftype,
         fields,
         name,
@@ -1529,6 +1624,17 @@ def _write_zemax_glass(material, lines: list, warnings: list) -> None:
 def write_zemax(lens: LensData) -> tuple[str, list[str]]:
     """A Zemax text lens file of the lens (millimetres) and the warnings."""
     warnings: list[str] = _configuration_warning(lens)
+    if lens.image_na is not None:
+        # the same image cone as a paraxial working F-number, which the
+        # format has: 1 / (2 n' tan U') with n' sin U' the NA
+        n = rt.first_order(_merit_system(lens)).n_image
+        slope = math.tan(math.asin(lens.image_na / n))
+        warnings.append(
+            f"The aperture (image na {lens.image_na:g}) is written as the "
+            "paraxial working F-number it equals"
+        )
+        lens = lens.model_copy(deep=True)
+        set_aperture(lens, "working_f_number", 1 / (2 * n * slope))
     resolved = resolve(lens, fill_apertures=False)
     mm = 1e3
     lines = [
@@ -1537,8 +1643,17 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
         f"NAME {lens.name or 'Kestrova design'}",
         "UNIT MM X W X CM MR CPMM",
     ]
-    if lens.entrance_pupil_diameter is not None:
-        lines.append(f"ENPD {_num(lens.entrance_pupil_diameter * mm)}")
+    aperture = aperture_of(lens)
+    if aperture is not None:
+        kind, value = aperture
+        lines.append(
+            {
+                "entrance_pupil_diameter": f"ENPD {_num(value * mm)}",
+                "image_f_number": f"FNUM {_num(value)} 0",
+                "working_f_number": f"FNUM {_num(value)} 1",
+                "object_na": f"OBNA {_num(value)} 0",
+            }[kind]
+        )
     weights = lens.wavelength_weights or [1.0] * len(lens.wavelengths)
     for k, (w, wt) in enumerate(zip(lens.wavelengths, weights), start=1):
         lines.append(f"WAVM {k} {_num(w * 1e6)} {_num(wt)}")

@@ -50,6 +50,8 @@ to start from.
   - Thicknesses, radii, conics and surface data.
   - Solves (paraxial image, ray heights and angles, F-number), pickups
     and variable flags.
+  - Aperture by entrance pupil diameter, F-number (image or working), image
+    or object NA, or the stop's size.
   - Field tables (object height, angle or image height, with weights and
     vignetting) and wavelength weights.
 - **Surface types:**

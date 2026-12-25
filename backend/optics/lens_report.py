@@ -17,7 +17,13 @@ import math
 from html import escape
 from typing import Optional
 
-from .lens_data import LensData, resolve, to_system
+from .lens_data import (
+    APERTURE_NAMES,
+    LensData,
+    aperture_of,
+    resolve,
+    to_system,
+)
 
 _COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2"]
 
@@ -138,6 +144,17 @@ def line_plot_svg(
     return "".join(parts)
 
 
+def _aperture_row(lens: LensData) -> tuple[str, str]:
+    aperture = aperture_of(lens)
+    if aperture is None:
+        return "Aperture", "from the stop"
+    kind, value = aperture
+    name = APERTURE_NAMES[kind][0].upper() + APERTURE_NAMES[kind][1:]
+    if kind == "entrance_pupil_diameter":
+        return f"{name} (mm)", _mm(value)
+    return name, f"{value:g}"
+
+
 def _system_section(lens: LensData) -> str:
     wl = ", ".join(f"{w * 1e9:.2f}" for w in lens.wavelengths)
     weights = getattr(lens, "wavelength_weights", None)
@@ -151,14 +168,7 @@ def _system_section(lens: LensData) -> str:
             "Object distance (mm)",
             "infinity" if lens.object_distance is None else _mm(lens.object_distance),
         ),
-        (
-            "Entrance pupil diameter (mm)",
-            (
-                "from the stop"
-                if lens.entrance_pupil_diameter is None
-                else _mm(lens.entrance_pupil_diameter)
-            ),
-        ),
+        _aperture_row(lens),
     ]
     if lens.num_configurations > 1:
         rows.append(

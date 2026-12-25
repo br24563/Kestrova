@@ -43,7 +43,7 @@ As of version 0.7.0 (December 2026). Details and citations are in the research r
 
 | Area            | Kestrova today                                                                                                                                                               | Professional tools add                                                                                 | Gap    |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------ |
-| Lens data       | Solves, pickups, zoom table, field table with vignetting, 11 surface types, coordinate breaks                                                                                | F-number and NA apertures, fields of 90 degrees or more, decenter-and-return and bend                  | Medium |
+| Lens data       | Solves, pickups, zoom table, aperture by pupil, F-number or NA, field table with vignetting, 11 surface types, coordinate breaks                                             | Fields of 90 degrees or more, decenter-and-return and bend                                             | Medium |
 | Ray trace       | Exact 3D with ray aiming; compiled kernel for every surface type                                                                                                             | Compiled throughout                                                                                    | Small  |
 | Optimization    | Damped least squares with exact constraints; 19 property kinds; finite-difference derivatives                                                                                | Ray data at any surface, MTF, Zernike and user-defined targets                                         | Large  |
 | Global search   | Sobol multi-start                                                                                                                                                            | Dedicated global searches                                                                              | Large  |
@@ -323,7 +323,8 @@ where speed matters most. Setup items that the Phase A designs need may
 move into Phase A.
 
 - **B1. Lens setup.** Aperture by F-number, image NA and object NA, not
-  only entrance pupil diameter. Fields of 90 degrees or more: angle
+  only entrance pupil diameter: **done** (December 2026), checked against
+  closed forms, Optiland and ray-optics (VALIDATION.md). Fields of 90 degrees or more: angle
   fields are direction tangents, which end at 90 degrees, so the corpus
   fisheye (92.5 degrees) is analysed only to 89; fisheyes need fields
   given as direction cosines or the angle itself through first-order

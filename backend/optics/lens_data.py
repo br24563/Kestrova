@@ -435,12 +435,22 @@ class Constraint(BaseModel):
         return self
 
 
+#: The ways to give a lens's aperture, each a field of :class:`LensData`. At
+#: most one is set; with none, the stop's semi-diameter is the aperture.
+APERTURE_KINDS = (
+    "entrance_pupil_diameter",
+    "image_f_number",
+    "working_f_number",
+    "image_na",
+    "object_na",
+)
+
 #: System parameters a zoom row can vary.
 SYSTEM_ZOOM_PARAMS = (
     "object_distance",
     "object_height",
     "field_angle",
-    "entrance_pupil_diameter",
+    *APERTURE_KINDS,
 )
 
 
@@ -559,6 +569,22 @@ class LensData(BaseModel):
         default=None,
         description="Aperture as an entrance pupil diameter (m); otherwise the stop's semi-diameter",
     )
+    image_f_number: Optional[float] = Field(
+        default=None,
+        description="Aperture as focal length / entrance pupil diameter, whatever the object distance",
+    )
+    working_f_number: Optional[float] = Field(
+        default=None,
+        description="Aperture as the paraxial working F-number, 1 / (2 n' tan U') at the actual conjugates",
+    )
+    image_na: Optional[float] = Field(
+        default=None,
+        description="Aperture as the image-space numerical aperture n' sin U' (U' paraxial)",
+    )
+    object_na: Optional[float] = Field(
+        default=None,
+        description="Aperture as the object-space numerical aperture n sin U (U paraxial; finite object only)",
+    )
     wavelengths: list[float] = Field(default_factory=lambda: [550e-9])
     wavelength_weights: Optional[list[float]] = Field(
         default=None, description="Weight of each wavelength (None = equal)"
@@ -622,11 +648,9 @@ class LensData(BaseModel):
                     )
                 if p.source == i and (p.parameter or name) == name:
                     raise ValueError(f"Surface {i}: '{name}' picks itself up")
-        if (
-            self.entrance_pupil_diameter is not None
-            and self.entrance_pupil_diameter <= 0
-        ):
-            raise ValueError("The entrance pupil diameter must be positive")
+        aperture = aperture_of(self)
+        if aperture is not None and not 0 < aperture[1] < math.inf:
+            raise ValueError(f"The {APERTURE_NAMES[aperture[0]]} must be positive")
         return self
 
     @property
@@ -719,6 +743,42 @@ class LensData(BaseModel):
 # =============================================================================
 
 
+APERTURE_NAMES = {
+    "entrance_pupil_diameter": "entrance pupil diameter",
+    "image_f_number": "image F-number",
+    "working_f_number": "working F-number",
+    "image_na": "image-space NA",
+    "object_na": "object-space NA",
+}
+
+
+def aperture_of(lens: "LensData") -> Optional[tuple[str, float]]:
+    """(kind, value) of the lens's aperture, the kind one of
+    ``APERTURE_KINDS``; None when the stop's semi-diameter sets it."""
+    given = [
+        (kind, float(value))
+        for kind in APERTURE_KINDS
+        if (value := getattr(lens, kind)) is not None
+    ]
+    if len(given) > 1:
+        raise ValueError(
+            "Give the aperture one way only, not as "
+            + " and ".join(APERTURE_NAMES[kind] for kind, _ in given)
+        )
+    return given[0] if given else None
+
+
+def set_aperture(lens: "LensData", kind: Optional[str], value: Optional[float]) -> None:
+    """Give the lens (in place) this aperture in place of any other; a kind
+    of None leaves the stop's semi-diameter to set it."""
+    if kind is not None and kind not in APERTURE_KINDS:
+        raise ValueError(
+            f"'{kind}' is not an aperture kind ({', '.join(APERTURE_KINDS)})"
+        )
+    for name in APERTURE_KINDS:
+        setattr(lens, name, value if name == kind else None)
+
+
 def _apply_zoom_value(lens: "LensData", row: ZoomRow, k: int) -> None:
     """Set a zoom row's configuration-k value on the lens (in place)."""
     v = row.values[k]
@@ -729,8 +789,8 @@ def _apply_zoom_value(lens: "LensData", row: ZoomRow, k: int) -> None:
     name = row.parameter
     if name == "object_distance":
         lens.object_distance = v
-    elif name == "entrance_pupil_diameter":
-        lens.entrance_pupil_diameter = v
+    elif name in APERTURE_KINDS:
+        setattr(lens, name, v)
     elif name in ("field_angle", "object_height"):
         assert v is not None
         old = getattr(lens, name)
@@ -1414,22 +1474,92 @@ def _build(
 
 
 def _stop_semi(lens: LensData) -> float:
-    stop = lens.surfaces[lens.stop_index]
-    if lens.entrance_pupil_diameter is None:
+    aperture = aperture_of(lens)
+    if aperture is None:
+        stop = lens.surfaces[lens.stop_index]
         if stop.semi_diameter is None or stop.semi_diameter <= 0:
             raise ValueError(
-                "Give the stop a semi-diameter or the lens an entrance pupil diameter"
+                "Give the stop a semi-diameter or the lens an entrance pupil "
+                "diameter, F-number or NA"
             )
         return stop.semi_diameter
-    # The entrance pupil scales linearly with the stop (paraxial optics).
+    kind, value = aperture
+    # Every aperture scales linearly with the stop (paraxial optics): trace
+    # the lens with a stop of 1 and scale it.
     system, _ = _build(lens, 1.0, placeholder=True)
     fo = rt.first_order(system)
-    ep = fo.entrance_pupil_semi_diameter
-    if not (math.isfinite(ep) and ep > 0):
+    if kind in ("entrance_pupil_diameter", "image_f_number"):
+        ep = fo.entrance_pupil_semi_diameter
+        if not (math.isfinite(ep) and ep > 0):
+            raise ValueError(
+                "The entrance pupil is not finite; specify the stop semi-diameter instead"
+            )
+        if kind == "entrance_pupil_diameter":
+            return 0.5 * value / ep
+        if not math.isfinite(fo.efl):
+            raise ValueError("An afocal lens has no F-number; give another aperture")
+        return 0.5 * (abs(fo.efl) / value) / ep
+    if kind == "object_na":
+        if fo.object_infinite:
+            raise ValueError(
+                "An object at infinity has no object-space NA; give another aperture"
+            )
+        n, nu = abs(fo.marginal.nu_before[0] / fo.marginal.u_before[0]), fo.na_object
+    else:
+        if not math.isfinite(fo.image_z):
+            raise ValueError(
+                f"The image is at infinity, so it has no {APERTURE_NAMES[kind]}; "
+                "give another aperture"
+            )
+        n, nu = fo.n_image, fo.na_image
+    if kind == "working_f_number":
+        return 1.0 / (2.0 * value) / nu
+    if value >= n:
         raise ValueError(
-            "The entrance pupil is not finite; specify the stop semi-diameter instead"
+            f"The {APERTURE_NAMES[kind]} {value:g} must be below the index "
+            f"there ({n:.6g})"
         )
-    return 0.5 * lens.entrance_pupil_diameter / ep
+    # the paraxial slope of a ray at the angle U is tan U
+    return n * math.tan(math.asin(value / n)) / nu
+
+
+def with_pupil_diameter(lens: LensData) -> LensData:
+    """The lens with an aperture given as an F-number or NA written as the
+    entrance pupil diameter it amounts to now, in every configuration. Its
+    stop size where the entrance pupil is at infinity. Used where the lens
+    then changes but its stop does not follow (tolerances, temperature), and
+    for files that cannot hold the aperture as given."""
+    aperture = aperture_of(lens)
+    if aperture is None or aperture[0] == "entrance_pupil_diameter":
+        return lens
+    n = lens.num_configurations
+    stops, pupils = [], []
+    for k in range(n):
+        one = resolve(configured(lens, k) if n > 1 else lens, fill_apertures=False)
+        semi = _stop_semi(one)
+        system, _ = _build(one, 1.0, placeholder=True)
+        stops.append(semi)
+        pupils.append(2 * semi * rt.first_order(system).entrance_pupil_semi_diameter)
+    out = lens.model_copy(deep=True)
+    set_aperture(out, None, None)
+    out.zoom = [
+        r
+        for r in out.zoom
+        if r.surface is not None or r.parameter not in APERTURE_KINDS
+    ]
+    surface: Optional[int] = None
+    if all(math.isfinite(d) for d in pupils):
+        parameter, values = "entrance_pupil_diameter", pupils
+        out.entrance_pupil_diameter = pupils[0]
+    else:
+        surface, parameter, values = out.stop_index, "semi_diameter", stops
+        out.surfaces[surface].semi_diameter = stops[0]
+        out.surfaces[surface].semi_diameter_auto = False
+    if any(abs(v - values[0]) > 1e-12 * abs(values[0]) for v in values):
+        out.zoom.append(
+            ZoomRow(surface=surface, parameter=parameter, values=list(values))
+        )
+    return out
 
 
 def _seq_index(seq, labels: dict, i: int) -> Optional[int]:
@@ -1443,7 +1573,21 @@ def _seq_index(seq, labels: dict, i: int) -> Optional[int]:
 
 
 def _solve(lens: LensData, i: int, param: str, solve: Solve) -> float:
-    system, labels = _build(lens, _stop_semi(lens), placeholder=True)
+    aperture = aperture_of(lens)
+    if (
+        aperture is not None
+        and aperture[0] != "entrance_pupil_diameter"
+        and (
+            solve.kind.startswith("chief")
+            or (solve.kind == "marginal_height" and solve.target == 0)
+        )
+    ):
+        # The solve does not depend on the aperture, which may not exist
+        # until it is applied (a lens with no power yet has no F-number).
+        stop_semi = 1.0
+    else:
+        stop_semi = _stop_semi(lens)
+    system, labels = _build(lens, stop_semi, placeholder=True)
     seq = rt.build_sequence(system)
     fo = rt.first_order(system, seq=seq)
     ray = fo.chief if solve.kind.startswith("chief") else fo.marginal
@@ -1509,7 +1653,7 @@ def _fill_semi_diameters(lens: LensData, stop_semi: float) -> None:
     """Automatic semi-diameters from real rays (paraxial heights as fallback)."""
     stop = lens.stop_index
     lens.surfaces[stop].semi_diameter = stop_semi
-    lens.surfaces[stop].semi_diameter_auto = lens.entrance_pupil_diameter is not None
+    lens.surfaces[stop].semi_diameter_auto = aperture_of(lens) is not None
     todo = [
         i
         for i, s in enumerate(lens.surfaces)
@@ -1611,7 +1755,17 @@ def resolve(
         ):
             break
     else:
-        raise ValueError("Pickups and solves did not converge")
+        aperture = aperture_of(out)
+        raise ValueError(
+            "Pickups and solves did not converge"
+            + (
+                f". The {APERTURE_NAMES[aperture[0]]} already fixes the marginal "
+                "ray's angle at the image, so no solve can set it as well"
+                if aperture is not None
+                and aperture[0] in ("image_f_number", "working_f_number", "image_na")
+                else ""
+            )
+        )
     if fill_apertures:
         _fill_semi_diameters(out, _stop_semi(out))
         if out.zoom:

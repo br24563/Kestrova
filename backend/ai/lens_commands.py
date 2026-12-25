@@ -81,6 +81,14 @@ class SetSystemCommand(BaseModel):
     object_height: Optional[float] = Field(None, description="Object height (m)")
     field_angle: Optional[float] = Field(None, description="Field half-angle (rad)")
     entrance_pupil_diameter: Optional[float] = Field(None, description="EPD (m)")
+    image_f_number: Optional[float] = Field(
+        None, description="Aperture as focal length / EPD"
+    )
+    working_f_number: Optional[float] = Field(
+        None, description="Aperture as the working F-number of the image cone"
+    )
+    image_na: Optional[float] = Field(None, description="Aperture as image-space NA")
+    object_na: Optional[float] = Field(None, description="Aperture as object-space NA")
     wavelengths: Optional[list[float]] = Field(None, description="Wavelengths (m)")
 
 

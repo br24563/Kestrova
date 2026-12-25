@@ -22,6 +22,7 @@ import type {
   LensSurface,
   ZoomRow,
 } from "../../types";
+import { APERTURE_LABELS, apertureKind } from "./aperture";
 import { SURFACE_PARAMETERS } from "./lensEdit";
 
 const LENGTHS = new Set([
@@ -52,12 +53,19 @@ const LABELS: Record<string, string> = {
   object_distance: "Object distance",
   object_height: "Object height",
   field_angle: "Field angle",
+  ...APERTURE_LABELS,
   entrance_pupil_diameter: "Entrance pupil diam.",
 };
 
-/** Parameters a zoom row on this surface (or the system) can vary. */
-function parametersOf(surface: LensSurface | null): string[] {
-  if (surface === null) return [...SYSTEM_ZOOM_PARAMETERS];
+/** Parameters a zoom row on this surface (or the system) can vary: of the
+ * apertures, only the one the lens is given by. */
+function parametersOf(lens: LensData, surface: LensSurface | null): string[] {
+  if (surface === null) {
+    const aperture = apertureKind(lens) ?? "entrance_pupil_diameter";
+    return SYSTEM_ZOOM_PARAMETERS.filter(
+      (p) => p === aperture || !(p in APERTURE_LABELS),
+    );
+  }
   if (surface.surface_type === "coordinate_break") return BREAK_PARAMETERS;
   return SURFACE_PARAMETERS[surface.surface_type];
 }
@@ -191,7 +199,7 @@ export function ConfigurationsPanel({
     const used = new Set(zoom.map((r) => `${r.surface}:${r.parameter}`));
     const surface = 0;
     const param =
-      parametersOf(lens.surfaces[surface]).find(
+      parametersOf(lens, lens.surfaces[surface]).find(
         (p) => !used.has(`${surface}:${p}`),
       ) ?? "thickness";
     const v = currentValue(lens, surface, param);
@@ -200,6 +208,7 @@ export function ConfigurationsPanel({
 
   const changeTarget = (k: number, surface: number | null) => {
     const params = parametersOf(
+      lens,
       surface === null ? null : lens.surfaces[surface],
     );
     const param = params[0];
@@ -360,6 +369,7 @@ export function ConfigurationsPanel({
                       className="bg-transparent text-xs py-0.5"
                     >
                       {parametersOf(
+                        lens,
                         row.surface === null
                           ? null
                           : lens.surfaces[row.surface],
