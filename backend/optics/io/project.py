@@ -6,8 +6,8 @@ documents the format.
 
 A document looks like::
 
-    {"format": "kestrova-project", "format_version": 1,
-     "saved_by": "Kestrova 0.5.0", "lens": {...}}
+    {"format": "kestrova-project", "format_version": 2,
+     "saved_by": "Kestrova 0.7.1", "lens": {...}}
 
 ``lens`` follows the JSON Schema committed for that version
 (``schemas/kestrova-project-v<N>.schema.json`` beside this module).
@@ -20,8 +20,10 @@ with its unknown parts dropped.
 
 Every change to the lens model's schema bumps ``FORMAT_VERSION``, commits
 the new schema, adds an upgrade (identity when old documents still
-validate) and a frozen example document in tests/project_files.
-tests/test_project_format.py fails until all four are done.
+validate) and frozen example documents in tests/project_files.
+tests/test_project_format.py fails until all four are done. The schema and
+examples of a released version never change, so the next change after
+Kestrova 0.7.1 is version 3.
 """
 
 from __future__ import annotations
@@ -49,7 +51,8 @@ def _v0_to_v1(doc: dict) -> dict:
 
 
 def _v1_to_v2(doc: dict) -> dict:
-    """The aperture can also be an F-number or NA; older lenses have none."""
+    """The aperture can also be an F-number or NA, and a material can be a
+    user glass (``GLASS:...``); older lenses have neither."""
     return {**doc, "format_version": 2}
 
 

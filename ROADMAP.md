@@ -10,8 +10,11 @@ which holds the evidence: Kestrova's code, CODE V and OpticStudio
 documentation, and the open-source peers. Decisions 14 to 19, the
 gate's reading and the order of the remaining work were settled on
 19 December 2026, after Phase A's items were merged, from
-[NEXT_STEPS_RESEARCH.md](NEXT_STEPS_RESEARCH.md). Where this roadmap
-and either report differ, this roadmap is current.
+[NEXT_STEPS_RESEARCH.md](NEXT_STEPS_RESEARCH.md). On 24 December 2026,
+after 0.7.0, a comparison with other current programs changed the order of
+Phase B, moved the standard plots and irregularity tolerances into 1.0, and
+put starting points first after it (Decisions 5, 6 and 19). Where this
+roadmap and either report differ, this roadmap is current.
 
 ## Decisions
 
@@ -21,8 +24,8 @@ and either report differ, this roadmap is current.
 | 2   | Model                  | Free and open source (Apache-2.0), community-supported. Enough code signing that Windows and macOS do not warn on install. No paid tier until users ask for one.                                                                                                                                                                                                |
 | 3   | CODE V                 | Not used for Kestrova development: no CODE V reference data, sample files, sample pass counts or CODE V sessions for Kestrova work. See [CODE V and validation](#code-v-and-validation).                                                                                                                                                                        |
 | 4   | Validation             | Independent references anyone can rerun: closed forms, ray-optics and Optiland, and about 25 published designs. Thresholds in [Phase A](#phase-a-trust).                                                                                                                                                                                                        |
-| 5   | Order                  | Trust before features. Phase B starts once Phase A's gate passes.                                                                                                                                                                                                                                                                                               |
-| 6   | 1.0                    | 1.0 is Phase A plus Phase B plus the release criteria in [Product](#in-parallel-product). Releases stay 0.x until then: 0.6.0 once infinite-object ray aiming is fixed, 0.7.0 when Phase A's gate passes. Phase C breadth comes after 1.0.                                                                                                                      |
+| 5   | Order                  | Trust before features. Phase B starts once Phase A's gate passes; B1's aperture and glasses were done alongside the gate's last fix.                                                                                                                                                                                                                            |
+| 6   | 1.0                    | 1.0 is Phase A plus Phase B plus the release criteria in [Product](#in-parallel-product). Releases stay 0.x until then: 0.6.0 once infinite-object ray aiming is fixed, 0.7.0 for Phase A's gate, which passes in full with 0.7.1. 1.0 includes the standard plots and irregularity tolerances, now in Phase B; the rest of Phase C comes after it.             |
 | 7   | Non-sequential         | Out of scope. `nsc/` and `nonsequential.py` move to an archive tag.                                                                                                                                                                                                                                                                                             |
 | 8   | Project file           | A documented, versioned project format with automatic upgrades.                                                                                                                                                                                                                                                                                                 |
 | 9   | Lens files             | `.seq` reads and writes, tested on Kestrova-written and public-domain lenses. `.zmx` reading is first-class; writing is best effort and lists what it cannot carry. No `.zos`. One writer per format.                                                                                                                                                           |
@@ -35,11 +38,11 @@ and either report differ, this roadmap is current.
 | 16  | Signing                | An Apple Developer ID on an individual account, paid by the maintainer, so the publisher shown is the maintainer's name until a legal entity exists. Windows signing through SignPath Foundation's free signing for open-source projects, with a paid Azure signing service as the fallback.                                                                    |
 | 17  | User-defined targets   | B2's Python targets run in the optimizer's own process. A project file that carries targets asks once before running them, as documents ask before running macros.                                                                                                                                                                                              |
 | 18  | Engine API             | Before 1.0, `surfaces.py`, `mechanical.py` and `glass_optimization.py` are removed and `OpticalSystem` is no longer exported, so it can be retired later without breaking the public API.                                                                                                                                                                       |
-| 19  | Feedback               | GitHub Discussions, linked from README.md and the app's Help menu. Phase C is ordered by what users ask for there.                                                                                                                                                                                                                                              |
+| 19  | Feedback               | GitHub Discussions, linked from README.md and the app's Help menu. Phase C starts with starting points and is otherwise ordered by what users ask for there.                                                                                                                                                                                                    |
 
 ## Where Kestrova stands
 
-As of version 0.7.0 (December 2026). Details and citations are in the research reports.
+As of version 0.7.1 (December 2026). Details and citations are in the research reports.
 
 | Area            | Kestrova today                                                                                                                                                               | Professional tools add                                                                                 | Gap    |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------ |
@@ -151,14 +154,14 @@ would make a professional distrust the program.
   its edge rays differed from both programs (which agree with each other
   to 1e-13 mm) by up to 4e-6 mm. Fixed (step 1): on those lenses,
   every ray all three programs trace now agrees to within 1e-6 mm.
-  Separately, Kestrova does not trace 16 rays on 9 lens positions that both programs trace (step
-  5). The two odd-asphere differences are not a disagreement over
+  Separately, Kestrova did not trace 16 rays on 9 lens positions that both programs trace. Fixed
+  (step 5). The two odd-asphere differences are not a disagreement over
   `PARM`: Kestrova's `.zmx` writer drops their r^9 and r^10 terms, so
   Optiland traced a different lens. Built with every term through
   Optiland's Python API, both lenses agree to within 1e-6 mm. On the
   fisheye, the eyepiece and US 7,684,127, both programs trace only 6 of
-  18 rays, so those lenses' off-axis rays are not yet checked. The
-  remaining work is under [Finishing Phase A](#finishing-phase-a).
+  18 rays. Where Optiland aims its own rays (step 8) it traces every ray
+  of the last two; the fisheye's off-axis fields are still not checked.
 - **A9. Published designs.** About 25 designs, mainly from expired
   patents, each with its source and any published performance data,
   entered by hand. They cover spheres, even and odd aspheres, zoom,
@@ -238,9 +241,8 @@ commit of its own, with the snapshot diff reviewed.
      compiled with Python 3.12, the desktop build's version; pytest and
      httpx are in `requirements-dev.txt` (DEVELOPMENT.md).
 3. **Release 0.6.0**, with release notes that ask for feedback in
-   GitHub Discussions (Decision 19). Prepared (December 2026); the
-   `v0.6.0` tag publishes it. Left from Decision 19: the link in the
-   app's Help menu, which the app does not have yet.
+   GitHub Discussions (Decision 19). Published 21 December 2026.
+   Left from Decision 19: the link in the app's Help menu, which the app does not have yet.
 4. **Raise the Optiland pin** to its latest release (Decision 15).
    ray-optics stays at 0.9.12, its latest. Done (December 2026): Optiland
    0.7.0. No result moved by more than 4e-13 mm; Optiland now traces 5
@@ -260,10 +262,12 @@ commit of its own, with the snapshot diff reviewed.
    - The wide-field gap (A8): find why both programs trace only 6 of 18
      rays on the three wide-field lenses. Fix it if the cause is in
      Kestrova or the harness; list what needs B1 (fields of 90 degrees
-     or more) under VALIDATION.md's "Not validated yet".
-   - On us7280289-ex1 one ray differs from Optiland by 8.5e-7 mm with or
-     without the odd terms. Measure it again after step 1; if it is
-     still above 1e-7 mm, find the cause before the gate.
+     or more) under VALIDATION.md's "Not validated yet". Partly answered:
+     where Optiland aims its own rays it traces all of them on the eyepiece
+     and US 7,684,127, and they agree. It cannot aim the fisheye's two
+     off-axis fields.
+   - On us7280289-ex1 one ray differed from Optiland by 8.5e-7 mm with or
+     without the odd terms. Measured again after step 1: 3.2e-11 mm.
    - Rays that travel backwards: done (December 2026). Where two surfaces
      cross inside the beam, as surfaces 3 and 4 of US 4,213,674 do, both
      traces now follow a ray back to the next surface. That alone sent one
@@ -303,35 +307,49 @@ commit of its own, with the snapshot diff reviewed.
      time. The polychromatic weighting gets a closed-form test (two
      wavelengths with known OTFs). Kestrova's sign for the OTF phase is
      documented, not compared.
-9. **Record the gate's result here and release 0.7.0.** Done (December
-   2026). The gate's result, with the backwards rays fixed since:
-   - Met: closed forms; all 42 values the patents state; and against
-     Optiland, colour, OPD and diffraction MTF wherever they can be
-     compared, with worst differences of 2e-9 mm, 7e-8 waves and 3e-9
-     (VALIDATION.md).
+9. **Record the gate's result here and release 0.7.0.** 0.7.0 was
+   published on 24 December 2026 with all of the gate met but the backwards
+   rays, which Decision 14 did not let count as known. They are fixed
+   (step 5), so **the gate passes**. 0.7.1 carries the fix; it is prepared,
+   not published: the `v0.7.1` tag publishes it. The gate's result:
+   - Met: closed forms; all 42 values the patents state; first-order data
+     and d-line rays against ray-optics and Optiland; and against Optiland,
+     colour, OPD and diffraction MTF wherever they can be compared, with
+     worst differences of 2e-9 mm, 7e-8 waves and 3e-9 (VALIDATION.md).
+     Kestrova traces every ray that either program traces.
+   - Known differences, all Optiland's: a few d-line rays on three lenses,
+     by up to 1.7e-6 mm, from its default tolerance for where a ray meets a
+     surface (step 5). With a tighter one it agrees.
    - Not compared: the MTF in 26 of 219 cases, because Optiland cannot aim
-     the rays or gives no number.
-   - Left in step 5, neither a known error in Kestrova: the rays the
-     programs do not trace on three wide-field lenses, and Optiland's own
-     aiming in the d-line comparison.
+     the rays or gives no number. They include every off-axis field of the
+     fisheye, whose off-axis rays no other program has checked.
+   - Left in step 5, neither a known error in Kestrova: why the programs
+     trace so few rays on three wide-field lenses in the d-line comparison,
+     and Optiland's own aiming there.
 
 ## Phase B: everyday design
 
-In this order: B1, B2, B4, B3. B4 comes before B3 because B3's cross
-terms add an evaluation for every pair of tolerances, so tolerancing is
-where speed matters most. Setup items that the Phase A designs need may
-move into Phase A.
+In this order:
+
+1. B1's aperture and glasses: done, in 0.7.1.
+2. B2 and B5 (0.8). B2 comes before B3 because tolerancing reuses its
+   targets.
+3. B3 (0.9).
+4. The rest of B1, then 1.0 with the [Product](#in-parallel-product) items.
+
+B4 is a check, made alongside.
 
 - **B1. Lens setup.** Aperture by F-number, image NA and object NA, not
   only entrance pupil diameter: **done** (December 2026), checked against
-  closed forms, Optiland and ray-optics (VALIDATION.md). Fields of 90 degrees or more: angle
-  fields are direction tangents, which end at 90 degrees, so the corpus
+  closed forms, Optiland and ray-optics (VALIDATION.md).
+  Left, after B3: fields of 90 degrees or more, decenter-and-return and
+  bend. Angle fields are direction tangents, which end at 90 degrees, so the corpus
   fisheye (92.5 degrees) is analysed only to 89; fisheyes need fields
   given as direction cosines or the angle itself through first-order
-  data, field definitions and ray aiming. Decenter-and-return and bend.
+  data, field definitions and ray aiming.
   Private glasses (PRV) defined in a `.seq` file are read, not rejected,
   and AGF catalogs can be imported: **done** (December 2026), checked
-  against Optiland and ray-optics (VALIDATION.md). Done only once the
+  against Optiland and ray-optics (VALIDATION.md). B1 is done only once the
   off-axis three-mirror anastigmat (US 4,265,510) is in the set and
   agrees with Optiland.
 - **B2. Merit-function targets.** Real-ray data at any surface (heights,
@@ -340,29 +358,41 @@ move into Phase A.
   frequencies and fields; Zernike terms. Further targets are added when
   real designs need them. The legacy modules go before B2 touches the
   merit code (Decision 18).
-- **B4. Speed.** Profile optimization on the Phase A designs.
-  Parallelize the finite-difference evaluations first. Move to analytic
-  or automatic derivatives only if the profile shows derivatives
-  dominate. Done when the profile is written up, the 19-surface aspheric
-  lens optimizes in 10 s or less (from 43 s) on the reference machine
-  (an 8-core desktop, its CPU recorded in TESTING.md), and parallel
-  results are identical to serial ones bit for bit. CI checks only the
-  last, since its runners' timings vary.
-- **B3. Tolerancing.** Cross terms between tolerances; MTF as a
-  performance measure beside RMS wavefront; all zoom positions in one
-  run. Sensitivities are checked against Optiland where the
-  perturbation and compensator match, and yield against closed forms.
-  Tilt and decenter compensators and more tolerance types wait until
-  after 1.0 (Phase C): they need the decentered models that B1 brings,
-  validated first by the three-mirror anastigmat.
+- **B5. Standard plots.** Footprint, line spread function and distortion
+  grid, which reports are expected to show. They reuse the rays and
+  wavefronts there are, and Optiland can check all three.
+- **B3. Tolerancing.** Any B2 merit target as the performance measure
+  beside RMS wavefront, MTF first; all zoom positions in one run, with one
+  physical error applied to every position; cross terms between tolerances,
+  checked against the exact Monte Carlo run; surface irregularity.
+  Sensitivities are checked against Optiland where the perturbation and
+  compensator match, and yield against closed forms. Tilt and decenter
+  compensators are not required for 1.0: they need the decentered models
+  that the rest of B1 brings, validated first by the three-mirror
+  anastigmat. More tolerance types wait for Phase C.
+- **B4. Speed: now a check.** The 19-surface aspheric lens was to optimize
+  in 10 s or less (from 43 s) on the reference machine (an 8-core desktop,
+  its CPU recorded in TESTING.md), with parallel results identical to
+  serial ones bit for bit. It takes 4.3 s on a laptop (Core i7-1255U).
+  Time the desktop, confirm that serial and parallel results are identical,
+  and close this item unless MTF targets or tolerancing prove slow. Then:
+  profile first, and move to analytic or automatic derivatives only if
+  derivatives dominate (Decision 12). CI checks only that the results are
+  identical, since its runners' timings vary.
 
 _Done when_ each item is validated against the Phase A references or a
 closed form. Phase A plus Phase B is 1.0.
 
 ## After 1.0: Phase C, breadth
 
-Ordered by what users ask for in GitHub Discussions (Decision 19).
+Starting points come first, unless users say otherwise. The rest is ordered
+by what they ask for in GitHub Discussions (Decision 19).
 
+- **Starting points.** A first lens from a specification (F-number, field,
+  focal length), which is then optimized in Kestrova. The candidate is
+  protolens (MIT) as an optional add-on, not a model trained here. It needs
+  PyTorch and a model download, and gives spherical lenses for visible
+  light only.
 - **Global optimization.** Replace multi-start with an escape-function
   or saddle-point search; an advisor for where to place aspheres.
   Benchmark against published problems such as the monochromatic
@@ -371,13 +401,12 @@ Ordered by what users ask for in GitHub Discussions (Decision 19).
   then vector PSF with apodization from coatings and polarization,
   diffraction beam propagation through the real lens, and fiber coupling
   from the traced wavefront.
-- **Tolerancing breadth.** Irregularity, wedge, conic and asphere terms,
+- **Tolerancing breadth.** Wedge, conic and asphere terms,
   index homogeneity; tilt and decenter compensators; distortion and
   boresight metrics; fiber coupling,
   polarization loss and Zernike-based tolerancing.
-- **Analyses.** Footprint, line spread function, distortion grid,
-  Zernike fit across the field, fifth-order aberrations; port
-  `wavefront.py` to lens data.
+- **Analyses.** Zernike fit across the field, fifth-order aberrations;
+  port `wavefront.py` to lens data.
 - **Surfaces and materials.** Anamorphic and biconic surfaces,
   reflective and linear gratings, Fresnel and user-defined surfaces; GRIN
   and birefringent materials in the prescription; more vendors.

@@ -2,22 +2,55 @@
 Tests for the versioned project format (optics/io/project.py,
 PROJECT_FORMAT.md).
 
-tests/project_files holds one frozen document per format version, written
-when that version was current. Each must still open, so a project saved by
-any Kestrova keeps opening in later ones.
+tests/project_files holds frozen documents of every format version, written
+when that version was current: v<N>.json, the same lens in each, and
+v<N>-<what>.json for what the version added. Each must still open and mean
+the same, so a project saved by any Kestrova keeps opening in later ones.
 """
 
+import hashlib
 import json
+import math
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from optics.io import project as P
-from optics.lens_data import LensData
+from optics.lens_data import LensData, aperture_of, configuration_system
+from optics.materials import D_LINE, get_material, material_label, refractive_index
+from optics.raytrace import first_order
 from optics.reference_lenses import get_reference
 
 FILES = Path(__file__).parent / "project_files"
+
+#: The files of every released format, as SHA-256 of their JSON (so line
+#: endings and layout do not count). They never change: projects of these
+#: formats are on users' disks. A new format's files are added when it is
+#: released (CI_CD.md).
+RELEASED = {
+    "kestrova-project-v1.schema.json": (
+        "f536fe19c663eb685089c7f2f0b8400ea528d7eb45abe4c0a7bd20dd60fc8c5c"
+    ),
+    "kestrova-project-v2.schema.json": (
+        "65c46a82f3646cdd5fedee9b5f10a30ecfe5b8708e8bbb7f23fccecdb886b5ad"
+    ),
+    "v0.json": ("fa5dca0771caae05c14e402119495ad1458f09bd584e4b5d0b75a93eb15ba8bb"),
+    "v1.json": ("916843f8e79a297a00caba93af3b58eb93f90bcdf1d544e9e380f85c01165ecb"),
+    "v2-image-f-number.json": (
+        "6f4387f4e68bd5df19eac6799a9ac04cd89ffc789d1a97183019567126c7a4d6"
+    ),
+    "v2-image-na.json": (
+        "f604ac33805e8dedae9440ff50e74793e4679901082eefd8df67080f1549b653"
+    ),
+    "v2-object-na.json": (
+        "65934f2235f54788a7ee64f44cfe6382e6a105a9e456aba5c25563fc9868fbc5"
+    ),
+    "v2-working-f-number.json": (
+        "d17eaaf2302771714f25b23476bc92a1a4fcabf040398d6dd70d1cbfd835c9a0"
+    ),
+    "v2.json": ("1ffb5e394e06322b93f7fcff7638143a67ce531e7d369f1841f3330958f58e75"),
+}
 
 
 def geiser() -> LensData:
@@ -42,6 +75,129 @@ def test_every_version_still_opens(version):
         "(see optics/io/project.py)"
     )
     assert P.loads(path.read_text()) == geiser()
+
+
+def digest(path: Path) -> str:
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    text = json.dumps(doc, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+@pytest.mark.parametrize("name", RELEASED)
+def test_released_formats_do_not_change(name):
+    folder = P.SCHEMA_DIR if name.endswith(".schema.json") else FILES
+    assert digest(folder / name) == RELEASED[name], (
+        f"{name} belongs to a released project format, so it must stay as it "
+        "is. Give the change a new FORMAT_VERSION (see optics/io/project.py)"
+    )
+
+
+def schema_fields(version: int) -> dict:
+    """(model, field) -> default, for every field of a version's schema."""
+    s = json.loads(P.schema_path(version).read_text(encoding="utf-8"))
+    models = {"lens": s, **s["$defs"]}
+    return {
+        (model, field): description.get("default")
+        for model, d in models.items()
+        for field, description in d.get("properties", {}).items()
+    }
+
+
+def values_of(field: str, node) -> list:
+    """Every value stored under a key of this name, at any depth."""
+    if isinstance(node, list):
+        return [v for item in node for v in values_of(field, item)]
+    if not isinstance(node, dict):
+        return []
+    return [v for k, v in node.items() if k == field] + values_of(
+        field, list(node.values())
+    )
+
+
+@pytest.mark.parametrize("version", range(2, P.FORMAT_VERSION + 1))
+def test_examples_use_what_the_version_added(version):
+    """An example that leaves a new field at its default guards nothing."""
+    paths = [FILES / f"v{version}.json", *FILES.glob(f"v{version}-*.json")]
+    docs = [json.loads(p.read_text()) for p in paths]
+    assert all(d["format_version"] == version for d in docs)
+    before = schema_fields(version - 1)
+    for (model, field), default in schema_fields(version).items():
+        if (model, field) not in before:
+            assert any(v != default for v in values_of(field, docs)), (
+                f"No example of project format {version} sets {model}.{field}: "
+                f"add tests/project_files/v{version}-<what>.json"
+            )
+
+
+# The lens of the v2-*.json examples: biconvex, its stop on the first surface,
+# so the entrance pupil is the stop. Lengths in metres.
+R1, R2, THICKNESS = 0.06, -0.05, 0.006
+OBJECT = 0.2
+#: N-BK7 as SCHOTT publishes it: B1, C1, B2, C2, B3, C3 (um^2)
+SELLMEIER = (1.03961212, 0.00600069867, 0.231792344, 0.0200179144)
+SELLMEIER += (1.01046945, 103.560653)
+MELT_INDEX = 1.618
+
+
+def sellmeier(wavelength: float) -> float:
+    w = (wavelength * 1e6) ** 2
+    pairs = zip(SELLMEIER[::2], SELLMEIER[1::2])
+    return math.sqrt(1 + sum(b * w / (w - c) for b, c in pairs))
+
+
+def cone(n: float, distance: float = math.inf) -> tuple[float, float]:
+    """(focal length, tan U' at the image) of the example lens for a paraxial
+    ray at height 1 on its first surface."""
+
+    def trace(u):
+        nu = u - (n - 1) / R1
+        y = 1 + nu / n * THICKNESS
+        return nu - y * (1 - n) / R2
+
+    return -1 / trace(0.0), -trace(1 / distance)
+
+
+@pytest.mark.parametrize(
+    "name, kind, value, glass, index",
+    [
+        ("image-f-number", "image_f_number", 4.0, "OWN-CROWN", None),
+        ("working-f-number", "working_f_number", 6.0, "MELT7", MELT_INDEX),
+        ("image-na", "image_na", 0.1, "OWN-CROWN", None),
+        ("object-na", "object_na", 0.05, "MELT7", MELT_INDEX),
+    ],
+)
+def test_format_2_apertures_and_user_glasses(name, kind, value, glass, index):
+    """What format 2 added keeps its meaning: the aperture gives the pupil,
+    and the glass the index, that closed forms give."""
+    lens = P.loads((FILES / f"v2-{name}.json").read_text())
+    n = index or sellmeier(D_LINE)
+    material = lens.surfaces[0].material
+    assert material_label(material) == glass
+    assert refractive_index(material, D_LINE) == pytest.approx(n, rel=1e-14)
+
+    assert aperture_of(lens) == (kind, value)
+    f, slope = cone(n, OBJECT if lens.object_distance else math.inf)
+    if kind == "image_f_number":
+        diameter = f / value
+    elif kind == "working_f_number":
+        diameter = 1 / (value * slope)
+    elif kind == "image_na":
+        diameter = 2 * math.tan(math.asin(value)) / slope
+    else:
+        diameter = 2 * OBJECT * math.tan(math.asin(value))
+    fo = first_order(configuration_system(lens, 0))
+    assert 2 * fo.entrance_pupil_semi_diameter == pytest.approx(diameter, rel=1e-12)
+
+
+def test_format_2_zoomed_f_number_and_glass_data():
+    lens = P.loads((FILES / "v2-image-f-number.json").read_text())
+    got = [first_order(configuration_system(lens, k)).f_number for k in range(2)]
+    assert got == pytest.approx([4, 8], rel=1e-12)
+    glass = get_material(lens.surfaces[0].material)
+    assert (glass.cte, glass.density) == (7.1, 2.51)
+    assert glass.dispersion.range_um == (0.3, 2.5)
+    assert glass.dn_dT_constants["T0"] == 22.0
+    assert glass.dn_dT_constants["D0"] == 1.86e-6
 
 
 def test_upgrades_cover_every_step():
@@ -74,7 +230,10 @@ def test_newer_version_is_refused():
     [
         ({"format": "something-else", "format_version": 1}, "Not a Kestrova project"),
         ({"format": "kestrova-project"}, "invalid format_version"),
-        ({"format": "kestrova-project", "format_version": "1"}, "invalid format_version"),
+        (
+            {"format": "kestrova-project", "format_version": "1"},
+            "invalid format_version",
+        ),
         ([1, 2], "JSON object"),
     ],
 )
