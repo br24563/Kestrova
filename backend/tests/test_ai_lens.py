@@ -46,6 +46,24 @@ def run(lens, command):
     return execute_lens_command(lens, command)
 
 
+# -- footprint ----------------------------------------------------------------
+
+
+def test_footprint_reports_beam_size_and_lost_rays():
+    lens = singlet()
+    out = run(lens, C.FootprintCommand(surface=0))
+    assert not out["changed"] and out["warnings"] == []
+    # the stop is the first surface: the beam fills it
+    assert out["result"]["max_radius"] == pytest.approx(0.01, rel=1e-3)
+    assert "10 mm" in out["message"] and "Every ray" in out["message"]
+    lens.surfaces[1].semi_diameter = 0.005
+    out = run(lens, C.FootprintCommand(surface=1))
+    assert "Every ray" not in out["message"]
+    assert out["warnings"] and "at surface 1 (blocked)" in out["warnings"][0]
+    with pytest.raises(ValueError, match="no surface 5"):
+        run(lens, C.FootprintCommand(surface=5))
+
+
 # -- edits -------------------------------------------------------------------
 
 
@@ -214,6 +232,10 @@ def ctx():
     "prompt,expected",
     [
         ("analyze the system", {"action": "analyze"}),
+        ("show the footprint on surface 3", {"action": "footprint", "surface": 3}),
+        ("footprints of all fields at the stop", {"action": "footprint", "surface": 2}),
+        ("beam footprint at L2 front", {"action": "footprint", "surface": 2}),
+        ("footprint on the image", {"action": "footprint", "surface": 6}),
         (
             "Set thickness of surface 2 to 5 mm",
             {"action": "set_parameter", "surface": 2, "parameter": "thickness", "value": 0.005},
