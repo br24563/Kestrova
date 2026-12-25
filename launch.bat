@@ -19,7 +19,7 @@ cd /d %SCRIPT_DIR%
 REM Print banner
 echo.
 echo ================================================================================
-echo           Kestrova v0.7.0
+echo           Kestrova v0.7.1
 echo           ===================================
 echo           Free, Professional Optical Design
 echo ================================================================================

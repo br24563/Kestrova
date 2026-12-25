@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-24
+
+This release finishes Phase A of the roadmap. Rays that travel backwards
+where two lens surfaces cross are now traced, so Kestrova traces every ray
+that ray-optics or Optiland traces on the corpus lenses. **Results change
+for lenses whose surfaces cross inside the beam** (first "Fixed" section
+below); no other corpus result changes. A lens's aperture can also be an
+F-number or NA, and your own glass catalogs can be used.
+
+Project files are now **format 2**, frozen with this release: every later
+Kestrova opens them, and 0.7.0 and earlier do not.
+
+Known limits: F-numbers and NAs are paraxial. A `.seq` file holds a user
+glass only as indices at the lens's wavelengths, and a `.zmx` file only its
+name; both warn. The MTF of a wavefront too steep for 512 samples across the
+pupil is not accurate; the MTF panel says so.
+
 ### Added (private and user glasses)
 - Import your own AGF glass catalogs ("My glass catalogs" under the lens
   table) and use a glass by typing its name. All 13 dispersion formulas are
@@ -29,14 +46,18 @@ All notable changes to this project will be documented in this file.
   is written as the pupil diameter it gives, with a warning.
 - Project files are now format 2. Older projects open as before; Kestrova
   0.7.0 and earlier refuse the new ones rather than drop the aperture.
+- Tolerances and temperature start from the pupil diameter such an aperture
+  gives: a lens that has been built does not resize its stop.
 
 ### Fixed (rays that travel backwards): results change
 - Where two lens surfaces cross inside the beam, the rays outside the
   crossing now run back to the next surface, and that path counts
   negatively, as in ray-optics and Optiland. They were rejected. On 11 of
   the corpus's 27 lens positions the spot, vignetting and MTF now include
-  them, and automatic clear apertures follow the real rays. No ray that was
-  traced before has moved. Every ray either program traces, Kestrova traces
+  them, and automatic clear apertures follow the real rays. On axis nothing
+  changes; off axis the MTF moves by up to 0.14, and the RMS spot, which had
+  left out the worst rays, grows by up to 9 times (US 7,239,455, from 0.028
+  to 0.27 mm). No ray that was traced before has moved. Every ray either program traces, Kestrova traces
   too, and all 99 backwards rays agree with Optiland (VALIDATION.md).
 - A lens whose surfaces cross no longer loses those rays, so losing them no
   longer keeps an optimization away from such a lens. Constrain the edge

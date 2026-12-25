@@ -10,7 +10,7 @@ project saved by any Kestrova opens in every later one.
 {
   "format": "kestrova-project",
   "format_version": 2,
-  "saved_by": "Kestrova 0.5.0",
+  "saved_by": "Kestrova 0.7.1",
   "lens": { "name": "...", "surfaces": [ ... ], ... }
 }
 ```
@@ -27,23 +27,42 @@ The schema of each version is committed in
 
 ## Versions
 
-| Version | Introduced        | Change                                                                     |
-| ------- | ----------------- | -------------------------------------------------------------------------- |
-| 0       | before versioning | The bare `lens` object with no envelope. Read and upgraded; never written. |
-| 1       | 0.6.0             | The envelope above, with the lens model of 0.5.0.                          |
-| 2       | 0.7.1             | The aperture can be given as an F-number or NA; user glasses (`GLASS:...`).|
+| Version | Introduced        | Change                                                                      |
+| ------- | ----------------- | --------------------------------------------------------------------------- |
+| 0       | before versioning | The bare `lens` object with no envelope. Read and upgraded; never written.  |
+| 1       | 0.6.0             | The envelope above, with the lens model of 0.5.0.                           |
+| 2       | 0.7.1             | The aperture can be given as an F-number or NA; user glasses (`GLASS:...`). |
+
+**Format 2 is frozen from Kestrova 0.7.1. The next change to the lens model
+is format 3.**
+
+What format 2 added:
+
+- **Aperture.** `image_f_number`, `working_f_number`, `image_na` and
+  `object_na`, beside `entrance_pupil_diameter`. At most one of the five is
+  set; with none, the stop's `semi_diameter` is the aperture. The same names
+  can be the `parameter` of a zoom row.
+- **User glasses.** A `material` can hold a glass's own data:
+  `GLASS:<name>:AGF<formula>:<coefficients>:<range>[:<properties>]` or
+  `GLASS:<name>:TABLE:<um>=<n>,...:`. The schema sees only a string, so this
+  text is part of the format too. [OPTICS.md](OPTICS.md#user-glasses)
+  describes it.
 
 ## Rules
 
 - **Older documents open.** Reading upgrades a document one version at a
-  time to the current one. Each version has a frozen example in
-  `backend/tests/project_files/v<N>.json` that the tests open.
+  time to the current one. Each version has frozen examples in
+  `backend/tests/project_files/` that the tests open: `v<N>.json`, and
+  `v<N>-<what>.json` for what the version added.
+- **A released version never changes.** Its schema and examples stay as they
+  were when a release first wrote that version; the tests hold a hash of
+  each. Until that release, further changes may share the new version.
 - **Newer documents are refused.** A Kestrova that meets a
   `format_version` higher than its own says so and asks for an update.
   It never reads the parts it knows and drops the rest.
 - **Any change to the lens model bumps the version.** That includes a
-  new optional field: an older Kestrova would otherwise drop it without
-  a word. `tests/test_project_format.py` compares the lens model's schema
+  new optional field, which an older Kestrova would otherwise drop without
+  a word, and a new way to write a material. `tests/test_project_format.py` compares the lens model's schema
   with the committed one and fails until the change is complete:
   1. raise `FORMAT_VERSION` in `backend/optics/io/project.py`;
   2. add the upgrade from the previous version to `_UPGRADES` (the
@@ -51,7 +70,8 @@ The schema of each version is committed in
      added field with a default);
   3. run `python -m optics.io.project` in `backend/` to commit the new
      schema;
-  4. add the frozen example `tests/project_files/v<N>.json`;
+  4. add the frozen example `tests/project_files/v<N>.json`, and
+     `v<N>-<what>.json` examples that set every new field;
   5. add a row to the table above.
 
 ## Where projects are kept
