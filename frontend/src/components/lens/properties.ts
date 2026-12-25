@@ -2,8 +2,18 @@
  * System properties shared by constraints and merit operands (mirrors
  * lens_data.ConstraintKind): labels, units and display conversion.
  */
-import { LENGTH_UNIT_LABELS, fromMeters, toMeters } from "../../types";
-import type { LengthUnit, LensConstraintKind } from "../../types";
+import {
+  LENGTH_UNIT_LABELS,
+  SURFACE_CONSTRAINTS,
+  fromMeters,
+  toMeters,
+} from "../../types";
+import type {
+  LengthUnit,
+  LensConstraintKind,
+  LensData,
+  LensTarget,
+} from "../../types";
 
 export const PROPERTY_LABELS: Record<LensConstraintKind, string> = {
   efl: "Effective focal length",
@@ -25,6 +35,18 @@ export const PROPERTY_LABELS: Record<LensConstraintKind, string> = {
   seidel_S3: "Seidel S-III (astigmatism)",
   seidel_S4: "Seidel S-IV (Petzval)",
   seidel_S5: "Seidel S-V (distortion)",
+  ray_x: "Ray position x",
+  ray_y: "Ray position y",
+  ray_z: "Ray position z",
+  ray_dir_x: "Ray direction cosine x",
+  ray_dir_y: "Ray direction cosine y",
+  ray_dir_z: "Ray direction cosine z",
+  ray_incidence: "Ray angle of incidence",
+  ray_refraction: "Ray angle of refraction",
+  mtf_tangential: "MTF, tangential",
+  mtf_sagittal: "MTF, sagittal",
+  mtf_average: "MTF, average",
+  zernike: "Zernike term",
 };
 
 type Unit = "length" | "angle" | "fraction" | "waves" | "number";
@@ -49,7 +71,71 @@ const UNITS: Record<LensConstraintKind, Unit> = {
   seidel_S3: "length",
   seidel_S4: "length",
   seidel_S5: "length",
+  ray_x: "length",
+  ray_y: "length",
+  ray_z: "length",
+  ray_dir_x: "number",
+  ray_dir_y: "number",
+  ray_dir_z: "number",
+  ray_incidence: "angle",
+  ray_refraction: "angle",
+  mtf_tangential: "number",
+  mtf_sagittal: "number",
+  mtf_average: "number",
+  zernike: "waves",
 };
+
+/** Properties of one real ray at a surface. */
+export const RAY_PROPERTIES: LensConstraintKind[] = [
+  "ray_x",
+  "ray_y",
+  "ray_z",
+  "ray_dir_x",
+  "ray_dir_y",
+  "ray_dir_z",
+  "ray_incidence",
+  "ray_refraction",
+];
+
+/** The diffraction MTF at one spatial frequency. */
+export const MTF_PROPERTIES: LensConstraintKind[] = [
+  "mtf_tangential",
+  "mtf_sagittal",
+  "mtf_average",
+];
+
+/** Properties measured at a wavelength that can be chosen. */
+export const WAVELENGTH_PROPERTIES: LensConstraintKind[] = [
+  ...RAY_PROPERTIES,
+  ...MTF_PROPERTIES,
+  "zernike",
+];
+
+/** Zernike terms a target can be on: Noll's Z1 to Z37. */
+export const ZERNIKE_TERMS = 37;
+
+/** Names of the lower Zernike terms, from Z1. */
+export const ZERNIKE_NAMES = [
+  "piston",
+  "tilt x",
+  "tilt y",
+  "defocus",
+  "astigmatism 45°",
+  "astigmatism 0°",
+  "coma y",
+  "coma x",
+  "trefoil y",
+  "trefoil x",
+  "spherical",
+];
+
+/** What tells targets of one property apart: " (surface 2)", " (50 cycles/mm)". */
+export function whereMeasured(t: LensTarget): string {
+  if (t.surface !== null && t.surface !== undefined)
+    return ` (surface ${t.surface})`;
+  if (t.frequency) return ` (${t.frequency} cycles/mm)`;
+  return t.term ? ` (Z${t.term})` : "";
+}
 
 /** Properties measured at one field (default: the last of the field table). */
 export const FIELD_PROPERTIES: LensConstraintKind[] = [
@@ -59,7 +145,42 @@ export const FIELD_PROPERTIES: LensConstraintKind[] = [
   "spot_rms",
   "wavefront_rms",
   "lateral_color",
+  ...WAVELENGTH_PROPERTIES,
 ];
+
+/**
+ * The settings of a target changed to another property: those the new one
+ * takes are kept or get a default, the others are cleared (the backend
+ * rejects a setting that does not apply).
+ */
+export function settingsFor(
+  kind: LensConstraintKind,
+  from: LensTarget,
+  lens: LensData,
+): Omit<LensTarget, "configuration"> {
+  const isRay = RAY_PROPERTIES.includes(kind);
+  const wasRay = RAY_PROPERTIES.includes(from.kind);
+  // a thickness starts at the first element's front, a ray at the image
+  const firstGlass = lens.surfaces.findIndex(
+    (s) => s.material !== null && s.material !== "MIRROR",
+  );
+  let surface: number | null = null;
+  if (SURFACE_CONSTRAINTS.includes(kind))
+    surface = from.surface ?? Math.max(firstGlass, 0);
+  else if (isRay && wasRay) surface = from.surface ?? null;
+  return {
+    kind,
+    surface,
+    field: FIELD_PROPERTIES.includes(kind) ? (from.field ?? null) : null,
+    wavelength: WAVELENGTH_PROPERTIES.includes(kind)
+      ? (from.wavelength ?? null)
+      : null,
+    pupil_x: isRay ? (from.pupil_x ?? null) : null,
+    pupil_y: isRay ? (from.pupil_y ?? null) : null,
+    frequency: MTF_PROPERTIES.includes(kind) ? (from.frequency ?? 50) : null,
+    term: kind === "zernike" ? (from.term ?? 4) : null,
+  };
+}
 
 export function isLengthProperty(kind: LensConstraintKind): boolean {
   return UNITS[kind] === "length";

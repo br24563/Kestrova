@@ -6,8 +6,8 @@ documents the format.
 
 A document looks like::
 
-    {"format": "kestrova-project", "format_version": 2,
-     "saved_by": "Kestrova 0.7.1", "lens": {...}}
+    {"format": "kestrova-project", "format_version": 3,
+     "saved_by": "Kestrova 0.8.0", "lens": {...}}
 
 ``lens`` follows the JSON Schema committed for that version
 (``schemas/kestrova-project-v<N>.schema.json`` beside this module).
@@ -22,8 +22,8 @@ Every change to the lens model's schema bumps ``FORMAT_VERSION``, commits
 the new schema, adds an upgrade (identity when old documents still
 validate) and frozen example documents in tests/project_files.
 tests/test_project_format.py fails until all four are done. The schema and
-examples of a released version never change, so the next change after
-Kestrova 0.7.1 is version 3.
+examples of a released version never change; until its release, further
+changes may share the new version.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from typing import Any, Callable
 from ..lens_data import LensData
 
 FORMAT = "kestrova-project"
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 
 SCHEMA_DIR = Path(__file__).resolve().parent / "schemas"
 
@@ -56,8 +56,18 @@ def _v1_to_v2(doc: dict) -> dict:
     return {**doc, "format_version": 2}
 
 
+def _v2_to_v3(doc: dict) -> dict:
+    """Operands and constraints can also be on a real ray, the MTF or a
+    Zernike term, with settings that say where; older lenses have none."""
+    return {**doc, "format_version": 3}
+
+
 #: Upgrade from version N to N + 1, keyed by N.
-_UPGRADES: dict[int, Callable[[dict], dict]] = {0: _v0_to_v1, 1: _v1_to_v2}
+_UPGRADES: dict[int, Callable[[dict], dict]] = {
+    0: _v0_to_v1,
+    1: _v1_to_v2,
+    2: _v2_to_v3,
+}
 
 
 def version_of(doc: dict) -> int:

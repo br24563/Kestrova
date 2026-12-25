@@ -1,13 +1,14 @@
 /**
  * Pure edits on a LensData prescription (no backend calls), used by the
  * lens data editor: inserting and deleting rows with pickup sources kept
- * pointing at the same surfaces, and the variable / solve / pickup flag
+ * pointing at the same surfaces, constraints and merit operands too, and the variable / solve / pickup flag
  * of a single parameter.
  */
 
 import type {
   LensData,
   LensSurface,
+  LensTarget,
   Pickup,
   Solve,
   SurfaceType,
@@ -139,6 +140,26 @@ function mapPickups(
   return { ...surface, pickups };
 }
 
+/** The lens's constraints and merit operands on their surfaces' new numbers;
+ * one whose surface is gone goes with it. */
+function renumberTargets(
+  lens: LensData,
+  remap: (surface: number) => number | null,
+): Partial<LensData> {
+  const moved = <T extends LensTarget>(targets: T[]): T[] =>
+    targets.flatMap((t) => {
+      if (t.surface === null || t.surface === undefined) return [t];
+      const surface = remap(t.surface);
+      return surface === null ? [] : [{ ...t, surface }];
+    });
+  return {
+    ...(lens.constraints && { constraints: moved(lens.constraints) }),
+    ...(lens.merit && {
+      merit: { ...lens.merit, operands: moved(lens.merit.operands) },
+    }),
+  };
+}
+
 /** Insert a new surface so that it becomes surface `index`. */
 export function insertSurface(
   lens: LensData,
@@ -146,18 +167,19 @@ export function insertSurface(
   surface: LensSurface = newSurface(),
 ): LensData {
   const i = Math.max(0, Math.min(index, lens.surfaces.length));
-  const shifted = lens.surfaces.map((s) =>
-    mapPickups(s, (src) => (src >= i ? src + 1 : src)),
-  );
+  const remap = (k: number) => (k >= i ? k + 1 : k);
+  const shifted = lens.surfaces.map((s) => mapPickups(s, remap));
   return {
     ...lens,
+    ...renumberTargets(lens, remap),
     surfaces: [...shifted.slice(0, i), surface, ...shifted.slice(i)],
   };
 }
 
 /**
  * Delete surface `index`. Pickups from it are dropped (the picked-up value
- * stays as a fixed value); the stop cannot be deleted.
+ * stays as a fixed value), and so are constraints and operands on it; the
+ * stop cannot be deleted.
  */
 export function deleteSurface(lens: LensData, index: number): LensData {
   if (index < 0 || index >= lens.surfaces.length) return lens;
@@ -168,14 +190,11 @@ export function deleteSurface(lens: LensData, index: number): LensData {
   }
   if (lens.surfaces.length <= 1)
     throw new Error("A lens needs at least one surface");
+  const remap = (k: number) => (k === index ? null : k > index ? k - 1 : k);
   const surfaces = lens.surfaces
     .filter((_, k) => k !== index)
-    .map((s) =>
-      mapPickups(s, (src) =>
-        src === index ? null : src > index ? src - 1 : src,
-      ),
-    );
-  return { ...lens, surfaces };
+    .map((s) => mapPickups(s, remap));
+  return { ...lens, ...renumberTargets(lens, remap), surfaces };
 }
 
 /** Make surface `index` the (only) aperture stop. */

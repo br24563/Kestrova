@@ -363,9 +363,34 @@ ConstraintKind = Literal[
     "seidel_S3",
     "seidel_S4",
     "seidel_S5",
+    "ray_x",
+    "ray_y",
+    "ray_z",
+    "ray_dir_x",
+    "ray_dir_y",
+    "ray_dir_z",
+    "ray_incidence",
+    "ray_refraction",
+    "mtf_tangential",
+    "mtf_sagittal",
+    "mtf_average",
+    "zernike",
 ]
 #: Constraints that refer to one surface (its thickness to the next).
 SURFACE_CONSTRAINTS = ("center_thickness", "edge_thickness")
+#: Data of one real ray at one surface (None = the image surface).
+RAY_PROPERTIES = (
+    "ray_x",
+    "ray_y",
+    "ray_z",
+    "ray_dir_x",
+    "ray_dir_y",
+    "ray_dir_z",
+    "ray_incidence",
+    "ray_refraction",
+)
+#: The MTF at one frequency.
+MTF_PROPERTIES = ("mtf_tangential", "mtf_sagittal", "mtf_average")
 #: Properties measured at one field (default: the last of the field table).
 FIELD_PROPERTIES = (
     "distortion",
@@ -374,13 +399,26 @@ FIELD_PROPERTIES = (
     "spot_rms",
     "wavefront_rms",
     "lateral_color",
+    *RAY_PROPERTIES,
+    *MTF_PROPERTIES,
+    "zernike",
 )
+#: Zernike terms fitted to a wavefront for the ``zernike`` property.
+ZERNIKE_TERMS = 37
+#: The settings only some properties take, and which.
+_PROPERTY_SETTINGS = {
+    "wavelength": (*RAY_PROPERTIES, *MTF_PROPERTIES, "zernike"),
+    "pupil_x": RAY_PROPERTIES,
+    "pupil_y": RAY_PROPERTIES,
+    "frequency": MTF_PROPERTIES,
+    "term": ("zernike",),
+}
 
 
-class Constraint(BaseModel):
+class Target(BaseModel):
     """
-    A system property held during optimization: equal to ``target``, or
-    within ``minimum`` / ``maximum``.
+    A property of the lens and where it is measured, in SI units
+    (:class:`optics.targets.LensState` gives its value).
 
     efl, bfl, working_f_number, magnification: first-order values.
     total_track: first surface to image (m).
@@ -395,10 +433,27 @@ class Constraint(BaseModel):
     the longest minus the shortest wavelength).
     axial_color: paraxial focus at the longest minus the shortest
     wavelength (m). seidel_S1 .. seidel_S5: Seidel sums (m).
+
+    One real ray (``field``, ``wavelength``, ``pupil_x``, ``pupil_y``) at
+    ``surface``, or at the image surface without one, in the surface's own
+    coordinates (origin at its vertex): ray_x, ray_y, ray_z (m, where it
+    meets the surface), ray_dir_x, ray_dir_y, ray_dir_z (direction cosines
+    after it), ray_incidence and ray_refraction (rad, 0 to pi/2, between the
+    surface normal and the ray before and after it; at a mirror both are the
+    angle of incidence).
+    mtf_tangential, mtf_sagittal and mtf_average (the mean of the two): the
+    diffraction MTF at ``frequency``, of all wavelengths by their weights or
+    of ``wavelength`` alone.
+    zernike: coefficient ``term`` (Noll order and normalisation) of the
+    wavefront over the stop, in waves of its wavelength.
     """
 
     kind: ConstraintKind
-    surface: Optional[int] = Field(default=None, ge=0)
+    surface: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description="Surface of a thickness or of a ray (a ray: None = the image)",
+    )
     field: Optional[int] = Field(
         default=None,
         ge=0,
@@ -409,6 +464,62 @@ class Constraint(BaseModel):
         ge=0,
         description="Configuration it applies to (None = every configuration)",
     )
+    wavelength: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Entry of the lens's wavelengths, for a ray, an MTF or a Zernike "
+            "term (None = the reference wavelength; for an MTF all of them, "
+            "weighted)"
+        ),
+    )
+    pupil_x: Optional[float] = Field(
+        default=None,
+        description=(
+            "Where a ray crosses the aperture stop, as a fraction of its "
+            "radius (None = 0: at the centre in x and y, the chief ray)"
+        ),
+    )
+    pupil_y: Optional[float] = None
+    frequency: Optional[float] = Field(
+        default=None, gt=0, description="Spatial frequency of an MTF (cycles/mm)"
+    )
+    term: Optional[int] = Field(
+        default=None,
+        ge=1,
+        le=ZERNIKE_TERMS,
+        description="Noll index of a Zernike term",
+    )
+
+    @model_validator(mode="after")
+    def _check_settings(self):
+        kind = self.kind
+        if kind in SURFACE_CONSTRAINTS and self.surface is None:
+            raise ValueError(f"{kind} needs a surface")
+        if self.surface is not None and kind not in (
+            *SURFACE_CONSTRAINTS,
+            *RAY_PROPERTIES,
+        ):
+            raise ValueError(f"{kind} does not take a surface")
+        for name, kinds in _PROPERTY_SETTINGS.items():
+            if getattr(self, name) is not None and kind not in kinds:
+                raise ValueError(f"{kind} does not take a {name}")
+        if kind in MTF_PROPERTIES and self.frequency is None:
+            raise ValueError(f"{kind} needs a frequency (cycles/mm)")
+        if kind == "zernike" and self.term is None:
+            raise ValueError("zernike needs a term (its Noll index)")
+        if math.hypot(self.pupil_x or 0.0, self.pupil_y or 0.0) > 1 + 1e-9:
+            raise ValueError(f"{kind}: the pupil point lies outside the stop")
+        return self
+
+
+class Constraint(Target):
+    """
+    A property held during optimization: equal to ``target``, or within
+    ``minimum`` / ``maximum`` (see :class:`Target` for the properties and
+    units).
+    """
+
     target: Optional[float] = None
     minimum: Optional[float] = None
     maximum: Optional[float] = None
@@ -427,15 +538,6 @@ class Constraint(BaseModel):
             and self.minimum > self.maximum
         ):
             raise ValueError("The minimum exceeds the maximum")
-        if (self.kind in SURFACE_CONSTRAINTS) != (self.surface is not None):
-            raise ValueError(
-                f"{self.kind} "
-                + (
-                    "needs a surface"
-                    if self.kind in SURFACE_CONSTRAINTS
-                    else "does not take a surface"
-                )
-            )
         return self
 
 
@@ -473,34 +575,19 @@ class ZoomRow(BaseModel):
     variable: bool = False
 
 
-class Operand(BaseModel):
+class Operand(Target):
     """
     A weighted target in the merit function (Code V's user-defined
     constraints in the error function): adds weight * (value - target) to
-    the residuals, in the property's own unit (see :class:`Constraint` for
-    the properties and units).
+    the residuals, in the property's own unit (see :class:`Target` for the
+    properties and units).
     """
 
-    kind: ConstraintKind
     target: float = 0.0
     weight: float = Field(default=1.0, ge=0.0)
-    surface: Optional[int] = Field(default=None, ge=0)
-    field: Optional[int] = Field(default=None, ge=0)
-    configuration: Optional[int] = Field(
-        default=None, ge=0, description="None = every configuration"
-    )
 
     @model_validator(mode="after")
     def _check(self):
-        if (self.kind in SURFACE_CONSTRAINTS) != (self.surface is not None):
-            raise ValueError(
-                f"Operand {self.kind} "
-                + (
-                    "needs a surface"
-                    if self.kind in SURFACE_CONSTRAINTS
-                    else "does not take a surface"
-                )
-            )
         if self.field is not None and self.kind not in FIELD_PROPERTIES:
             raise ValueError(f"Operand {self.kind} does not take a field")
         return self
@@ -685,7 +772,23 @@ class LensData(BaseModel):
             if c.surface is not None and c.surface >= len(self.surfaces) - (
                 1 if c.kind == "edge_thickness" else 0
             ):
-                raise ValueError(f"{c.kind}: surface {c.surface} has no next surface")
+                raise ValueError(
+                    f"{c.kind}: surface {c.surface} "
+                    + (
+                        "does not exist"
+                        if c.kind in RAY_PROPERTIES
+                        else "has no next surface"
+                    )
+                )
+            if (
+                c.surface is not None
+                and c.kind in RAY_PROPERTIES
+                and self.surfaces[c.surface].surface_type == "coordinate_break"
+            ):
+                raise ValueError(
+                    f"{c.kind}: surface {c.surface} is a coordinate break, "
+                    "which rays do not meet"
+                )
         seen = set()
         for row in self.zoom:
             key = (row.surface, row.parameter)
@@ -1166,10 +1269,24 @@ def _build(
     """
     The component model of a lens, and for each lens surface the label of
     the engine sequence surface it becomes (absent for surfaces that are not
-    sequence surfaces: dummies and coordinate breaks).
+    sequence surfaces: dummies and coordinate breaks). A stop on a powered
+    surface that needs an aperture of its own is labelled by that aperture.
 
     ``placeholder`` gives surfaces without a semi-diameter an aperture that
     never limits the beam (used while solving and while measuring apertures).
+    """
+    system, labels, _ = _build_rows(lens, stop_semi, placeholder)
+    return system, labels
+
+
+def _build_rows(
+    lens: LensData, stop_semi: float, placeholder: bool, keep_dummies: bool = False
+) -> tuple[OpticalSystem, dict[int, str], dict[int, str]]:
+    """
+    As :func:`_build`, with a second set of labels in which a stop on a
+    powered surface is that surface and not its aperture. ``keep_dummies``
+    makes dummy surfaces sequence surfaces too (they bend no ray), so that
+    every row but a coordinate break has a label.
     """
     surfaces = lens.surfaces
     n = len(surfaces)
@@ -1375,7 +1492,7 @@ def _build(
             i += 2
             continue
         dummy = s.radius == 0 and s.conic == 0 and not aspheric and s.material == medium
-        if dummy and _has_aperture_extras(s) and i != stop:
+        if dummy and i != stop and (keep_dummies or _has_aperture_extras(s)):
             # a flat baffle: keep a surface to carry the aperture
             dummy = False
         if dummy:
@@ -1451,6 +1568,7 @@ def _build(
         )
 
     system = assemble(comps)
+    rows = dict(labels)
     if stop in labels and not isinstance(comps[owner[stop]], ApertureStop):
         # A stop on a powered surface: add an aperture at the surface only if
         # the engine would otherwise pick a different limiting aperture.
@@ -1469,7 +1587,7 @@ def _build(
             system = assemble(comps)
     elif stop not in labels:
         raise ValueError("The stop surface does not form an aperture in the system")
-    return system, labels
+    return system, labels, rows
 
 
 # =============================================================================
@@ -1788,17 +1906,21 @@ def resolve(
     return out
 
 
-def _merit_system(lens: LensData) -> OpticalSystem:
-    """The system traced by the optimizer: solves and pickups applied, and
-    only the stop limiting the beam (clear apertures do not vignette while
-    optimizing, as in Code V)."""
+def _unclipped(lens: LensData) -> tuple[LensData, float]:
+    """The lens the optimizer traces, solves and pickups applied, and its
+    stop's semi-diameter. Only the stop limits the beam: clear apertures do
+    not vignette while optimizing, as in Code V."""
     resolved = resolve(lens, fill_apertures=False)
     stop_semi = _stop_semi(resolved)
     for i, s in enumerate(resolved.surfaces):
         if i != resolved.stop_index:
             s.semi_diameter = None
-    system, _ = _build(resolved, stop_semi, placeholder=True)
-    return system
+    return resolved, stop_semi
+
+
+def _merit_system(lens: LensData) -> OpticalSystem:
+    """The system traced by the optimizer (see :func:`_unclipped`)."""
+    return _build(*_unclipped(lens), placeholder=True)[0]
 
 
 def to_system(lens: LensData) -> OpticalSystem:

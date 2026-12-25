@@ -14,7 +14,7 @@ from ai import lens_commands as C
 from ai.lens_engine import canonical_material, execute_lens_command, lens_context
 from ai.lens_parser import LensCommandParser, LensLLMProvider
 from api.main import app
-from optics.lens_data import LensData, LensSurface, Pickup
+from optics.lens_data import Constraint, LensData, LensSurface, Operand, Pickup
 from optics.materials import refractive_index
 from optics.reference_lenses import get_reference
 
@@ -104,6 +104,7 @@ def test_insert_and_delete_keep_pickups_constraints_and_zoom_rows_aligned():
         {
             **lens.model_dump(),
             "constraints": [{"kind": "center_thickness", "surface": 3, "target": 0.006}],
+            "merit": {"operands": [{"kind": "ray_y", "surface": 3}, {"kind": "ray_y"}]},
             "configuration_names": ["a", "b"],
             "zoom": [{"surface": 3, "parameter": "thickness", "values": [0.006, 0.007]}],
         }
@@ -112,11 +113,13 @@ def test_insert_and_delete_keep_pickups_constraints_and_zoom_rows_aligned():
     assert len(ins.surfaces) == len(lens.surfaces) + 1
     assert ins.surfaces[5].pickups["radius"].source == 0
     assert ins.constraints[0].surface == 4
+    assert [o.surface for o in ins.merit.operands] == [4, None]
     assert ins.zoom[0].surface == 4
 
     back = run(ins, C.DeleteSurfaceCommand(surface=1))["lens"]
     assert back.surfaces[4].pickups["radius"].source == 0
     assert back.constraints[0].surface == 3
+    assert [o.surface for o in back.merit.operands] == [3, None]
     assert back.zoom[0].surface == 3
 
     # deleting a pickup's source drops the pickup, keeping the value
@@ -175,7 +178,7 @@ def test_optimize_holds_the_focal_length_constraint():
         singlet(),
         C.OptimizeCommand(
             variables=[C.VariableRef(surface=1, parameter="radius")],
-            constraints=[C.ConstraintSpec(kind="efl", target=target)],
+            constraints=[Constraint(kind="efl", target=target)],
         ),
     )
     lens = out["lens"]
@@ -300,6 +303,33 @@ def test_parser_reads_angles_in_degrees(ctx):
     assert c.field_angle == pytest.approx(math.radians(10))
     (c,) = LensCommandParser().parse("set tilt x of surface 2 to 0.5", ctx)
     assert c.value == pytest.approx(math.radians(0.5))
+
+
+def test_optimize_takes_weighted_targets_and_limits():
+    lens = singlet()
+    out = run(
+        lens,
+        C.OptimizeCommand(
+            variables=[C.VariableRef(surface=1, parameter="radius")],
+            constraints=[Constraint(kind="ray_y", pupil_y=1.0, field=0, maximum=1e-4)],
+            targets=[Operand(kind="zernike", term=4, field=0, weight=1e-3)],
+        ),
+    )
+    (operand,) = out["lens"].merit.operands
+    assert (operand.kind, operand.term, operand.weight) == ("zernike", 4, 1e-3)
+    assert out["result"]["constraints"][0]["satisfied"]
+    assert lens.merit.operands == [] and lens.constraints == []
+
+
+def test_parser_reads_an_mtf_limit(ctx):
+    parse = LensCommandParser().parse
+    (c,) = parse("optimize with efl 50 mm and tangential mtf above 0.4 at 40 lp/mm", ctx)
+    assert [(k.kind, k.target, k.minimum, k.frequency) for k in c.constraints] == [
+        ("efl", 0.05, None, None),
+        ("mtf_tangential", None, 0.4, 40.0),
+    ]
+    (c,) = parse("optimize holding mtf 0.3 at 25 cycles per mm", ctx)
+    assert [(k.kind, k.minimum) for k in c.constraints] == [("mtf_average", 0.3)]
 
 
 def test_parser_reads_optimize_variables_and_constraints(ctx):

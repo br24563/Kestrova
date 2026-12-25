@@ -16,11 +16,13 @@ User operands add weight * (value - target) for any property below.
 
 Properties (also usable as exact constraints) are evaluated on the traced
 system; field properties take an entry of the field table (default: the
-last, usually the full field).
+last, usually the full field). :mod:`optics.targets` evaluates any target,
+those here and those that need the prescription.
 """
 
 from __future__ import annotations
 
+import functools
 import math
 from typing import Optional
 
@@ -28,8 +30,10 @@ import numpy as np
 
 from . import raytrace as rt
 from .fields import ResolvedField, pupil_samples, resolve_fields, wavelength_weights
+from .lens_data import ZERNIKE_TERMS
 from .models import ImagePlane, OpticalSystem
 from .pupil import without_piston_and_tilt
+from .zernike import zernike_standard
 
 #: Residual for a ray that cannot be traced: transverse (in entrance pupil
 #: diameters) and wavefront (in waves).
@@ -245,6 +249,43 @@ def wavefront_rms(
         e, sw = _wavefront_errors(tracing, f, wl, seq, fo, rings, True)
         ms += w_wl * float(np.sum((sw * e) ** 2))
     return math.sqrt(ms)
+
+
+#: Rings of the pupil sampling a Zernike fit uses: products of two of its
+#: terms are integrated exactly, and wavefronts up to the 32nd order in the
+#: pupil radius do not leak into them.
+_ZERNIKE_RINGS = 10
+
+
+@functools.lru_cache(maxsize=32)
+def _zernike_design(vignetting: tuple) -> tuple:
+    """(px, py, square roots of the weights, weighted terms): the pupil
+    samples of a field and the Zernike terms at them, one per column."""
+    px, py, w = (a[1:] for a in pupil_samples(_ZERNIKE_RINGS, vignetting))
+    rho, theta, sw = np.hypot(px, py), np.arctan2(py, px), np.sqrt(w)
+    terms = [zernike_standard(j, rho, theta) for j in range(1, ZERNIKE_TERMS + 1)]
+    return px, py, sw, np.stack(terms, axis=1) * sw[:, None]
+
+
+def zernike_coefficients(
+    tracing: OpticalSystem, f: ResolvedField, wavelength: float
+) -> np.ndarray:
+    """
+    The Zernike terms Z1 to Z37 (Noll's order and normalisation) of the
+    wavefront of one field, in waves of ``wavelength``: those of
+    :func:`optics.wavefront.zernike_decompose` in the limit of a dense pupil
+    grid. The unit circle is the aperture stop, whatever part of it the
+    field's vignetting factors leave, and the fit (least squares, weighted by
+    pupil area) is to the rays that pass.
+    """
+    px, py, sw, terms = _zernike_design(tuple(f.vignetting))
+    W, ok, _ = rt.opd(tracing, f.hx, f.hy, px, py, wavelength)
+    c, _, rank, _ = np.linalg.lstsq(terms[ok], (sw * W)[ok] / wavelength, rcond=1e-9)
+    if rank < ZERNIKE_TERMS:
+        raise ValueError(
+            f"Too few rays of field {f.index} pass the lens to fit Zernike terms"
+        )
+    return c
 
 
 def seidel(system: OpticalSystem, n: int) -> float:

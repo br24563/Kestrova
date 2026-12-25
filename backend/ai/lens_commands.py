@@ -17,6 +17,8 @@ from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
+from optics.lens_data import Constraint, Operand
+
 # ---------------------------------------------------------------------------
 # Editing the prescription
 # ---------------------------------------------------------------------------
@@ -117,25 +119,18 @@ class VariableRef(BaseModel):
     parameter: str
 
 
-class ConstraintSpec(BaseModel):
-    """A property held at a target while optimizing (see
-    optics.lens_data.Constraint): efl, bfl, working_f_number,
-    magnification, total_track, ..."""
-
-    kind: str
-    target: float
-
-
 class OptimizeCommand(BaseModel):
     """
     Optimize the lens's merit function by damped least squares, as the
-    editor's Optimize button does. ``variables`` are flagged first and
-    ``constraints`` added to the lens's own.
+    editor's Optimize button does. ``variables`` are flagged first, and
+    ``constraints`` (held exactly: a target or limits) and ``targets``
+    (weighted, minimised with the image term) are added to the lens's own.
     """
 
     action: Literal["optimize"] = "optimize"
     variables: list[VariableRef] = Field(default_factory=list)
-    constraints: list[ConstraintSpec] = Field(default_factory=list)
+    constraints: list[Constraint] = Field(default_factory=list)
+    targets: list[Operand] = Field(default_factory=list)
     max_iterations: int = Field(100, ge=1, le=1000)
 
 

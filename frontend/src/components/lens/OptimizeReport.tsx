@@ -7,7 +7,7 @@ import type { LengthUnit, LensOptimizeResult } from "../../types";
 import { fmtLen } from "../../types";
 import { LinePlot } from "../analysis/LinePlot";
 import { CONSTRAINT_LABELS, describeConstraint } from "./ConstraintsEditor";
-import { toDisplayValue, unitLabel } from "./properties";
+import { toDisplayValue, unitLabel, whereMeasured } from "./properties";
 
 interface Props {
   result: LensOptimizeResult;
@@ -64,9 +64,7 @@ export function OptimizeReport({ result, displayUnit }: Props) {
                 <tr key={k}>
                   <td className="pr-3 text-gray-600">
                     {CONSTRAINT_LABELS[c.kind]}
-                    {c.surface !== null && c.surface !== undefined
-                      ? ` (surface ${c.surface})`
-                      : ""}
+                    {whereMeasured(c)}
                   </td>
                   <td className="pr-3 text-gray-500">
                     {describeConstraint(c, displayUnit)}

@@ -50,7 +50,7 @@ def _glass_elements(lens: LensData) -> list[tuple[int, int]]:
 def _sag(surface: LensSurface, h: float) -> float:
     """Sag at height h; beyond the surface's clear aperture the element
     continues as a flat land (the sag at the clear aperture)."""
-    from ..lens_optimize import _surface_sag
+    from ..targets import _surface_sag
 
     semi = surface.semi_diameter
     return float(_surface_sag(surface, min(h, semi) if semi else h))

@@ -92,16 +92,31 @@ lens:
 2. Optionally edit the **Merit function**:
    - the image term is transverse ray error or wavefront variance (from
      the chief ray or the spot centroid);
-   - add weighted operands, such as distortion or colour.
+   - add weighted operands, such as distortion, colour, the MTF at a
+     frequency, a Zernike term, or a ray's height or angle at a surface.
 3. Add **Constraints** that must hold exactly: EFL, BFL, working
    F-number, magnification, track, centre and edge thickness, distortion,
-   chief-ray angle, image height and others. **Check** shows their
-   current values.
+   chief-ray angle, image height, MTF, ray heights and angles, and others.
+   **Check** shows their current values.
 4. **Optimize** runs damped least squares. The report shows the merit
    before and after and the convergence.
 5. **Global search** starts the optimizer from many points (Sobol
    sampling, in parallel worker processes) and keeps the distinct
    solutions.
+
+Operands and constraints on a ray, the MTF or a Zernike term have settings
+under **Measured at**:
+
+- **Ray:** the surface (or the image), field, wavelength, and the point of
+  the stop it crosses. Pupil (0, 0) is the chief ray and (0, 1) the upper
+  edge ray.
+- **MTF:** the field, the frequency, and one wavelength or all of them. To
+  keep it above a level, use a constraint _within limits_ with a minimum.
+  MTF targets are much slower than the ray merit: improve the lens without
+  them first.
+- **Zernike:** the field, wavelength and term, numbered as in the wavefront
+  analysis.
+
 6. **Substitute glasses** tries nearby catalog glasses on each glass,
    re-optimizing each, and keeps the ones that help.
 7. **Desensitize** (in the merit function, with the wavefront merit)

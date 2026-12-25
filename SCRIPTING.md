@@ -41,7 +41,7 @@ print(lens.efl * 1e3, "mm, F/", lens.f_number)
 | `lens.vary(i, name, on=True)`, `lens.variables()` | Make a parameter an optimisation variable, or read the current variables. |
 | `lens.first_order()` | EFL, BFL, F-number, working F-number, image position and height, magnification, pupils, NA. |
 | `lens.efl`, `lens.bfl`, `lens.f_number` | Shortcuts. |
-| `lens.value(kind, field=None, surface=None)` | Any merit or constraint property: efl, bfl, working_f_number, magnification, total_track, center/edge_thickness, distortion, chief_ray_angle, image_height, spot_rms, wavefront_rms, lateral/axial_color, seidel_S1–S5. |
+| `lens.value(kind, field=None, surface=None, **where)` | Any merit or constraint property: efl, bfl, working_f_number, magnification, total_track, center/edge_thickness, distortion, chief_ray_angle, image_height, spot_rms, wavefront_rms, lateral/axial_color, seidel_S1–S5. One ray: ray_x/y/z, ray_dir_x/y/z, ray_incidence, ray_refraction, with `surface` (default the image), `wavelength` (index), `pupil_x`, `pupil_y`. mtf_tangential/sagittal/average with `frequency=` (cycles/mm). zernike with `term=` (Noll). Example: `lens.value("mtf_average", field=0, frequency=50)`. |
 | `lens.spot_rms(field)`, `lens.wavefront_rms(field)` | RMS spot radius (m) and RMS wavefront (waves) at a field. With no field: the edge field. |
 | `lens.fields()` | Per field: chief ray, distortion, polychromatic spot, vignetting. |
 | `lens.mtf(field, frequencies)` | Polychromatic diffraction MTF, tangential and sagittal, in cycles/mm. |

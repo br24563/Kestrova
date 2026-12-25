@@ -48,7 +48,7 @@ As of version 0.7.1 (December 2026). Details and citations are in the research r
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------ |
 | Lens data       | Solves, pickups, zoom table, aperture by pupil, F-number or NA, field table with vignetting, 11 surface types, coordinate breaks                                             | Fields of 90 degrees or more, decenter-and-return and bend                                             | Medium |
 | Ray trace       | Exact 3D with ray aiming; compiled kernel for every surface type                                                                                                             | Compiled throughout                                                                                    | Small  |
-| Optimization    | Damped least squares with exact constraints; 19 property kinds; finite-difference derivatives                                                                                | Ray data at any surface, MTF, Zernike and user-defined targets                                         | Large  |
+| Optimization    | Damped least squares with exact constraints; 31 property kinds, with rays at any surface, MTF and Zernike terms; finite-difference derivatives                               | User-defined targets                                                                                   | Large  |
 | Global search   | Sobol multi-start                                                                                                                                                            | Dedicated global searches                                                                              | Large  |
 | Tolerancing     | Wavefront-differential method, 13 types, RMS wavefront only, no cross terms, one configuration                                                                               | Cross terms, MTF and other metrics, all zoom positions, more tolerance types                           | Large  |
 | Image analysis  | FFT and Hopkins MTF, PSF, line spread, encircled energy, through-focus, field plots, distortion grid, footprint, Seidel                                                                                        | Full-field maps, fifth order                                  | Medium |
@@ -352,10 +352,11 @@ B4 is a check, made alongside.
   against Optiland and ray-optics (VALIDATION.md). B1 is done only once the
   off-axis three-mirror anastigmat (US 4,265,510) is in the set and
   agrees with Optiland.
-- **B2. Merit-function targets.** Real-ray data at any surface (heights,
-  angles, clearances, edge thickness); user-defined targets written in
-  Kestrova's Python scripting, run as Decision 17 says; MTF at chosen
-  frequencies and fields; Zernike terms. Further targets are added when
+- **B2. Merit-function targets.** Real-ray data at any surface (position,
+  direction, angles), MTF at chosen frequencies and fields, and Zernike
+  terms: **done** (December 2026), checked against closed forms and Optiland
+  (VALIDATION.md). Left: user-defined targets written in Kestrova's Python
+  scripting, run as Decision 17 says. Further targets are added when
   real designs need them. The legacy modules go before B2 touches the
   merit code (Decision 18).
 - **B5. Standard plots.** Footprint, line spread function and distortion

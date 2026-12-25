@@ -337,6 +337,73 @@ def plots_section() -> list[str]:
     return lines
 
 
+def targets_section() -> list[str]:
+    from tests.test_reference_targets import (
+        MTF_ABS,
+        OPD_WAVES,
+        RAY_ANGLE,
+        RAY_MM,
+        RESULTS,
+        compare,
+    )
+
+    version = next(iter(RESULTS.values()))["version"]
+    lines = [
+        "## Merit targets against Optiland",
+        "",
+        f"What a merit operand or constraint measures, against Optiland {version} on "
+        "the same lenses, indices and reference sphere. Rays: four points of the "
+        "pupil at every surface and the image, for the last field at the primary "
+        "wavelength and the axis at another; positions "
+        f"(threshold {RAY_MM:g} mm), direction cosines and angles to the normal "
+        f"Optiland gives ({RAY_ANGLE:g}). Zernike: Z1 to Z37 (Noll), with Optiland's "
+        f"polynomials fitted to its wavefront ({OPD_WAVES:g} waves). MTF: tangential "
+        "and sagittal on axis and at the last field, at 0.02 and 0.1 of the cutoff, "
+        "for each wavelength and for all of them by their weights, against a direct "
+        f"integral over rays Optiland traces ({MTF_ABS:g}).",
+        "",
+        "| Lens | Rays x surfaces | Position (mm) | Direction, angle | Zernike terms | "
+        "worst (waves) | MTFs | one wavelength | all wavelengths | |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    missing: list[str] = []
+    for lens_id in sorted(RESULTS):
+        r = compare(lens_id)
+        angle = max(r["direction"], r["angle"])
+        ok = (
+            r["position"] <= RAY_MM
+            and angle <= RAY_ANGLE
+            and r["zernike"] <= OPD_WAVES
+            and max(r["mono"], r["poly"]) <= MTF_ABS
+        )
+
+        def worst(name: str, count: int) -> str:
+            return f"{r[name]:.1e}" if count else "-"
+
+        lines.append(
+            f"| {lens_id} | {r['rays']} | {r['position']:.1e} | {angle:.1e} | "
+            f"{r['terms']} | {worst('zernike', r['terms'])} | {r['mtfs']} | "
+            f"{worst('mono', r['mtfs'])} | {worst('poly', r['mtfs'])} | "
+            f"{'pass' if ok else 'FAIL'} |"
+        )
+        if r["missing"]:
+            reasons = "; ".join(dict.fromkeys(r["missing"]))
+            missing.append(f"- {lens_id}: {reasons}.")
+    lines += [
+        "",
+        "Not compared (fields numbered from 0, the axis). Where Optiland cannot "
+        "trace part of a pupil, Kestrova also loses rays (fewer on US 10,330,892), "
+        "and Zernike coefficients of a partial pupil depend on how it is sampled. "
+        '"Not converged" is the '
+        "integral over Optiland's rays, for wavefronts of hundreds of waves; "
+        "Kestrova's MTF analysis reports those as not resolved:",
+        "",
+        *missing,
+        "",
+    ]
+    return lines
+
+
 CLOSED_FORMS = [
     "## Closed forms",
     "",
@@ -429,6 +496,7 @@ def main() -> None:
         "",
     ]
     lines += published_section() + reference_section() + wavefront_section()
+    lines += targets_section()
     lines += plots_section()
     lines += CLOSED_FORMS + BY_HAND + NOT_YET
     OUT.write_text("\n".join(lines), encoding="utf-8")

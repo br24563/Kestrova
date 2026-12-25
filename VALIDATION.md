@@ -181,6 +181,52 @@ Not compared (fields numbered from 0, the axis):
 
 99 of the compared rays travel backwards between two surfaces that cross inside the beam; both programs follow them back to the surface and count that path negatively.
 
+## Merit targets against Optiland
+
+What a merit operand or constraint measures, against Optiland 0.7.0 on the same lenses, indices and reference sphere. Rays: four points of the pupil at every surface and the image, for the last field at the primary wavelength and the axis at another; positions (threshold 1e-06 mm), direction cosines and angles to the normal Optiland gives (1e-08). Zernike: Z1 to Z37 (Noll), with Optiland's polynomials fitted to its wavefront (0.0001 waves). MTF: tangential and sagittal on axis and at the last field, at 0.02 and 0.1 of the cutoff, for each wavelength and for all of them by their weights, against a direct integral over rays Optiland traces (0.005).
+
+| Lens | Rays x surfaces | Position (mm) | Direction, angle | Zernike terms | worst (waves) | MTFs | one wavelength | all wavelengths | |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| double-gauss-us2784643 | 96 | 2.3e-12 | 6.0e-14 | 111 | 2.2e-09 | 14 | 3.1e-07 | 3.1e-07 | pass |
+| geiser-triplet | 56 | 7.1e-12 | 4.0e-13 | 111 | 6.1e-11 | 32 | 4.9e-10 | 4.5e-10 | pass |
+| hubble-ota | 24 | 3.4e-12 | 8.9e-16 | 111 | 7.2e-09 | 16 | 9.9e-09 | 9.9e-09 | pass |
+| petzval-kidger | 80 | 9.9e-14 | 3.2e-15 | 111 | 1.9e-10 | 32 | 2.4e-08 | 8.7e-09 | pass |
+| phone-camera-us7535658 | 96 | 8.0e-12 | 3.9e-12 | 111 | 2.4e-05 | 32 | 9.4e-06 | 7.6e-06 | pass |
+| us10330892-ex1 | 160 | 5.6e-13 | 1.6e-13 | 37 | 3.4e-08 | 16 | 1.4e-06 | 1.1e-06 | pass |
+| us4190324-ex1 | 56 | 9.9e-15 | 8.9e-16 | 111 | 5.9e-11 | 32 | 7.1e-12 | 4.3e-12 | pass |
+| us4213674-ex1 | 72 | 4.6e-12 | 1.9e-11 | 111 | 2.2e-12 | 32 | 1.5e-11 | 7.9e-12 | pass |
+| us4217034-ex1 | 144 | 5.7e-12 | 1.3e-13 | 111 | 1.5e-10 | 16 | 5.6e-08 | 2.6e-08 | pass |
+| us4286844-tab1 | 48 | 1.0e-14 | 1.4e-15 | 37 | 1.7e-11 | 16 | 8.7e-11 | 3.1e-11 | pass |
+| us4707085-ex1 | 48 | 1.7e-13 | 1.6e-15 | 111 | 7.0e-11 | 16 | 1.1e-11 | 1.1e-11 | pass |
+| us4787724-ex1 | 64 | 4.7e-12 | 1.3e-13 | 111 | 2.4e-10 | 28 | 1.8e-04 | 6.0e-05 | pass |
+| us5000548-ex1 | 72 | 7.5e-12 | 1.4e-12 | 37 | 8.6e-11 | 16 | 1.3e-10 | 5.2e-11 | pass |
+| us5808804-ex1 | 128 | 1.1e-11 | 2.3e-13 | 111 | 5.8e-05 | 4 | 5.2e-10 | 5.2e-10 | pass |
+| us6181484-ex1-tele | 128 | 3.4e-13 | 5.0e-14 | 111 | 3.5e-11 | 32 | 1.0e-09 | 5.0e-10 | pass |
+| us6181484-ex1-wide | 128 | 3.4e-12 | 1.2e-12 | 37 | 1.8e-11 | 16 | 3.1e-10 | 2.1e-10 | pass |
+| us6212016-ex1a | 72 | 3.8e-13 | 1.8e-14 | 111 | 7.7e-11 | 32 | 5.9e-10 | 2.1e-10 | pass |
+| us6212016-ex1b | 72 | 3.9e-13 | 1.8e-14 | 111 | 1.2e-10 | 32 | 6.9e-09 | 6.0e-09 | pass |
+| us6519097-ex1 | 112 | 2.3e-13 | 5.7e-15 | 111 | 4.2e-10 | 32 | 1.4e-09 | 1.0e-09 | pass |
+| us7046458-ex1 | 208 | 8.2e-13 | 1.8e-13 | 111 | 2.8e-09 | 32 | 8.1e-08 | 7.2e-08 | pass |
+| us7239455-ex1 | 144 | 1.2e-13 | 4.4e-15 | 37 | 6.9e-11 | 16 | 7.7e-10 | 4.8e-10 | pass |
+| us7280289-ex1 | 80 | 2.8e-12 | 2.0e-12 | 111 | 1.4e-05 | 32 | 5.1e-06 | 4.0e-06 | pass |
+| us7684127-ex1 | 112 | 1.3e-13 | 1.1e-13 | 111 | 1.3e-10 | 32 | 1.9e-08 | 3.4e-09 | pass |
+| us8154801-ex1-middle | 216 | 6.3e-12 | 6.3e-12 | 111 | 1.6e-11 | 32 | 1.4e-09 | 6.8e-10 | pass |
+| us8154801-ex1-tele | 216 | 1.7e-12 | 9.6e-13 | 111 | 5.0e-11 | 32 | 4.9e-09 | 6.3e-10 | pass |
+| us8154801-ex1-wide | 216 | 5.2e-14 | 5.1e-14 | 111 | 3.0e-11 | 32 | 1.9e-09 | 1.0e-09 | pass |
+| us8767318-ex1 | 152 | 1.8e-13 | 6.9e-15 | 111 | 2.8e-10 | 32 | 5.2e-11 | 1.5e-11 | pass |
+
+Not compared (fields numbered from 0, the axis). Where Optiland cannot trace part of a pupil, Kestrova also loses rays (fewer on US 10,330,892), and Zernike coefficients of a partial pupil depend on how it is sampled. "Not converged" is the integral over Optiland's rays, for wavefronts of hundreds of waves; Kestrova's MTF analysis reports those as not resolved:
+
+- double-gauss-us2784643: field 2: tangential MTF, not converged.
+- us10330892-ex1: field 2: Zernike terms, ValueError: 52 rays cannot be traced; field 2: Zernike terms, ValueError: 56 rays cannot be traced; field 2: MTF, ValueError: the pupil's edge rays cannot be traced.
+- us4217034-ex1: field 2: tangential MTF, not converged; field 2: sagittal MTF, not converged.
+- us4286844-tab1: field 2: ray (0, 0); field 2: ray (0, 0.7); field 2: ray (0, -0.7); field 2: ray (0.5, 0.5); field 2: Zernike terms, ValueError: the chief ray cannot be aimed; field 2: MTF, ValueError: the chief ray cannot be aimed.
+- us4787724-ex1: field 2: tangential MTF, not converged.
+- us5000548-ex1: field 2: Zernike terms, ValueError: 56 rays cannot be traced; field 2: MTF, ValueError: the pupil's edge rays cannot be traced.
+- us5808804-ex1: field 0: tangential MTF, not converged; field 0: sagittal MTF, not converged; field 2: tangential MTF, not converged; field 2: sagittal MTF, not converged.
+- us6181484-ex1-wide: field 2: Zernike terms, ValueError: 76 rays cannot be traced; field 2: Zernike terms, ValueError: 66 rays cannot be traced; field 2: MTF, ValueError: the pupil's edge rays cannot be traced.
+- us7239455-ex1: field 2: Zernike terms, ValueError: 122 rays cannot be traced; field 2: Zernike terms, ValueError: 126 rays cannot be traced; field 2: MTF, ValueError: the pupil's edge rays cannot be traced.
+
 ## Footprint, distortion grid and line spread against Optiland
 
 The same lenses in Optiland 0.7.0 at their reference wavelength. Compared: where 15 rays of every field meet every surface and the image, in the surface's coordinates (threshold 1e-06 mm); the real chief-ray points of a 5 x 5 distortion grid (the same) and the ideal ones, as a share of the full field (1e-09); and the line spread, tangential and sagittal, as a share of its peak, against the one Optiland sums from its FFT PSF (0.01, or 0.02 where some rays cannot be traced and Kestrova uses an FFT too, on another grid of rays). With one surface given a clear aperture, both programs block the same rays there.

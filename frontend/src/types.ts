@@ -486,13 +486,9 @@ export interface LensData {
 }
 
 /** A weighted target in the merit: weight * (value - target), SI units. */
-export interface Operand {
-  kind: LensConstraintKind;
+export interface Operand extends LensTarget {
   target: number;
   weight: number;
-  surface?: number | null;
-  field?: number | null;
-  configuration?: number | null;
 }
 
 /** The merit function (mirrors lens_data.MeritSpec). */
@@ -586,7 +582,19 @@ export type LensConstraintKind =
   | "seidel_S2"
   | "seidel_S3"
   | "seidel_S4"
-  | "seidel_S5";
+  | "seidel_S5"
+  | "ray_x"
+  | "ray_y"
+  | "ray_z"
+  | "ray_dir_x"
+  | "ray_dir_y"
+  | "ray_dir_z"
+  | "ray_incidence"
+  | "ray_refraction"
+  | "mtf_tangential"
+  | "mtf_sagittal"
+  | "mtf_average"
+  | "zernike";
 
 /** Constraints that refer to one surface (its thickness to the next). */
 export const SURFACE_CONSTRAINTS: LensConstraintKind[] = [
@@ -594,14 +602,31 @@ export const SURFACE_CONSTRAINTS: LensConstraintKind[] = [
   "edge_thickness",
 ];
 
-/** A target or limits on a system property (lengths in meters). */
-export interface LensConstraint {
+/** A property and where it is measured (mirrors lens_data.Target). */
+export interface LensTarget {
   kind: LensConstraintKind;
+  /** Surface of a thickness, or of a ray (null = the image surface). */
   surface?: number | null;
   /** Field-table entry of a field property (null = the last). */
   field?: number | null;
   /** Configuration it applies to (null = every configuration). */
   configuration?: number | null;
+  /**
+   * Entry of the lens's wavelengths, for a ray, an MTF or a Zernike term
+   * (null = the reference wavelength; for an MTF all of them, weighted).
+   */
+  wavelength?: number | null;
+  /** Where a ray crosses the stop, as fractions of its radius (null = 0). */
+  pupil_x?: number | null;
+  pupil_y?: number | null;
+  /** Spatial frequency of an MTF (cycles/mm). */
+  frequency?: number | null;
+  /** Noll index of a Zernike term. */
+  term?: number | null;
+}
+
+/** A target or limits on a system property (lengths in meters). */
+export interface LensConstraint extends LensTarget {
   target?: number | null;
   minimum?: number | null;
   maximum?: number | null;

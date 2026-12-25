@@ -1,0 +1,1268 @@
+{
+  "$defs": {
+    "AnalysisSettings": {
+      "description": "Settings that control ray tracing and analysis.\n\nThese settings determine how many rays are traced, what types of\nrays are included, and how the aperture is sampled.",
+      "properties": {
+        "aperture_fraction": {
+          "default": 1.0,
+          "description": "Fraction of aperture diameter to use (0.0 to 1.0)",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Aperture Fraction",
+          "type": "number"
+        },
+        "num_rays": {
+          "default": 11,
+          "description": "Number of rays to trace",
+          "minimum": 1,
+          "title": "Num Rays",
+          "type": "integer"
+        },
+        "ray_types": {
+          "default": [
+            "chief",
+            "marginal",
+            "fill"
+          ],
+          "description": "Types of rays to trace: chief, marginal, fill",
+          "items": {
+            "type": "string"
+          },
+          "title": "Ray Types",
+          "type": "array"
+        },
+        "wavelength": {
+          "default": 5.5e-07,
+          "description": "Wavelength for ray tracing (meters, default 550nm green)",
+          "title": "Wavelength",
+          "type": "number"
+        }
+      },
+      "title": "AnalysisSettings",
+      "type": "object"
+    },
+    "CoatingLayer": {
+      "properties": {
+        "k": {
+          "default": 0.0,
+          "description": "Extinction coefficient",
+          "minimum": 0,
+          "title": "K",
+          "type": "number"
+        },
+        "material": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Database material (index at each wavelength)",
+          "title": "Material"
+        },
+        "n": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Explicit real index",
+          "title": "N"
+        },
+        "thickness": {
+          "description": "Physical thickness (m)",
+          "exclusiveMinimum": 0,
+          "title": "Thickness",
+          "type": "number"
+        }
+      },
+      "required": [
+        "thickness"
+      ],
+      "title": "CoatingLayer",
+      "type": "object"
+    },
+    "CoatingSpec": {
+      "description": "A thin-film stack, layers in the order light meets them.",
+      "properties": {
+        "layers": {
+          "items": {
+            "$ref": "#/$defs/CoatingLayer"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "title": "CoatingSpec",
+      "type": "object"
+    },
+    "Constraint": {
+      "description": "A property held during optimization: equal to ``target``, or within\n``minimum`` / ``maximum`` (see :class:`Target` for the properties and\nunits).",
+      "properties": {
+        "configuration": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Configuration it applies to (None = every configuration)",
+          "title": "Configuration"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Field-table entry of a field property (None = the last)",
+          "title": "Field"
+        },
+        "frequency": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Spatial frequency of an MTF (cycles/mm)",
+          "title": "Frequency"
+        },
+        "kind": {
+          "enum": [
+            "efl",
+            "bfl",
+            "working_f_number",
+            "magnification",
+            "total_track",
+            "center_thickness",
+            "edge_thickness",
+            "distortion",
+            "chief_ray_angle",
+            "image_height",
+            "spot_rms",
+            "wavefront_rms",
+            "lateral_color",
+            "axial_color",
+            "seidel_S1",
+            "seidel_S2",
+            "seidel_S3",
+            "seidel_S4",
+            "seidel_S5",
+            "ray_x",
+            "ray_y",
+            "ray_z",
+            "ray_dir_x",
+            "ray_dir_y",
+            "ray_dir_z",
+            "ray_incidence",
+            "ray_refraction",
+            "mtf_tangential",
+            "mtf_sagittal",
+            "mtf_average",
+            "zernike"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "maximum": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maximum"
+        },
+        "minimum": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minimum"
+        },
+        "pupil_x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where a ray crosses the aperture stop, as a fraction of its radius (None = 0: at the centre in x and y, the chief ray)",
+          "title": "Pupil X"
+        },
+        "pupil_y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pupil Y"
+        },
+        "surface": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Surface of a thickness or of a ray (a ray: None = the image)",
+          "title": "Surface"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "term": {
+          "anyOf": [
+            {
+              "maximum": 37,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Noll index of a Zernike term",
+          "title": "Term"
+        },
+        "wavelength": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Entry of the lens's wavelengths, for a ray, an MTF or a Zernike term (None = the reference wavelength; for an MTF all of them, weighted)",
+          "title": "Wavelength"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Constraint",
+      "type": "object"
+    },
+    "Desensitize": {
+      "description": "A desensitizing term in the merit (in the spirit of Code V's SAB): for\neach tolerance, ``weight`` times the square root of the predicted\nincrease of the compensated mean-square wavefront (waves^2) at its\nlimits (:func:`optics.tolerancing.sensitivity_residuals`). Its squares\nadd up to the predicted degradation, so the optimizer trades nominal\nperformance for a design that is easier to build.",
+      "properties": {
+        "rings": {
+          "default": 4,
+          "maximum": 12,
+          "minimum": 2,
+          "title": "Rings",
+          "type": "integer"
+        },
+        "tolerances": {
+          "description": "optics.tolerancing.Tolerance entries (empty = the default set)",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Tolerances",
+          "type": "array"
+        },
+        "weight": {
+          "default": 1.0,
+          "minimum": 0.0,
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "title": "Desensitize",
+      "type": "object"
+    },
+    "FieldPoint": {
+      "description": "One field point, as in Code V's field table.\n\n``x`` and ``y`` are in the units of the system's ``field_type``: object\nheight (m), angle (rad, the direction tangents being tan x and tan y)\nor paraxial image height (m). ``weight`` weights the field in\noptimization and in field-averaged results. The vignetting factors\nshrink the pupil for this field the way Code V's VUX, VLX, VUY and VLY\ndo: the pupil spans -(1 - vlx) .. (1 - vux) in x and -(1 - vly) ..\n(1 - vuy) in y.",
+      "properties": {
+        "vlx": {
+          "default": 0.0,
+          "exclusiveMaximum": 1.0,
+          "minimum": 0.0,
+          "title": "Vlx",
+          "type": "number"
+        },
+        "vly": {
+          "default": 0.0,
+          "exclusiveMaximum": 1.0,
+          "minimum": 0.0,
+          "title": "Vly",
+          "type": "number"
+        },
+        "vux": {
+          "default": 0.0,
+          "exclusiveMaximum": 1.0,
+          "minimum": 0.0,
+          "title": "Vux",
+          "type": "number"
+        },
+        "vuy": {
+          "default": 0.0,
+          "exclusiveMaximum": 1.0,
+          "minimum": 0.0,
+          "title": "Vuy",
+          "type": "number"
+        },
+        "weight": {
+          "default": 1.0,
+          "minimum": 0.0,
+          "title": "Weight",
+          "type": "number"
+        },
+        "x": {
+          "default": 0.0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "default": 0.0,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "title": "FieldPoint",
+      "type": "object"
+    },
+    "LensSurface": {
+      "description": "One row of the lens data editor.",
+      "properties": {
+        "aperture_half_x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Half-width in x of a rectangular/elliptical aperture",
+          "title": "Aperture Half X"
+        },
+        "aperture_half_y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Half-width in y of a rectangular/elliptical aperture",
+          "title": "Aperture Half Y"
+        },
+        "aperture_shape": {
+          "default": "circular",
+          "enum": [
+            "circular",
+            "rectangular",
+            "elliptical"
+          ],
+          "title": "Aperture Shape",
+          "type": "string"
+        },
+        "aspheric_coefficients": {
+          "description": "A4, A6, ...",
+          "items": {
+            "type": "number"
+          },
+          "title": "Aspheric Coefficients",
+          "type": "array"
+        },
+        "break_order": {
+          "default": "decenter_then_tilt",
+          "title": "Break Order",
+          "type": "string"
+        },
+        "coating": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoatingSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Thin-film coating (None = a bare surface)"
+        },
+        "component": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Engine component for surface types without a native row (surface_type 'component')",
+          "title": "Component"
+        },
+        "conic": {
+          "default": 0.0,
+          "title": "Conic",
+          "type": "number"
+        },
+        "decenter_x": {
+          "default": 0.0,
+          "title": "Decenter X",
+          "type": "number"
+        },
+        "decenter_y": {
+          "default": 0.0,
+          "title": "Decenter Y",
+          "type": "number"
+        },
+        "decenter_z": {
+          "default": 0.0,
+          "title": "Decenter Z",
+          "type": "number"
+        },
+        "diffraction_order": {
+          "default": 1,
+          "title": "Diffraction Order",
+          "type": "integer"
+        },
+        "element": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lens element name; two adjacent rows with the same element form a singlet",
+          "title": "Element"
+        },
+        "focal_length": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Paraxial (ideal) lens focal length",
+          "title": "Focal Length"
+        },
+        "ideal_lens_glass": {
+          "default": "N-BK7",
+          "description": "Glass giving a paraxial lens its dispersion",
+          "title": "Ideal Lens Glass",
+          "type": "string"
+        },
+        "is_stop": {
+          "default": false,
+          "title": "Is Stop",
+          "type": "boolean"
+        },
+        "label": {
+          "default": "",
+          "title": "Label",
+          "type": "string"
+        },
+        "material": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Medium after (None = air, \"MIRROR\" reflects)",
+          "title": "Material"
+        },
+        "norm_radius": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Normalisation radius of Q, Zernike and XY polynomial terms (m)",
+          "title": "Norm Radius"
+        },
+        "obscuration_semi": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Radius of a central circular obscuration (m)",
+          "title": "Obscuration Semi"
+        },
+        "odd_coefficients": {
+          "description": "Odd asphere terms A3, A5, ... (r^3, r^5, ...); odd_asphere only",
+          "items": {
+            "type": "number"
+          },
+          "title": "Odd Coefficients",
+          "type": "array"
+        },
+        "phase_coefficients": {
+          "description": "Diffractive phase terms (rad) of r^2, r^4, ... (r in m)",
+          "items": {
+            "type": "number"
+          },
+          "title": "Phase Coefficients",
+          "type": "array"
+        },
+        "pickups": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Pickup"
+          },
+          "title": "Pickups",
+          "type": "object"
+        },
+        "q_coefficients": {
+          "description": "Forbes Q terms q_0, q_1, ... (m)",
+          "items": {
+            "type": "number"
+          },
+          "title": "Q Coefficients",
+          "type": "array"
+        },
+        "q_type": {
+          "default": "qbfs",
+          "enum": [
+            "qbfs",
+            "qcon"
+          ],
+          "title": "Q Type",
+          "type": "string"
+        },
+        "radius": {
+          "default": 0.0,
+          "title": "Radius",
+          "type": "number"
+        },
+        "radius_x": {
+          "default": 0.0,
+          "description": "Toroid: radius in the x-z plane (0 = flat, a cylinder)",
+          "title": "Radius X",
+          "type": "number"
+        },
+        "semi_diameter": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Clear semi-aperture (None = automatic)",
+          "title": "Semi Diameter"
+        },
+        "semi_diameter_auto": {
+          "default": false,
+          "description": "Set by resolve when the semi-diameter was computed",
+          "title": "Semi Diameter Auto",
+          "type": "boolean"
+        },
+        "solves": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Solve"
+          },
+          "title": "Solves",
+          "type": "object"
+        },
+        "surface_type": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "even_asphere",
+            "odd_asphere",
+            "q_asphere",
+            "toroid",
+            "zernike",
+            "xy_polynomial",
+            "diffractive",
+            "paraxial",
+            "coordinate_break",
+            "component"
+          ],
+          "title": "Surface Type",
+          "type": "string"
+        },
+        "thickness": {
+          "default": 0.0,
+          "title": "Thickness",
+          "type": "number"
+        },
+        "tilt_x": {
+          "default": 0.0,
+          "title": "Tilt X",
+          "type": "number"
+        },
+        "tilt_y": {
+          "default": 0.0,
+          "title": "Tilt Y",
+          "type": "number"
+        },
+        "tilt_z": {
+          "default": 0.0,
+          "title": "Tilt Z",
+          "type": "number"
+        },
+        "variables": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Variables",
+          "type": "array"
+        },
+        "xy_coefficients": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "XY polynomial terms by name, \"x<i>y<j>\": C_ij (m)",
+          "title": "Xy Coefficients",
+          "type": "object"
+        },
+        "zernike_coefficients": {
+          "description": "Standard (Noll) Zernike sag terms Z1, Z2, ... (m)",
+          "items": {
+            "type": "number"
+          },
+          "title": "Zernike Coefficients",
+          "type": "array"
+        }
+      },
+      "title": "LensSurface",
+      "type": "object"
+    },
+    "MeritSpec": {
+      "description": "The merit function the optimizer minimises (Code V's default error\nfunction plus user operands).\n\nkind \"transverse\": transverse ray errors at the image (m) over a\nGaussian pupil sampling of ``rings`` rings, at every field and\nwavelength with their weights, measured from the chief ray or from the\ncentroid of each field's spot. kind \"wavefront\": the wavefront error in\nwaves with piston and tilt removed over the same sampling.",
+      "properties": {
+        "desensitize": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Desensitize"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "image_weight": {
+          "default": 1.0,
+          "description": "Weight of the image term (0 = operands only)",
+          "minimum": 0.0,
+          "title": "Image Weight",
+          "type": "number"
+        },
+        "kind": {
+          "default": "transverse",
+          "enum": [
+            "transverse",
+            "wavefront"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "operands": {
+          "items": {
+            "$ref": "#/$defs/Operand"
+          },
+          "title": "Operands",
+          "type": "array"
+        },
+        "reference": {
+          "default": "chief",
+          "enum": [
+            "chief",
+            "centroid"
+          ],
+          "title": "Reference",
+          "type": "string"
+        },
+        "rings": {
+          "default": 3,
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Rings",
+          "type": "integer"
+        }
+      },
+      "title": "MeritSpec",
+      "type": "object"
+    },
+    "Operand": {
+      "description": "A weighted target in the merit function (Code V's user-defined\nconstraints in the error function): adds weight * (value - target) to\nthe residuals, in the property's own unit (see :class:`Target` for the\nproperties and units).",
+      "properties": {
+        "configuration": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Configuration it applies to (None = every configuration)",
+          "title": "Configuration"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Field-table entry of a field property (None = the last)",
+          "title": "Field"
+        },
+        "frequency": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Spatial frequency of an MTF (cycles/mm)",
+          "title": "Frequency"
+        },
+        "kind": {
+          "enum": [
+            "efl",
+            "bfl",
+            "working_f_number",
+            "magnification",
+            "total_track",
+            "center_thickness",
+            "edge_thickness",
+            "distortion",
+            "chief_ray_angle",
+            "image_height",
+            "spot_rms",
+            "wavefront_rms",
+            "lateral_color",
+            "axial_color",
+            "seidel_S1",
+            "seidel_S2",
+            "seidel_S3",
+            "seidel_S4",
+            "seidel_S5",
+            "ray_x",
+            "ray_y",
+            "ray_z",
+            "ray_dir_x",
+            "ray_dir_y",
+            "ray_dir_z",
+            "ray_incidence",
+            "ray_refraction",
+            "mtf_tangential",
+            "mtf_sagittal",
+            "mtf_average",
+            "zernike"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "pupil_x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where a ray crosses the aperture stop, as a fraction of its radius (None = 0: at the centre in x and y, the chief ray)",
+          "title": "Pupil X"
+        },
+        "pupil_y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pupil Y"
+        },
+        "surface": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Surface of a thickness or of a ray (a ray: None = the image)",
+          "title": "Surface"
+        },
+        "target": {
+          "default": 0.0,
+          "title": "Target",
+          "type": "number"
+        },
+        "term": {
+          "anyOf": [
+            {
+              "maximum": 37,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Noll index of a Zernike term",
+          "title": "Term"
+        },
+        "wavelength": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Entry of the lens's wavelengths, for a ray, an MTF or a Zernike term (None = the reference wavelength; for an MTF all of them, weighted)",
+          "title": "Wavelength"
+        },
+        "weight": {
+          "default": 1.0,
+          "minimum": 0.0,
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Operand",
+      "type": "object"
+    },
+    "Pickup": {
+      "description": "parameter = scale * (surface ``source``'s ``parameter``) + offset.",
+      "properties": {
+        "offset": {
+          "default": 0.0,
+          "title": "Offset",
+          "type": "number"
+        },
+        "parameter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Source parameter (default: the same one)",
+          "title": "Parameter"
+        },
+        "scale": {
+          "default": 1.0,
+          "title": "Scale",
+          "type": "number"
+        },
+        "source": {
+          "description": "0-based index of the source surface",
+          "minimum": 0,
+          "title": "Source",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "Pickup",
+      "type": "object"
+    },
+    "Solve": {
+      "description": "A parameter computed from a paraxial ray.\n\nmarginal_height / chief_height (on ``thickness``): the ray reaches\n    height ``target`` (m) at the next surface; marginal_height with\n    target 0 on the last surface is the paraxial image solve.\nmarginal_angle / chief_angle (on ``radius``): the ray leaves the surface\n    with slope ``target`` (in the direction of travel).\nf_number (on ``radius``): the marginal ray leaves with slope -1/(2N),\n    N = ``target``, giving working F-number N in image space.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "marginal_height",
+            "chief_height",
+            "marginal_angle",
+            "chief_angle",
+            "f_number"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "target": {
+          "default": 0.0,
+          "title": "Target",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Solve",
+      "type": "object"
+    },
+    "ZoomRow": {
+      "description": "One row of the configuration (zoom) table: a parameter and its value in\neach configuration. ``surface`` None means a system parameter\n(``SYSTEM_ZOOM_PARAMS``; an object distance of None is at infinity).\n``variable`` lets the optimizer vary each configuration's value\nindependently (Code V's zoomed variables).",
+      "properties": {
+        "parameter": {
+          "title": "Parameter",
+          "type": "string"
+        },
+        "surface": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Surface"
+        },
+        "values": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Values",
+          "type": "array"
+        },
+        "variable": {
+          "default": false,
+          "title": "Variable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "parameter",
+        "values"
+      ],
+      "title": "ZoomRow",
+      "type": "object"
+    }
+  },
+  "description": "A sequential lens prescription.",
+  "properties": {
+    "analysis_settings": {
+      "$ref": "#/$defs/AnalysisSettings"
+    },
+    "configuration_names": {
+      "description": "Names of the configurations (empty = one configuration)",
+      "items": {
+        "type": "string"
+      },
+      "title": "Configuration Names",
+      "type": "array"
+    },
+    "configuration_weights": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Weight of each configuration in the merit (None = equal)",
+      "title": "Configuration Weights"
+    },
+    "constraints": {
+      "description": "Held exactly during optimization",
+      "items": {
+        "$ref": "#/$defs/Constraint"
+      },
+      "title": "Constraints",
+      "type": "array"
+    },
+    "entrance_pupil_diameter": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Aperture as an entrance pupil diameter (m); otherwise the stop's semi-diameter",
+      "title": "Entrance Pupil Diameter"
+    },
+    "field_angle": {
+      "default": 0.0,
+      "description": "Field half-angle (rad) for an object at infinity",
+      "title": "Field Angle",
+      "type": "number"
+    },
+    "field_type": {
+      "anyOf": [
+        {
+          "enum": [
+            "object_height",
+            "angle",
+            "paraxial_image_height"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "object_height, angle or paraxial_image_height (None = by object distance)",
+      "title": "Field Type"
+    },
+    "fields": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/FieldPoint"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Field table (None = 0, 0.7, 1 of the full field)",
+      "title": "Fields"
+    },
+    "first_surface_position": {
+      "default": 0.0,
+      "title": "First Surface Position",
+      "type": "number"
+    },
+    "image_f_number": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Aperture as focal length / entrance pupil diameter, whatever the object distance",
+      "title": "Image F Number"
+    },
+    "image_na": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Aperture as the image-space numerical aperture n' sin U' (U' paraxial)",
+      "title": "Image Na"
+    },
+    "merit": {
+      "$ref": "#/$defs/MeritSpec",
+      "description": "What the optimizer minimises"
+    },
+    "name": {
+      "default": "",
+      "title": "Name",
+      "type": "string"
+    },
+    "object_distance": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Object to first surface (m); None = object at infinity",
+      "title": "Object Distance"
+    },
+    "object_height": {
+      "default": 0.0,
+      "description": "Object height (m) for a finite object",
+      "title": "Object Height",
+      "type": "number"
+    },
+    "object_na": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Aperture as the object-space numerical aperture n sin U (U paraxial; finite object only)",
+      "title": "Object Na"
+    },
+    "surfaces": {
+      "items": {
+        "$ref": "#/$defs/LensSurface"
+      },
+      "title": "Surfaces",
+      "type": "array"
+    },
+    "wavelength_weights": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Weight of each wavelength (None = equal)",
+      "title": "Wavelength Weights"
+    },
+    "wavelengths": {
+      "items": {
+        "type": "number"
+      },
+      "title": "Wavelengths",
+      "type": "array"
+    },
+    "working_f_number": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Aperture as the paraxial working F-number, 1 / (2 n' tan U') at the actual conjugates",
+      "title": "Working F Number"
+    },
+    "zoom": {
+      "description": "Parameters that differ between configurations",
+      "items": {
+        "$ref": "#/$defs/ZoomRow"
+      },
+      "title": "Zoom",
+      "type": "array"
+    }
+  },
+  "required": [
+    "surfaces"
+  ],
+  "title": "LensData",
+  "type": "object"
+}

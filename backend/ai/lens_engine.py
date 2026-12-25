@@ -22,7 +22,6 @@ from optics import raytrace as rt
 from optics.lens_data import (
     APERTURE_KINDS,
     APERTURE_NAMES,
-    Constraint,
     LensData,
     LensSurface,
     set_aperture,
@@ -95,8 +94,8 @@ def _check_parameter(lens: LensData, i: int, name: str) -> None:
 
 
 def _renumber(lens: LensData, remap: Callable[[int], Optional[int]]) -> LensData:
-    """Keep pickups, constraints and zoom rows pointing at the same surfaces
-    after rows are inserted or deleted; references to a deleted surface are
+    """Keep pickups, constraints, merit operands and zoom rows pointing at the
+    same surfaces after rows are inserted or deleted; references to a deleted surface are
     dropped (a picked-up value stays as a fixed value)."""
     for s in lens.surfaces:
         kept = {}
@@ -105,13 +104,18 @@ def _renumber(lens: LensData, remap: Callable[[int], Optional[int]]) -> LensData
             if src is not None:
                 kept[name] = p.model_copy(update={"source": src})
         s.pickups = kept
-    constraints = []
-    for c in lens.constraints:
-        if c.surface is None:
-            constraints.append(c)
-        elif (k := remap(c.surface)) is not None:
-            constraints.append(c.model_copy(update={"surface": k}))
-    lens.constraints = constraints
+
+    def moved(targets: list) -> list:
+        kept = []
+        for t in targets:
+            if t.surface is None:
+                kept.append(t)
+            elif (k := remap(t.surface)) is not None:
+                kept.append(t.model_copy(update={"surface": k}))
+        return kept
+
+    lens.constraints = moved(lens.constraints)
+    lens.merit.operands = moved(lens.merit.operands)
     zoom = []
     for row in lens.zoom:
         if row.surface is None:
@@ -425,8 +429,8 @@ def execute_lens_command(lens: LensData, command: LensCommand) -> dict:
             work, _ = apply_edit(
                 work, VaryCommand(surface=v.surface, parameter=v.parameter)
             )
-        for c in command.constraints:
-            work.constraints.append(Constraint(kind=c.kind, target=c.target))
+        work.constraints.extend(command.constraints)
+        work.merit.operands.extend(command.targets)
         work = _validated(work)
         if not any(s.variables for s in work.surfaces):
             raise ValueError(

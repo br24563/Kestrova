@@ -19,8 +19,17 @@ import pytest
 from optics import lens_data as ld
 from optics import raytrace as rt
 from optics.io import lensfile as LF
-from optics.lens_data import FieldPoint, LensData, LensSurface, Solve, aperture_of
+from optics.lens_data import (
+    Constraint,
+    FieldPoint,
+    LensData,
+    LensSurface,
+    Operand,
+    Solve,
+    aperture_of,
+)
 from optics.materials import C_LINE, D_LINE, F_LINE
+from optics.reference_lenses import get_reference
 
 
 def doublet():
@@ -560,3 +569,17 @@ def test_endpoints():
         object_distance=None, wavelengths=[D_LINE], analysis_settings={"wavelength": D_LINE})
     r = client.post("/api/lens/export", json={"lens": para.model_dump(), "format": "seq"})
     assert r.status_code == 400
+
+
+@pytest.mark.parametrize("write", [LF.write_codev, LF.write_zemax])
+def test_constraints_and_merit_operands_are_reported_as_lost(write):
+    lens = get_reference("geiser-triplet").build()
+    lens.constraints, lens.merit.operands = [], []
+    assert not [w for w in write(lens)[1] if "not written" in w]
+    lens.constraints = [Constraint(kind="efl", target=0.1)]
+    lens.merit.operands = [
+        Operand(kind="ray_y", surface=1, pupil_y=1.0),
+        Operand(kind="mtf_average", frequency=40.0, target=0.5),
+    ]
+    (lost,) = [w for w in write(lens)[1] if "not written" in w]
+    assert lost.startswith("1 constraint and 2 merit operands not written")
