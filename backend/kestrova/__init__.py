@@ -187,7 +187,6 @@ class Lens:
     def first_order(self) -> dict:
         """Paraxial properties at the reference wavelength."""
         from optics import raytrace as rt
-
         from optics.python_targets import first_order_summary
 
         return first_order_summary(rt.first_order(self._component_model()))

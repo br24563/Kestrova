@@ -132,8 +132,6 @@ Optimize with a merit target of your own
 ([OPTICS.md](./OPTICS.md#targets-written-in-python) lists what it can read):
 
 ```python
-from optics.lens_data import Operand
-
 code = """
 def target(lens):
     spots = [lens.spot_rms(k) for k in range(lens.num_fields)]
@@ -141,9 +139,11 @@ def target(lens):
 """
 ks.approve_python_target(code)
 lens.python_target("even spots", code)
-lens.data.merit.operands.append(
-    Operand(kind="python", function="even spots", target=1, weight=1e-6)
+data = lens.to_dict()
+data["merit"]["operands"].append(
+    {"kind": "python", "function": "even spots", "target": 1, "weight": 1e-6}
 )
+lens = ks.from_dict(data)
 lens.optimize()
 ```
 

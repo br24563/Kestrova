@@ -16,6 +16,7 @@ import json
 import math
 import platform
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -331,8 +332,34 @@ class TestErrors:
         assert sum(range(10**6)) > 0
 
     def test_the_time_limit_does_not_touch_a_quick_function(self, monkeypatch):
+        """Nor the interpreter: any call for it, even one that takes a stop
+        back, leaves Python 3.11 and 3.12 slower, and 3.11 hanging under
+        coverage or a debugger."""
+        calls: list[int] = []
         monkeypatch.setattr(pt, "TIME_LIMIT", 5.0)
+        monkeypatch.setattr(pt, "_stop_thread", calls.append)
         assert [value(returning("lens.efl")) for _ in range(20)]
+        assert calls == []
+
+    def test_a_stop_at_the_last_moment_does_not_escape(self):
+        """Functions that end just as their time runs out: each gives its
+        value or is stopped, and no stop arrives later."""
+        stopped = 0
+        for k in range(120):
+            end = time.perf_counter() + 0.01 + (k % 40) * 1e-3
+
+            def run():
+                while time.perf_counter() < end:
+                    pass
+                return "done"
+
+            try:
+                assert pt._within_time_limit(run, 0.02) == "done"
+            except pt._Stop:
+                stopped += 1
+            for _ in range(1000):
+                pass
+        assert 0 < stopped < 120
 
 
 # -- consent ------------------------------------------------------------------

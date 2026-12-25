@@ -316,9 +316,9 @@ class _Stop(BaseException):
     """Raised in the code's thread when its time is up."""
 
 
-def _raise_in(thread: int, exception: Optional[type]) -> None:
+def _stop_thread(thread: int) -> None:
     ctypes.pythonapi.PyThreadState_SetAsyncExc(
-        ctypes.c_ulong(thread), ctypes.py_object(exception) if exception else None
+        ctypes.c_ulong(thread), ctypes.py_object(_Stop)
     )
 
 
@@ -327,20 +327,28 @@ def _within_time_limit(run: Callable[[], Any], seconds: float) -> Any:
     between two steps of Python code, so not inside one long call of a
     library, and not for good when it catches every exception."""
     thread, over = threading.get_ident(), threading.Event()
+    sent = threading.Event()
 
     def watch() -> None:
         wait = seconds
         while not over.wait(wait):
-            _raise_in(thread, _Stop)
+            sent.set()
+            _stop_thread(thread)
             wait = 0.5  # again, if the code caught it
 
     def settle() -> None:
-        """No _Stop is on its way when this returns."""
+        """No _Stop is on its way when this returns. One that is gets the
+        chance to arrive here. It is not taken back with a null exception:
+        up to Python 3.12 that leaves the interpreter's flag for pending work
+        set, which slows every loop, and on 3.11 a traced function (coverage,
+        a debugger) then never starts."""
         while True:
             try:
                 over.set()
                 watcher.join()
-                _raise_in(thread, None)
+                if sent.is_set():
+                    for _ in range(100):  # it arrives between two rounds
+                        pass
                 return
             except _Stop:
                 continue
