@@ -1193,11 +1193,26 @@ def _configuration_warning(lens: LensData) -> list[str]:
     return []
 
 
+def _targets_warning(lens: LensData) -> list[str]:
+    """The merit function and constraints have no place in a lens file."""
+    lost = [
+        f"{len(targets)} {name}{'s' if len(targets) > 1 else ''}"
+        for name, targets in (
+            ("constraint", lens.constraints),
+            ("merit operand", lens.merit.operands),
+        )
+        if targets
+    ]
+    if not lost:
+        return []
+    return [f"{' and '.join(lost)} not written (a Kestrova project keeps them)"]
+
+
 def write_codev(lens: LensData) -> tuple[str, list[str]]:
     """A Code V sequence file of the lens (millimetres) and the warnings.
     A zoom lens is written with its zoom table (ZOO rows); the surfaces
     and system data carry configuration 1's values."""
-    warnings: list[str] = []
+    warnings: list[str] = _targets_warning(lens)
     n_zoom = lens.num_configurations
     held = ["object_na", "image_na"]
     if _image_in_air(lens):
@@ -1740,7 +1755,7 @@ def _write_zemax_glass(material, lines: list, warnings: list) -> None:
 
 def write_zemax(lens: LensData) -> tuple[str, list[str]]:
     """A Zemax text lens file of the lens (millimetres) and the warnings."""
-    warnings: list[str] = _configuration_warning(lens)
+    warnings: list[str] = _configuration_warning(lens) + _targets_warning(lens)
     if lens.image_na is not None:
         # the same image cone as a paraxial working F-number, which the
         # format has: 1 / (2 n' tan U') with n' sin U' the NA

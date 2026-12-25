@@ -4,6 +4,42 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+Project files are now **format 3**; 0.7.1 and earlier do not open them.
+
+### Added (merit targets)
+
+- Twelve new kinds of merit operand and constraint, with the same weights,
+  limits and zoom configurations as the others:
+  - a real ray at any surface: its position, direction cosines and angles
+    of incidence and refraction, for a chosen field, wavelength and point of
+    the stop;
+  - the diffraction MTF at a frequency, tangential, sagittal or their
+    average, for all wavelengths weighted or for one;
+  - a Zernike coefficient (Noll, Z1 to Z37) of the wavefront.
+- `optics.targets` evaluates any target on a lens outside the optimizer, and
+  the scripting API's `lens.value` takes the new kinds.
+- The assistant's optimize command takes limits and weighted targets, and
+  reads "mtf above 0.4 at 40 lp/mm".
+
+### Changed
+
+- An error while optimizing names the operand or constraint that failed.
+- Writing a `.seq` or `.zmx` file warns when the lens has constraints or
+  merit operands, which these formats do not get. They were dropped without a
+  word.
+
+### Fixed
+
+- In a zoom lens with solves, total-track and thickness targets of
+  configurations after the first used the thickness solved for the first.
+  **Such lenses optimize to different, now correct, results.**
+- Inserting or deleting a surface in the editor keeps constraints and merit
+  operands on their surfaces; they stayed on the old row numbers. The
+  assistant did so for constraints only.
+- "Check" evaluated every constraint with clear apertures in place when one
+  of them was an edge thickness. It now always shows what the optimizer
+  holds.
+
 ## [0.7.1] - 2026-12-24
 
 This release finishes Phase A of the roadmap. Rays that travel backwards

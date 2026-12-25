@@ -26,8 +26,11 @@ from scipy.integrate import quad
 from optics import lens_data as ld
 from optics import mtf_analysis as M
 from optics import pupil as pp
-from optics.fields import resolve_fields
+from optics import raytrace as rt
+from optics.fields import _image_local, resolve_fields, wavelength_weights
 from optics.lens_data import LensData, LensSurface
+from optics.materials import refractive_index
+from optics.models import FieldPoint
 from tests.corpus import all_lenses
 
 WL = 587.56e-9
@@ -284,3 +287,79 @@ def test_endpoints():
     assert r.status_code == 200 and len(r.json()["tangential"][0]) == 3
     assert client.post("/api/analyze/mtf", json={"system": system, "field": 9}
                        ).status_code == 400
+
+
+class TestLateralColour:
+    """Colours whose images lie apart lower the polychromatic MTF."""
+
+    WAVES = [486.1327e-9, 587.5618e-9, 656.2725e-9]
+
+    def lens(self, waves=None) -> LensData:
+        """An ideal lens (f = 100 mm, its power that of N-BK7) 40 mm behind
+        a small stop: at 5 degrees each colour's chief ray crosses it off
+        centre and lands elsewhere."""
+        return LensData(
+            surfaces=[
+                LensSurface(thickness=0.04, is_stop=True, semi_diameter=0.0008),
+                LensSurface(
+                    surface_type="paraxial",
+                    focal_length=0.1,
+                    thickness=0.1,
+                    semi_diameter=0.02,
+                ),
+            ],
+            fields=[FieldPoint(y=0.0), FieldPoint(y=math.radians(5))],
+            field_type="angle",
+            field_angle=math.radians(5),
+            wavelengths=waves or self.WAVES,
+            wavelength_weights=None if waves else [1.0, 2.0, 1.0],
+            analysis_settings={"wavelength": 587.5618e-9},
+        )
+
+    @pytest.mark.parametrize("method", ["hopkins", "fft"])
+    def test_each_colour_lands_where_its_chief_ray_does(self, method):
+        nu = np.array([5.0, 12.0, 20.0])
+        t = math.tan(math.radians(5))
+        n = [refractive_index("N-BK7", w) for w in self.WAVES]
+        x_mm = [1e3 * (0.04 * t + 0.1 * (t - 0.04 * t * (k - 1) / (n[1] - 1) / 0.1))
+                for k in n]
+        assert np.ptp(x_mm) > 0.05  # 50 um apart
+        # each colour alone is a slightly defocused perfect image: a real,
+        # positive OTF
+        alone = [
+            M.mtf_curves(ld.to_system(self.lens([w])), 1, nu, method=method, grid=128)
+            for w in self.WAVES
+        ]
+        got = M.mtf_curves(ld.to_system(self.lens()), 1, nu, method=method, grid=128)
+        expected = abs(sum(
+            w * np.array(a["tangential"]) * np.exp(2j * np.pi * nu * x)
+            for w, a, x in zip((0.25, 0.5, 0.25), alone, x_mm)
+        ))
+        np.testing.assert_allclose(got["tangential"], expected, atol=1e-3)
+        sagittal = sum(w * np.array(a["sagittal"]) for w, a in zip((0.25, 0.5, 0.25), alone))
+        np.testing.assert_allclose(got["sagittal"], sagittal, atol=1e-6)
+        assert got["tangential"][2] < got["sagittal"][2] - 0.05
+
+    @pytest.mark.parametrize("sample", ["petzval-kidger", "us8767318-ex1"])
+    def test_with_coma_the_colours_combine_as_their_rays_land(self, sample):
+        """With coma the image's orientation counts too: the phase between
+        colours is that of their rays' positions, up to what diffraction adds,
+        at low frequencies."""
+        system, fields = resolve_fields(ld._merit_system(dict(all_lenses())[sample]))
+        f, k = fields[-1], len(fields) - 1
+        g = (np.arange(80) + 0.5) / 40 - 1
+        x, y = np.meshgrid(g, g)
+        x, y = x[x**2 + y**2 <= 1], y[x**2 + y**2 <= 1]
+        nu, total = 10.0, 0.0
+        for wl, w in zip(system.wavelengths, wavelength_weights(system)):
+            seq = rt.build_sequence(system, wl)
+            b, _, _ = rt.trace_field_rays(
+                system, f.hx, f.hy, x, y, seq=seq, fo=rt.first_order(system, seq=seq),
+                clip=False)
+            phasor = np.exp(-2j * np.pi * nu * _image_local(seq, b)[1:, 1] * 1e3).mean()
+            one = system.model_copy(
+                update={"wavelengths": [wl], "wavelength_weights": None})
+            modulus = M.mtf_curves(one, k, [nu])["tangential"][0]
+            total += w * modulus * phasor / abs(phasor)
+        got = M.mtf_curves(system, k, [nu])["tangential"][0]
+        assert got == pytest.approx(abs(total), abs=5e-4)

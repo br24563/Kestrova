@@ -132,6 +132,7 @@ cd backend
 python -m tools.reference_inputs                   # Kestrova's env
 .venv-references/Scripts/python tools/reference_programs.py
 .venv-references/Scripts/python tools/reference_wavefront.py
+.venv-references/Scripts/python tools/reference_targets.py
 ```
 
 `test_reference_wavefront.py` compares Kestrova with Optiland at every
@@ -139,6 +140,11 @@ wavelength and field of the same lenses: real rays to 1e-6 mm, optical
 path difference to 1e-4 waves and the FFT MTF to 0.005. Its results are in
 `tests/references/wavefront`. Both programs use Kestrova's indices, and
 Optiland is set to Kestrova's reference sphere.
+
+`test_reference_targets.py` compares the merit targets with Optiland on the
+same lenses, from results of `tools/reference_targets.py` in
+`tests/references/targets`: rays at every surface, Zernike terms and the
+polychromatic MTF.
 
 (see `tools/reference_programs.py` for setting up `.venv-references`).
 A test fails when the committed inputs no longer match what Kestrova
@@ -187,6 +193,7 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | Closed forms of prescriptions | Welford's thin-lens Seidel sums over bending and conjugates; a plate's exact real-ray focus shift and Seidel sums; an ellipsoidal mirror imaging focus to focus | `test_closed_forms` |
 | Other programs | ray-optics and Optiland on every corpus lens and sample: first order to 1e-8, real rays to 1e-6 mm, at the d line | `test_reference_programs` |
 | Colour, wavefront, MTF | Optiland on every corpus lens and sample, at every design wavelength and field: real rays to 1e-6 mm, optical path difference to 1e-4 waves, FFT MTF to 0.005 | `test_reference_wavefront` |
+| Merit targets | Closed forms, the analyses, central differences, and optimizing to each target; Optiland for rays at every surface (1e-6 mm, 1e-8 rad), Zernike terms (1e-4 waves) and mono- and polychromatic MTF (0.005) | `test_merit_targets`, `test_reference_targets` |
 | Desktop engine | User-data folder, the served interface, the free port and `KESTROVA_PORT` line, exiting when its input closes, the kernel cache folder | `test_desktop_backend`, `test_cad_layout` |
 
 Robustness tests (`test_edge_cases`, `test_numerical_stability`,

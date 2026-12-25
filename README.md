@@ -81,7 +81,7 @@ to start from.
   - EFL, BFL, F-number, magnification and track;
   - thicknesses, distortion, chief-ray angle and colour.
 - **Merit functions:** transverse ray error or wavefront variance, plus
-  weighted operands.
+  weighted operands: also rays at any surface, MTF and Zernike terms.
 - **Model glasses (nd, νd):** optimized as variables inside the glass
   map, then snapped to real catalog glasses.
 - **Global search:** Sobol multi-start over the variables, run in

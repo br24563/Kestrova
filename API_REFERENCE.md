@@ -297,6 +297,29 @@ Kinds: `efl`, `bfl`, `working_f_number`, `magnification`, `total_track`,
 and per surface `center_thickness` and `edge_thickness` (m). Give a
 `target`, or a `minimum` and/or `maximum`.
 
+One real ray: `ray_x`, `ray_y`, `ray_z` (m), `ray_dir_x`, `ray_dir_y`,
+`ray_dir_z` (direction cosines), `ray_incidence`, `ray_refraction` (rad),
+with `surface` (null: the image), `field` (null: the last), `wavelength` (an
+index into `wavelengths`; null: the reference wavelength), `pupil_x` and
+`pupil_y` (fractions of the stop's radius; null: 0). The MTF:
+`mtf_tangential`, `mtf_sagittal`, `mtf_average`, with `frequency`
+(cycles/mm), `field` and `wavelength` (null: all of them, weighted). A
+Zernike coefficient: `zernike` (waves), with `term` (Noll's index, 1 to 37),
+`field` and `wavelength`. A setting that a kind does not take is refused.
+[OPTICS.md](OPTICS.md#targets-for-rays-mtf-and-zernike-terms) defines them.
+The operands of `lens.merit` take the same kinds and settings, with a
+`target` and a `weight`:
+
+```json
+"merit": {"operands": [
+  {"kind": "ray_incidence", "surface": 3, "pupil_y": 1.0, "target": 0.3, "weight": 0.01},
+  {"kind": "mtf_average", "field": 1, "frequency": 50, "target": 0.6, "weight": 0.001}
+]}
+```
+
+If a target has no value on the starting lens, for example because its ray
+misses a surface, the request is a 400 that names the target and says why.
+
 A surface whose `material` is a model glass, `"MODEL:<nd>:<vd>"`, may list
 `glass_nd` and `glass_vd` among its `variables`; they stay inside the
 catalog glass map. It may also be a glass of the user's imported catalogs

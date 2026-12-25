@@ -367,7 +367,9 @@ same properties:
   image height, RMS spot (about the centroid) and RMS wavefront (piston and
   tilt removed), lateral colour;
 - axial colour;
-- the Seidel sums S-I to S-V.
+- the Seidel sums S-I to S-V;
+- one real ray at any surface, the MTF at a frequency, and a Zernike term
+  (next section).
 
 `tests/test_merit.py` checks them against closed forms:
 - a defocused perfect lens: RMS spot a / sqrt 2, RMS wavefront
@@ -380,6 +382,64 @@ same properties:
 Optimizing reaches two closed-form designs. Minimising S-I alone reaches
 Coddington's minimum-spherical bending q = 2(n^2 - 1)/(n + 2) within
 1 %. A telecentricity constraint puts the stop at the front focal plane.
+
+### Targets for rays, MTF and Zernike terms
+
+`optics/targets.py` gives the value of any constraint or operand on one
+state of a lens; the optimizer, the merit report and scripts all use it.
+`target_value(target, lens, configuration)` evaluates a single one, and
+`LensState(lens).value(target)` many on the same lens, sharing the rays and
+wavefronts they need.
+
+- **Rays.** One ray is chosen by its field, wavelength (the reference
+  wavelength unless given) and the point where it crosses the aperture stop,
+  `pupil_x` and `pupil_y`, as fractions of the stop's radius: (0, 0) is the
+  chief ray. The ray is aimed at the real stop. At a surface, or at the image
+  when none is given, in that surface's own coordinates (tilts included):
+  - `ray_x`, `ray_y`, `ray_z`: where it meets the surface, from the vertex;
+  - `ray_dir_x`, `ray_dir_y`, `ray_dir_z`: its direction cosines after the
+    surface;
+  - `ray_incidence`, `ray_refraction`: the angles between the surface normal
+    and the ray before and after it, 0 to 90 degrees. At a mirror both are the
+    angle of incidence.
+- **MTF.** `mtf_tangential`, `mtf_sagittal` and `mtf_average` (the mean of the
+  two) at a frequency in cycles/mm in the image: what the MTF analysis
+  computes for the same field, by the same method, for all the wavelengths
+  with their weights or for a single one.
+- **Zernike.** `zernike` is the coefficient of one term, Z1 to Z37 in Noll's
+  order and normalisation as in the Zernike analysis, in waves of its
+  wavelength, with W = path(chief ray) - path(ray). The unit circle is the
+  aperture stop. The fit is by least squares over the pupil's area at Gauss
+  points; the analysis fits a square grid and approaches the same values as
+  its grid is refined.
+
+**Clear apertures.** As in Code V, only the stop limits the beam while
+optimizing, so a target's value is that of the unvignetted pupil. Where a
+clear aperture cuts the beam, the MTF panel shows the MTF of what passes and
+the two differ; fields with vignetting factors are vignetted in both.
+
+**Rays that fail.** A target has a value or raises an error that says what
+failed; nothing stands in for a missing value. A ray target fails when its
+ray misses a surface up to the one asked about, or is totally reflected
+there; what happens after that surface does not matter. The optimizer refuses
+a step to a lens on which a target has no value, and a starting lens that has
+one. The MTF and Zernike terms are those of the part of the pupil that
+passes, as in the analyses, and fail when nothing passes (Zernike also when
+too few rays pass to fit all 37 terms). When only part of the pupil passes,
+Zernike coefficients depend on how it is sampled and are a poor target.
+
+**Derivatives** are finite differences, as for every other property. Rays,
+Zernike terms and the MTF are smooth in the lens parameters. The one
+exception is the MTF where the OTF passes through zero: its modulus has a
+corner there, and an optimizer holding an MTF near zero can stall. Aim for
+frequencies where the design's MTF is well above zero.
+
+`tests/test_merit_targets.py` checks every kind against closed forms
+(diffraction-limited and defocused MTF, a defocus Zernike term, the lens
+equations of a ray), against the analyses, in zoom configurations, its
+derivatives against central differences, and that optimizing on it reaches
+its target. `tests/test_reference_targets.py` checks them against Optiland
+(VALIDATION.md).
 
 ### Desensitizing and glass substitution
 
