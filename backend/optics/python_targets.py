@@ -42,6 +42,7 @@ import math
 import os
 import platform
 import threading
+import time
 import traceback
 import unicodedata
 from pathlib import Path
@@ -323,35 +324,46 @@ def _stop_thread(thread: int) -> None:
 
 
 def _within_time_limit(run: Callable[[], Any], seconds: float) -> Any:
-    """The result of ``run``; _Stop when it takes longer. It is stopped
-    between two steps of Python code, so not inside one long call of a
-    library, and not for good when it catches every exception."""
-    thread, over = threading.get_ident(), threading.Event()
-    sent = threading.Event()
+    """
+    The result of ``run``; _Stop when it takes longer. It is stopped between
+    two steps of Python code, so not inside one long call of a library, and
+    not for good when it catches every exception.
+
+    A stop can arrive at any step of this thread, so its part here is made of
+    steps that can be repeated, and it takes no lock: an exception just after
+    a lock is taken, before the ``with`` block begins, leaves it locked.
+
+    A stop that was sent must also arrive. Until it does, Python up to 3.12
+    runs no loop of the process at full speed, and 3.11, under coverage or a
+    debugger, lets no other thread enter a function. So it is not taken back
+    (a null exception leaves that state for good), and this thread polls
+    instead of blocking until the other one is done.
+    """
+    thread, gate = threading.get_ident(), threading.Lock()
+    sent: list[bool] = []
+    ended: list[bool] = []
+    gate.acquire()
 
     def watch() -> None:
         wait = seconds
-        while not over.wait(wait):
-            sent.set()
+        while not gate.acquire(timeout=wait):  # until this thread is done
+            sent.append(True)
             _stop_thread(thread)
             wait = 0.5  # again, if the code caught it
+        ended.append(True)
 
     def settle() -> None:
-        """No _Stop is on its way when this returns. One that is gets the
-        chance to arrive here. It is not taken back with a null exception:
-        up to Python 3.12 that leaves the interpreter's flag for pending work
-        set, which slows every loop, and on 3.11 a traced function (coverage,
-        a debugger) then never starts."""
-        while True:
-            try:
-                over.set()
-                watcher.join()
-                if sent.is_set():
-                    for _ in range(100):  # it arrives between two rounds
-                        pass
-                return
-            except _Stop:
-                continue
+        """No stop is sent any more, and none is on its way."""
+        try:
+            gate.release()
+        except RuntimeError:  # it was already
+            pass
+        while not ended:
+            time.sleep(0)
+        if sent:
+            for _ in range(100):  # it arrives between two rounds
+                pass
+        watcher.join()
 
     watcher = threading.Thread(target=watch, daemon=True)
     try:
@@ -361,7 +373,12 @@ def _within_time_limit(run: Callable[[], Any], seconds: float) -> Any:
         finally:
             settle()
     except _Stop:
-        settle()  # it may have come before the one above began
+        while True:
+            try:
+                settle()
+                break
+            except _Stop:
+                continue
         raise
 
 

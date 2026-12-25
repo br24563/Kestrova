@@ -341,25 +341,38 @@ class TestErrors:
         assert [value(returning("lens.efl")) for _ in range(20)]
         assert calls == []
 
-    def test_a_stop_at_the_last_moment_does_not_escape(self):
-        """Functions that end just as their time runs out: each gives its
-        value or is stopped, and no stop arrives later."""
-        stopped = 0
-        for k in range(120):
-            end = time.perf_counter() + 0.01 + (k % 40) * 1e-3
+    def test_a_stop_at_the_last_moment_does_not_escape(self, monkeypatch):
+        """Functions that end while the stop is sent, or have ended already:
+        each gives its value or is stopped, and none is stopped later."""
+        send, now = pt._stop_thread, []
 
-            def run():
-                while time.perf_counter() < end:
-                    pass
-                return "done"
+        def before(thread):
+            now.append(1)
+            time.sleep(0.002)  # it returns meanwhile
+            send(thread)
 
+        def after(thread):
+            send(thread)
+            now.append(1)
+
+        def run():
+            while not now:
+                pass
+            return "done"
+
+        results = []
+        threads = threading.active_count()
+        for k in range(100):
+            now.clear()
+            monkeypatch.setattr(pt, "_stop_thread", (before, after)[k % 2])
             try:
-                assert pt._within_time_limit(run, 0.02) == "done"
+                results.append(pt._within_time_limit(run, 0.001))
             except pt._Stop:
-                stopped += 1
+                results.append("stopped")
             for _ in range(1000):
                 pass
-        assert 0 < stopped < 120
+        assert set(results) <= {"done", "stopped"}
+        assert threading.active_count() == threads
 
 
 # -- consent ------------------------------------------------------------------
