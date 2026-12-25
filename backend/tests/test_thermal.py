@@ -8,8 +8,10 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from optics.thermal import (
+from optics.thermal.analysis import (
     ThermalAnalyzer, thermal_defocus, athermalization_check, temperature_sweep,
+)
+from optics.thermal import (
     ThermalProperties, get_thermal_properties, index_at_temperature
 )
 from optics.models import OpticalSystem, ThinLens, Object, ImagePlane, AnalysisSettings

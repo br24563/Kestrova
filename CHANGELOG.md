@@ -43,6 +43,47 @@ Project files are now **format 3**; 0.7.1 and earlier do not open them.
   of them was an edge thickness. It now always shows what the optimizer
   holds.
 
+### Removed (component model): scripts may need a change
+- `OpticalSystem`, the engine's internal model of a lens as components at
+  positions along the axis, is no longer part of the Python API (ROADMAP.md,
+  Decision 18). The functions `optics` exports take lens data
+  (`optics.LensData`) in its place and give the same values. The app, its
+  files and saved projects do not change. Importing a removed name fails with
+  a message that names its replacement.
+- To move a script over:
+  - `lens.system()` is gone. Pass the lens data:
+    `optics.seidel_analysis(lens.system())` becomes
+    `optics.seidel_analysis(lens.data)`. A parameter given by name is now
+    `lens`, not `system`.
+  - Write an `OpticalSystem(components=[...])` as
+    `LensData(surfaces=[LensSurface(...), ...])`, one row per surface, each
+    with the thickness to the next. A `ThickLens` is two rows, a `ThinLens` a
+    row with `surface_type="paraxial"` and a `focal_length`, a `Mirror` a row
+    with `material="MIRROR"`, an `ApertureStop` a row with `is_stop=True`. The
+    `Object` is `object_distance` with `object_height` or `field_angle`; the
+    `ImagePlane` is where the last thickness ends.
+    `optics.lens_data.from_system` converts a system you already have, for as
+    long as the internal model exists.
+  - `add_component`, `update_component` and the other component functions:
+    edit `lens.surfaces`, or use `optics.set_parameter`.
+  - `create_default_system`: open a sample, `kestrova.sample(...)`.
+  - `validate_system`: `LensData` checks its values when it is built, and
+    `optics.resolve` says what cannot be solved.
+  - `RayTraceCache`: `optics.trace_rays_batched`.
+  - `ThermalAnalyzer`, `thermal_defocus`, `athermalization_check` and
+    `temperature_sweep` of `optics.thermal`: `lens.environment(...)`, or
+    `optics.environment.environment_table`. Its `focus_shift` is from the
+    image plane; subtract the value at 20 °C for the change. The old functions
+    knew only whole thick and thin lenses, and gave no focus shift for a lens
+    made of surfaces.
+  - `generate_lens_drawing`, `generate_iso10110_drawing` and `generate_bom` of
+    `optics.io`: `lens.drawings()`, or
+    `optics.io.element_drawing.element_drawings`.
+  - `lens.optimize` refuses `merit=`, a function of the internal model. Set
+    `lens.data.merit`.
+- New exports of `optics`: `LensData`, `LensSurface`, `FieldPoint`, `resolve`,
+  `get_parameter` and `set_parameter`. A test holds the list of public names.
+
 ### Added (standard plots)
 - **Footprint** tab: where the beams of the chosen fields and wavelengths
   meet any surface or the image, in any configuration, with the clear

@@ -67,7 +67,8 @@ As of version 0.7.1 (December 2026). Details and citations are in the research r
   standards modules, and the unused AI endpoints are gone; the AI
   assistant, optimizer and tolerancer all work on lens data. The last
   three unused modules, `surfaces.py`, `mechanical.py` and
-  `glass_optimization.py`, are removed as well (Decision 18).
+  `glass_optimization.py`, are removed as well (Decision 18), and
+  `OpticalSystem` is no longer public.
 - Save projects as lens data. **Done:** projects keep the lens with its
   variables, solves, pickups, constraints and merit function.
 - Add a licence. **Done:** Apache-2.0 (LICENSE, NOTICE).
@@ -437,7 +438,9 @@ Required for 1.0:
 - **Event loop.** Move CPU-bound work in async endpoints off the event
   loop.
 - **Engine API.** Remove the legacy modules and stop exporting
-  `OpticalSystem` (Decision 18).
+  `OpticalSystem` (Decision 18): **done** (December 2026). The public
+  functions take lens data; the component model stays inside the engine
+  and the HTTP API ([ARCHITECTURE.md](./ARCHITECTURE.md#the-public-python-api)).
 
 Not required for 1.0:
 
