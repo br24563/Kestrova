@@ -11,16 +11,16 @@ import type {
   LensConstraintStatus,
   LensData,
 } from "../../types";
-import { SURFACE_CONSTRAINTS } from "../../types";
 import {
-  FIELD_PROPERTIES,
   PROPERTY_LABELS,
   fromDisplayValue,
   isLengthProperty,
+  settingsFor,
   showValue,
   toDisplayValue,
   unitLabel,
 } from "./properties";
+import { TargetSettings } from "./TargetSettings";
 
 export const CONSTRAINT_LABELS = PROPERTY_LABELS;
 
@@ -85,21 +85,10 @@ export function ConstraintsEditor({
     if (!Number.isFinite(v)) return null;
     return fromDisplayValue(c.kind, v, displayUnit);
   };
-  const fieldCount = lens.fields?.length ?? 3;
 
   const changeKind = (k: number, kind: LensConstraintKind) => {
     const c = constraints[k];
-    const needsSurface = SURFACE_CONSTRAINTS.includes(kind);
-    // default: the first surface with glass after it (an element's front)
-    const firstGlass = lens.surfaces.findIndex(
-      (s) => s.material !== null && s.material !== "MIRROR",
-    );
-    set(k, {
-      ...c,
-      kind,
-      surface: needsSurface ? (c.surface ?? Math.max(firstGlass, 0)) : null,
-      field: FIELD_PROPERTIES.includes(kind) ? (c.field ?? null) : null,
-    });
+    set(k, { ...c, ...settingsFor(kind, c, lens) });
   };
 
   const changeMode = (k: number, mode: "target" | "limits") => {
@@ -146,9 +135,7 @@ export function ConstraintsEditor({
           <thead className="bg-gray-50 text-gray-600">
             <tr>
               <th className="px-1 py-0.5 text-left font-medium">Property</th>
-              <th className="px-1 py-0.5 text-left font-medium">
-                Surface / field
-              </th>
+              <th className="px-1 py-0.5 text-left font-medium">Measured at</th>
               {multi && (
                 <th className="px-1 py-0.5 text-left font-medium">
                   Configuration
@@ -190,46 +177,13 @@ export function ConstraintsEditor({
                       ))}
                     </select>
                   </td>
-                  <td className="px-1 w-14">
-                    {SURFACE_CONSTRAINTS.includes(c.kind) ? (
-                      <input
-                        aria-label={`Constraint ${k + 1} surface`}
-                        type="number"
-                        min={0}
-                        value={c.surface ?? 0}
-                        onChange={(e) =>
-                          set(k, {
-                            ...c,
-                            surface: parseInt(e.target.value, 10),
-                          })
-                        }
-                        className="w-12 border border-gray-200 rounded px-1 text-right"
-                      />
-                    ) : FIELD_PROPERTIES.includes(c.kind) ? (
-                      <select
-                        aria-label={`Constraint ${k + 1} field`}
-                        value={c.field == null ? "last" : String(c.field)}
-                        onChange={(e) =>
-                          set(k, {
-                            ...c,
-                            field:
-                              e.target.value === "last"
-                                ? null
-                                : parseInt(e.target.value, 10),
-                          })
-                        }
-                        className="bg-transparent text-xs py-0.5"
-                      >
-                        <option value="last">Last field</option>
-                        {Array.from({ length: fieldCount }, (_, i) => (
-                          <option key={i} value={i}>
-                            Field {i + 1}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="text-gray-300">—</span>
-                    )}
+                  <td className="px-1">
+                    <TargetSettings
+                      label={`Constraint ${k + 1}`}
+                      target={c}
+                      lens={lens}
+                      onChange={(patch) => set(k, { ...c, ...patch })}
+                    />
                   </td>
                   {multi && (
                     <td className="px-1">

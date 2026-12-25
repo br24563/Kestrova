@@ -7,7 +7,7 @@
  */
 import { useState } from "react";
 import { lensMerit } from "../../api";
-import { SURFACE_CONSTRAINTS, fmtLen } from "../../types";
+import { fmtLen } from "../../types";
 import type {
   LengthUnit,
   LensConstraintKind,
@@ -17,12 +17,14 @@ import type {
   Operand,
 } from "../../types";
 import {
-  FIELD_PROPERTIES,
+  MTF_PROPERTIES,
   PROPERTY_LABELS,
   fromDisplayValue,
+  settingsFor,
   showValue,
   unitLabel,
 } from "./properties";
+import { TargetSettings } from "./TargetSettings";
 
 export const DEFAULT_MERIT: MeritSpec = {
   kind: "transverse",
@@ -48,7 +50,6 @@ export function MeritPanel({
   const [error, setError] = useState<string | null>(null);
   const configs = lens.configuration_names ?? [];
   const multi = configs.length > 1;
-  const fieldCount = lens.fields?.length ?? 3;
 
   const set = (patch: Partial<MeritSpec>) => {
     setReport(null);
@@ -226,9 +227,7 @@ export function MeritPanel({
           <thead className="bg-gray-50 text-gray-600">
             <tr>
               <th className="px-1 py-0.5 text-left font-medium">Operand</th>
-              <th className="px-1 py-0.5 text-left font-medium">
-                Surface / field
-              </th>
+              <th className="px-1 py-0.5 text-left font-medium">Measured at</th>
               {multi && (
                 <th className="px-1 py-0.5 text-left font-medium">
                   Configuration
@@ -253,14 +252,8 @@ export function MeritPanel({
                       onChange={(e) => {
                         const kind = e.target.value as LensConstraintKind;
                         setOperand(k, {
-                          kind,
-                          surface: SURFACE_CONSTRAINTS.includes(kind)
-                            ? (o.surface ?? 0)
-                            : null,
-                          field: FIELD_PROPERTIES.includes(kind)
-                            ? (o.field ?? null)
-                            : null,
-                          target: 0,
+                          ...settingsFor(kind, o, lens),
+                          target: MTF_PROPERTIES.includes(kind) ? 1 : 0,
                         });
                       }}
                       className="bg-transparent text-xs py-0.5"
@@ -273,43 +266,12 @@ export function MeritPanel({
                     </select>
                   </td>
                   <td className="px-1">
-                    {SURFACE_CONSTRAINTS.includes(o.kind) ? (
-                      <input
-                        aria-label={`Operand ${k + 1} surface`}
-                        type="number"
-                        min={0}
-                        value={o.surface ?? 0}
-                        onChange={(e) =>
-                          setOperand(k, {
-                            surface: parseInt(e.target.value, 10),
-                          })
-                        }
-                        className="w-12 border border-gray-200 rounded px-1 text-right"
-                      />
-                    ) : FIELD_PROPERTIES.includes(o.kind) ? (
-                      <select
-                        aria-label={`Operand ${k + 1} field`}
-                        value={o.field == null ? "last" : String(o.field)}
-                        onChange={(e) =>
-                          setOperand(k, {
-                            field:
-                              e.target.value === "last"
-                                ? null
-                                : parseInt(e.target.value, 10),
-                          })
-                        }
-                        className="bg-transparent text-xs py-0.5"
-                      >
-                        <option value="last">Last field</option>
-                        {Array.from({ length: fieldCount }, (_, i) => (
-                          <option key={i} value={i}>
-                            Field {i + 1}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="text-gray-300">—</span>
-                    )}
+                    <TargetSettings
+                      label={`Operand ${k + 1}`}
+                      target={o}
+                      lens={lens}
+                      onChange={(patch) => setOperand(k, patch)}
+                    />
                   </td>
                   {multi && (
                     <td className="px-1">

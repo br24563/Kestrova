@@ -21,9 +21,10 @@ from typing import Optional
 
 from pydantic import TypeAdapter
 
+from optics.lens_data import Constraint
+
 from .lens_commands import (
     AnalyzeCommand,
-    ConstraintSpec,
     DeleteSurfaceCommand,
     DesignCommand,
     DiagnoseCommand,
@@ -290,13 +291,28 @@ class LensCommandParser:
                 if kind == "magnification"
                 else _length(m.group(2), m.group(3))
             )
-            constraints.append(ConstraintSpec(kind=kind, target=value))
+            constraints.append(Constraint(kind=kind, target=value))
         m = re.search(
             rf"\b(?:f\s*/\s*#?|f-number|f number)\s*(?:of|at|=|to)?\s*({_NUM})", low
         )
         if m:
             constraints.append(
-                ConstraintSpec(kind="working_f_number", target=float(m.group(1)))
+                Constraint(kind="working_f_number", target=float(m.group(1)))
+            )
+        # "MTF above 0.4 at 50 lp/mm": at least that, at the last field
+        for m in re.finditer(
+            r"\b(?:(?P<which>tangential|sagittal)\s+)?mtf\s*"
+            r"(?:of|above|over|at least|>=?|=|to)?\s*"
+            rf"(?P<value>{_NUM})\s*at\s+(?P<nu>{_NUM})\s*"
+            r"(?:lp|cycles|c|line pairs)\s*(?:/|per)\s*mm",
+            low,
+        ):
+            constraints.append(
+                Constraint(
+                    kind=f"mtf_{m.group('which') or 'average'}",  # type: ignore[arg-type]
+                    minimum=float(m.group("value")),
+                    frequency=float(m.group("nu")),
+                )
             )
         return OptimizeCommand(variables=variables, constraints=constraints)
 
@@ -412,11 +428,19 @@ SCHEMA_PROMPT = (
     "object_at_infinity, object_height, field_angle, wavelengths, and one "
     "aperture: entrance_pupil_diameter, image_f_number (focal length / pupil), "
     "working_f_number, image_na or object_na}; analyze; optimize {variables: [{surface, parameter}], "
-    "constraints: [{kind, target}]}; explain; diagnose; design "
+    "constraints: [{kind, and target or minimum and/or maximum}], targets: "
+    "[{kind, target, weight}]}; explain; diagnose; design "
     "{magnification, wavelength, aperture_diameter}. Parameters: radius, "
     "thickness, conic, semi_diameter, focal_length, asphere_4 ... asphere_20, "
-    "decenter_x, decenter_y, tilt_x, tilt_y. Lengths in metres, angles in "
-    "radians. Return ONLY the JSON array."
+    "decenter_x, decenter_y, tilt_x, tilt_y. Kinds of constraint and target: "
+    "efl, bfl, working_f_number, magnification, total_track, center_thickness "
+    "and edge_thickness {surface}, distortion, image_height, spot_rms and "
+    "wavefront_rms {field}, ray_x, ray_y, ray_dir_x, ray_dir_y, ray_incidence "
+    "and ray_refraction {surface (null = image), field, wavelength, pupil_x, "
+    "pupil_y (fractions of the stop's radius)}, mtf_tangential, mtf_sagittal "
+    "and mtf_average {field, frequency (cycles/mm)}, zernike {field, term "
+    "(Noll)}; field and wavelength are indices from 0. Lengths in metres, "
+    "angles in radians. Return ONLY the JSON array."
 )
 
 
