@@ -355,9 +355,9 @@ B4 is a check, made alongside.
 - **B2. Merit-function targets.** Real-ray data at any surface (position,
   direction, angles), MTF at chosen frequencies and fields, and Zernike
   terms: **done** (December 2026), checked against closed forms and Optiland
-  (VALIDATION.md). Left: user-defined targets written in Kestrova's Python
-  scripting, run as Decision 17 says. Further targets are added when
-  real designs need them. The legacy modules go before B2 touches the
+  (VALIDATION.md). User-defined targets in Python, run as Decision 17 says:
+  **done** (December 2026), checked against the built-in targets and a
+  closed form. Further targets are added when real designs need them. The legacy modules go before B2 touches the
   merit code (Decision 18).
 - **B5. Standard plots.** Footprint, line spread function and distortion
   grid, which reports are expected to show: **done** (December 2026),

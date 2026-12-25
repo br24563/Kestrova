@@ -50,6 +50,8 @@ print(lens.efl * 1e3, "mm, F/", lens.f_number)
 | `lens.footprint(surface, fields=None, wavelengths=None)` | Where the beams meet a surface (m), and where rays are lost. |
 | `lens.seidel()` | Third-order aberrations and Seidel sums. |
 | `lens.merit()` | The merit function report. |
+| `lens.python_target(name, code)` | Add or replace a merit target written in Python, for operands and constraints of kind `"python"`. |
+| `ks.approve_python_target(code)` | Let exactly this code run on this computer, with all your rights. Read it first. |
 | `lens.optimize(max_iterations=100)` | Damped least squares over the variables and constraints. Updates the lens. |
 | `lens.global_search(starts=16)` | Multi-start global search. Returns the distinct solutions as Lens objects. |
 | `lens.tolerance(tolerances=None, trials=20000)` | Sensitivity and Monte Carlo analysis (uses `lens.default_tolerances()` when none are given). |
@@ -91,6 +93,29 @@ for s in ks.samples():
     print(f"{s['id']:28s} EFL {L.efl * 1e3:9.3f} mm  F/{L.f_number:.2f}")
 ```
 
+Optimize with a merit target of your own
+([OPTICS.md](./OPTICS.md#targets-written-in-python) lists what it can read):
+
+```python
+from optics.lens_data import Operand
+
+code = """
+def target(lens):
+    spots = [lens.spot_rms(k) for k in range(lens.num_fields)]
+    return max(spots) / min(spots)
+"""
+ks.approve_python_target(code)
+lens.python_target("even spots", code)
+lens.data.merit.operands.append(
+    Operand(kind="python", function="even spots", target=1, weight=1e-6)
+)
+lens.optimize()
+```
+
+Approve code you wrote or have read, not whatever a file brings: there is no
+sandbox, and a script that approves `lens.data.python_targets` unread gives up
+the protection.
+
 ## The console
 
 - Every run starts fresh in its own process. It has `ks` (the kestrova
@@ -106,7 +131,7 @@ for s in ks.samples():
   It checks the loopback client, the Host header and the Origin, so a
   web site open in your browser cannot send it code.
 - To turn scripting off, set the environment variable
-  `KESTROVA_DISABLE_SCRIPTING=1`.
+  `KESTROVA_DISABLE_SCRIPTING=1`. It turns off Python targets too.
 
 ## Reports and drawings
 

@@ -286,7 +286,22 @@ loopback, or when `KESTROVA_DISABLE_SCRIPTING` is set.
 function (`lens.merit`) term by term. `image_rms` is the RMS spot (m) or
 RMS wavefront (waves). `/api/lens/optimize` returns `merit_report_before`
 and `merit_report`, and its `rms_spot_before` / `rms_spot_after` are the
-image term of the requested configuration.
+image term of the requested configuration. An operand whose Python code is
+not approved has `value` and `contribution` null and the reason in `not_run`;
+the merits that would include it are null.
+
+#### POST /api/python-targets/status, /approve, /withdraw
+
+`status`: `{ "targets": [{"name", "code"}] }` → `{ "targets": [{"name",
+"approved", "problem"}] }`: whether the user has approved each code on this
+computer, and why one cannot be approved (`problem`, else null). Runs nothing.
+
+`approve` and `withdraw`: `{"name", "code"}` → `{"name", "approved",
+"problem"}`. `approve` lets exactly this code run on this computer, with all
+the user's rights ([OPTICS.md](OPTICS.md#targets-written-in-python)). It
+belongs behind a user's click beside the code. It checks the syntax (400 with
+the line) and runs nothing. Both are refused (403) under the same conditions
+as `/api/script/run`.
 
 #### POST /api/lens/configurations
 
@@ -356,6 +371,11 @@ The operands of `lens.merit` take the same kinds and settings, with a
   {"kind": "mtf_average", "field": 1, "frequency": 50, "target": 0.6, "weight": 0.001}
 ]}
 ```
+
+A function of the lens's own: `python`, with `function`, the name of one of
+its `python_targets` (`[{"name", "code"}]`, code that defines
+`target(lens)`). If its code is not approved on this computer, or runs for
+more than 30 seconds, the request is a 403 that names it.
 
 If a target has no value on the starting lens, for example because its ray
 misses a surface, the request is a 400 that names the target and says why.
@@ -481,7 +501,8 @@ for an unknown id.
 #### POST /api/lens/constraints
 
 `{ "lens" }` → `{"constraints": [...]}`, each with its current `value` and
-`satisfied`.
+`satisfied`; null, with the reason in `not_run`, where Python code is not
+approved.
 
 #### POST /api/lens/snap-glasses
 
@@ -776,6 +797,8 @@ All endpoints return standard HTTP status codes:
 
 - `200`: Success
 - `400`: Bad request (invalid parameters)
+- `403`: Refused: a request from another web site, or Python code that is not
+  approved or took too long
 - `404`: Not found
 - `500`: Internal server error
 
@@ -792,9 +815,14 @@ The API is meant for the user's own computer:
 
 - It has no authentication or rate limiting. Run it on 127.0.0.1, as the
   launchers and the desktop app do, and do not expose it on a network.
-- `/api/script/run` executes Python. It answers only requests whose
-  client, Host header and Origin are all this computer's loopback
-  (127.0.0.1, ::1, localhost). Setting `KESTROVA_DISABLE_SCRIPTING`
-  turns it off.
-- CORS allows any origin, so a web page open in the same browser can
-  call the other endpoints of a locally running engine.
+- `/api` answers no other web site (403). The Host header must be localhost
+  or an IP address, which stops DNS rebinding. An Origin must be this
+  computer's or the server's own, and a request that a browser marks as
+  coming from another site is refused. No CORS headers are sent. Programs
+  that send no Origin, such as curl or Python, are not affected.
+- `/api/script/run` executes Python, and `/api/python-targets/approve` lets
+  Python targets run, in every request that evaluates the lens. Both answer
+  only requests whose client, Host header and Origin are all this
+  computer's loopback (127.0.0.1, ::1, localhost). Setting
+  `KESTROVA_DISABLE_SCRIPTING` turns both off, and approved targets too.
+- Neither runs in a sandbox: the code has all the user's rights.

@@ -32,7 +32,7 @@ The schema of each version is committed in
 | 0       | before versioning | The bare `lens` object with no envelope. Read and upgraded; never written.  |
 | 1       | 0.6.0             | The envelope above, with the lens model of 0.5.0.                           |
 | 2       | 0.7.1             | The aperture can be given as an F-number or NA; user glasses (`GLASS:...`). |
-| 3       | unreleased        | Merit targets for rays at any surface, MTF and Zernike terms.               |
+| 3       | unreleased        | Merit targets for rays at any surface, MTF and Zernike terms, and in Python. |
 
 **Format 2 is frozen from Kestrova 0.7.1. Format 3 is not released yet:
 until it is, further changes to the lens model share it.**
@@ -60,6 +60,15 @@ gives their definitions):
   `pupil_x`, `pupil_y`, `frequency` (cycles/mm) and `term` (Noll's index).
   A setting is null where it is not given or does not apply. A ray target
   with a null `surface` is on the image surface.
+- **Targets written in Python.** The lens's `python_targets` is a list of
+  `{name, code}`: names are unique and at most 60 characters, the code at
+  most 20,000. A target of kind `python` names one of them in `function`
+  (null for every other kind).
+
+**Code in a project is never permission to run it.** The format has no field
+for approval: whether the user has approved this exact code on this computer
+is kept outside the project ([OPTICS.md](OPTICS.md#targets-written-in-python)). Another program that
+reads the format must ask its user before running the code.
 
 ## Rules
 

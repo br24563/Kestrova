@@ -79,7 +79,7 @@ on one area, run its file, e.g. `pytest tests/test_cad_layout.py`.
 |----------|--------|
 | `KESTROVA_DATA_DIR` | Folder for saved projects (SQLite), and in the desktop app the engine log and Numba cache. Default: `backend/` when run from source; the platform's user-data folder (`%APPDATA%\Kestrova`, `~/Library/Application Support/Kestrova`, `~/.local/share/kestrova`) in the desktop app |
 | `KESTROVA_FRONTEND_DIR` | Built interface for the backend to serve (default: the bundled copy in the desktop app, else `frontend/dist`) |
-| `KESTROVA_DISABLE_SCRIPTING` | Any value turns the script console's `/api/script/run` off |
+| `KESTROVA_DISABLE_SCRIPTING` | Any value turns the script console's `/api/script/run` and merit targets written in Python off |
 | `KESTROVA_PYTHON` | Python the desktop shell uses to run the backend in development |
 | `OPTICS_NO_NUMBA` | Any value turns the compiled ray trace off (the NumPy path gives the same results) |
 | `NUMBA_CACHE_DIR` | Where Numba caches compiled kernels. The frozen engine sets it to `$KESTROVA_DATA_DIR/numba-cache` |

@@ -1,7 +1,8 @@
 /**
  * The lens's merit targets written in Python: their names, their code, and
- * whether it is approved on this computer. Code typed here is approved with
- * the button beside it; a change asks again.
+ * whether it is approved on this computer. Code written here is approved with
+ * the button beside it, code that came with the lens in the dialog that shows
+ * all of it. A change has to be approved again.
  */
 import { useState } from "react";
 import type { LensData, PythonTarget } from "../../types";
@@ -40,6 +41,7 @@ function Row({
   target,
   index,
   approval,
+  own,
   onCode,
   onRename,
   onRemove,
@@ -49,6 +51,7 @@ function Row({
   target: PythonTarget;
   index: number;
   approval: Approval | undefined;
+  own: boolean;
   onCode: (code: string) => void;
   onRename: (name: string) => boolean;
   onRemove: () => void;
@@ -102,7 +105,7 @@ function Row({
               title={RIGHTS_WARNING}
               className="px-2 py-0.5 text-xs bg-amber-600 text-white rounded hover:bg-amber-700 disabled:opacity-40"
             >
-              Approve this code
+              {own ? "Approve this code" : "Read and approve…"}
             </button>
           )}
           <button
@@ -147,7 +150,8 @@ export function PythonTargetsPanel({
   const targets = lens.python_targets ?? [];
   const change = (next: LensData) => {
     next.python_targets?.forEach((t, i) => {
-      if (t.code !== targets[i]?.code) approvals.written(t.code);
+      if (t.code !== targets[i]?.code)
+        approvals.edited(targets[i]?.code, t.code);
     });
     onChange(next);
   };
@@ -171,6 +175,7 @@ export function PythonTargetsPanel({
           target={t}
           index={i}
           approval={approvals.of(t.code)}
+          own={approvals.isOwn(t.code)}
           onCode={(code) => change(setPythonCode(lens, i, code))}
           onRename={(name) => {
             const next = renamePythonTarget(lens, i, name);
@@ -180,7 +185,9 @@ export function PythonTargetsPanel({
           onRemove={() => onChange(removePythonTarget(lens, i))}
           onApprove={(code) => {
             if (code !== t.code) change(setPythonCode(lens, i, code));
-            approvals.approve([{ name: t.name, code }]);
+            const target = { name: t.name, code };
+            if (approvals.isOwn(code)) approvals.approve([target]);
+            else approvals.review(target);
           }}
           onWithdraw={() => approvals.withdraw(t)}
         />

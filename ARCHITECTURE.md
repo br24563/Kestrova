@@ -120,7 +120,15 @@ it in a freshly spawned process with a time limit, and returns the
 printed output, the traceback and the resulting lens. The endpoint
 refuses any request that does not come from this computer: it checks
 the client address, the Host header (against DNS rebinding) and the
-Origin (so other web sites cannot post scripts).
+Origin (so other web sites cannot post scripts). The rest of `/api` refuses
+other web sites too (`RefuseOtherSites` in `api/main.py`).
+
+Merit targets written in Python run in the engine's own process, where the
+optimizer needs them. `optics/python_targets.py` is the only module of the
+engine that executes a lens's code, and it checks the user's approval each
+time. Approvals are kept in the data folder, by a hash of the code and the
+computer's name, never in a project. `TargetNotRun` is not a `ValueError`, so
+no search takes an unapproved target for a lens that failed.
 
 ## AI layer
 

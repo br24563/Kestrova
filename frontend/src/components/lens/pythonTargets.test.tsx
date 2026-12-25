@@ -187,6 +187,17 @@ describe("a lens that brings Python code", () => {
     expect(screen.getByTestId("merit-report").textContent).toMatch(
       /RMS spot 10.*merit unknown: a Python target was not run/,
     );
+    // It is approved only where all of it is shown, changed here or not.
+    const code = screen.getByLabelText("Python target 1 code");
+    fireEvent.change(code, { target: { value: "x = 1\n" + CODE } });
+    fireEvent.blur(code);
+    await waitFor(() => expect(sent("status")).toHaveLength(2));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByText("Read and approve…"));
+    expect(screen.getByRole("dialog").textContent).toMatch(/x = 1/);
+    expect(sent("approve")).toHaveLength(0);
+    fireEvent.click(screen.getByText("Do not run it"));
+    now.open(lens([{ name: "mine", code: CODE }]));
     // the same code is not asked about again; other code is
     now.open({ ...now.lens, name: "again" });
     now.open(lens([{ name: "mine", code: CODE + "# changed\n" }]));

@@ -204,6 +204,7 @@ with `--targets` its cost with ray, Zernike and MTF targets in the merit.
 | Other programs | ray-optics and Optiland on every corpus lens and sample: first order to 1e-8, real rays to 1e-6 mm, at the d line | `test_reference_programs` |
 | Colour, wavefront, MTF | Optiland on every corpus lens and sample, at every design wavelength and field: real rays to 1e-6 mm, optical path difference to 1e-4 waves, FFT MTF to 0.005 | `test_reference_wavefront` |
 | Merit targets | Closed forms, the analyses, central differences, and optimizing to each target; Optiland for rays at every surface (1e-6 mm, 1e-8 rad), Zernike terms (1e-4 waves) and mono- and polychromatic MTF (0.005) | `test_merit_targets`, `test_reference_targets` |
+| Python targets | The built-in targets, repeated to the last bit and optimized to the same lens; a spherical mirror's axis crossing in closed form. Consent: code that leaves a file behind when it runs, through every endpoint and search, from hostile projects and other sites' requests | `test_python_targets` |
 | Desktop engine | User-data folder, the served interface, the free port and `KESTROVA_PORT` line, exiting when its input closes, the kernel cache folder | `test_desktop_backend`, `test_cad_layout` |
 
 Robustness tests (`test_edge_cases`, `test_numerical_stability`,

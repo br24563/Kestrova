@@ -6,6 +6,33 @@ All notable changes to this project will be documented in this file.
 
 Project files are now **format 3**; 0.7.1 and earlier do not open them.
 
+### Added (merit targets in Python)
+
+- Merit operands and constraints can use a function you write:
+  `target(lens)` gets a read-only view of the lens and returns a number.
+  They work with weights, limits, zoom configurations, global search and
+  glass substitution ([OPTICS.md](OPTICS.md#targets-written-in-python)).
+- **The code runs with all your rights; there is no sandbox.** It runs only
+  after you approve it. Opening a project that carries code shows all of it
+  and asks. If you refuse, the project works as before and the target is
+  reported as not run. An approval holds for that exact code on that
+  computer, and the project file says nothing about it.
+- Code in the editor needs the same approval, again after each change. The
+  assistant can neither write nor approve code.
+- An error in the code names the target and the line. A function that takes
+  more than 30 seconds is stopped.
+- Scripts: `lens.python_target(name, code)` and
+  `ks.approve_python_target(code)`.
+
+### Security
+
+- The API answers only this computer's own pages. It allowed every origin
+  before, so a web site open in the same browser could read and change your
+  projects. Requests from other sites, and those that reach it under a
+  host name other than localhost, now get a 403. **A front end of your
+  own that is served from anywhere but localhost no longer works.**
+- `KESTROVA_DISABLE_SCRIPTING` also turns off Python targets.
+
 ### Added (merit targets)
 
 - Twelve new kinds of merit operand and constraint, with the same weights,

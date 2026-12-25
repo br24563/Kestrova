@@ -3,7 +3,7 @@
  * them the user has approved on this computer. The engine decides what may
  * run (optics/python_targets.py); this only asks it and tells it.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   approvePythonTarget,
   pythonTargetStatus,
@@ -97,8 +97,19 @@ export interface PythonApprovals {
   /** Approve exactly this code. Only from the user's click beside it. */
   approve: (targets: PythonTarget[]) => Promise<void>;
   withdraw: (target: PythonTarget) => Promise<void>;
-  /** Code the user is typing here: approved beside the text, not asked. */
-  written: (code: string) => void;
+  /**
+   * The user changed `from` (undefined: a new target) into `code` here, so
+   * do not ask about it now.
+   */
+  edited: (from: string | undefined, code: string) => void;
+  /**
+   * Whether the user wrote this code here, or had approved what it was
+   * written from. Such code is approved with the button beside it; any other,
+   * changed here or not, only where all of it is shown.
+   */
+  isOwn: (code: string) => boolean;
+  /** Ask about this target. */
+  review: (target: PythonTarget) => void;
   error: string | null;
 }
 
@@ -112,6 +123,7 @@ export function usePythonApprovals(lens: LensData | null): PythonApprovals {
   const [asking, setAsking] = useState<PythonTarget[]>([]);
   const [error, setError] = useState<string | null>(null);
   const seen = useRef(new Set<string>());
+  const own = useRef(new Set<string>());
   const targets = lens?.python_targets ?? [];
   const key = JSON.stringify(targets);
 
@@ -164,10 +176,6 @@ export function usePythonApprovals(lens: LensData | null): PythonApprovals {
     }
   };
 
-  const written = useCallback((code: string) => {
-    seen.current.add(code);
-  }, []);
-
   return {
     of: (code) => known[code],
     asking,
@@ -177,7 +185,13 @@ export function usePythonApprovals(lens: LensData | null): PythonApprovals {
       await record(approvePythonTarget, list);
     },
     withdraw: (target) => record(withdrawPythonTarget, [target]),
-    written,
+    edited: (from, code) => {
+      seen.current.add(code);
+      if (from === undefined || own.current.has(from) || known[from]?.approved)
+        own.current.add(code);
+    },
+    isOwn: (code) => own.current.has(code) || known[code]?.approved === true,
+    review: (target) => setAsking([target]),
     error,
   };
 }

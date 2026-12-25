@@ -48,7 +48,7 @@ export function PythonConsentDialog({
         <p className="mt-2">
           {many
             ? `${targets.length} of its merit targets are`
-            : "A merit target of it is"}{" "}
+            : "One of its merit targets is"}{" "}
           written in Python and {many ? "have" : "has"} not been approved on
           this computer. {RIGHTS_WARNING}
         </p>

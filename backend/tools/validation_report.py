@@ -16,6 +16,8 @@ corpus or the reference results, and for each release.
 from __future__ import annotations
 
 import math
+import os
+import tempfile
 import warnings
 from datetime import date
 from pathlib import Path
@@ -404,6 +406,59 @@ def targets_section() -> list[str]:
     return lines
 
 
+def python_targets_section() -> list[str]:
+    """Merit targets written in Python: against the built-in ones on a real
+    lens, and a closed form. Approvals go to a temporary data folder."""
+    from optics import python_targets as pt
+    from optics.lens_data import Operand, optimize
+    from optics.targets import target_value
+    from tests import test_python_targets as t
+
+    before = os.environ.get("KESTROVA_DATA_DIR")
+    with tempfile.TemporaryDirectory() as folder:
+        os.environ["KESTROVA_DATA_DIR"] = folder
+        try:
+            equal = 0
+            for where in t.BUILT_IN:
+                rest = {k: v for k, v in where.items() if k != "kind"}
+                code = t.returning(f"lens.value({where['kind']!r}, **{rest!r})")
+                builtin = target_value(Operand(**where), t.triplet())
+                equal += t.value(code) == builtin
+
+            radius, height = 0.2, 0.05
+            cos = math.sqrt(1 - (height / radius) ** 2)
+            crossing = radius * (1 - 1 / (2 * cos))
+            code = t.TestValues.CROSSING
+            image = t.TestValues.mirror(0.1)
+            traced = 0.1 - abs(t.value(code, image))
+            lens = t.with_code(code, image)
+            lens.merit.image_weight = 0
+            found = -optimize(lens)["lens"].surfaces[0].thickness
+            assert pt.is_approved(code)
+        finally:
+            if before is None:
+                del os.environ["KESTROVA_DATA_DIR"]
+            else:
+                os.environ["KESTROVA_DATA_DIR"] = before
+    return [
+        "## Merit targets written in Python",
+        "",
+        "Functions of the lens's own, against the built-in targets on the Geiser "
+        "triplet, and against a closed form: a ray at height h that meets a concave "
+        "spherical mirror of radius R crosses the axis R (1 - 1/(2 cos t)) from the "
+        "vertex, sin t = h/R (here R = 200 mm, h = 50 mm). The function computes the "
+        "crossing from one ray (tests/test_python_targets.py).",
+        "",
+        "| Check | Expected | Kestrova |",
+        "| --- | --- | --- |",
+        f"| Kinds repeated to the last bit | {len(t.BUILT_IN)} | {equal} |",
+        f"| Crossing from the ray (mm) | {crossing * 1e3:.9f} | {traced * 1e3:.9f} |",
+        f"| Image distance after optimizing to it (mm) | {crossing * 1e3:.9f} | "
+        f"{found * 1e3:.9f} |",
+        "",
+    ]
+
+
 CLOSED_FORMS = [
     "## Closed forms",
     "",
@@ -496,7 +551,7 @@ def main() -> None:
         "",
     ]
     lines += published_section() + reference_section() + wavefront_section()
-    lines += targets_section()
+    lines += targets_section() + python_targets_section()
     lines += plots_section()
     lines += CLOSED_FORMS + BY_HAND + NOT_YET
     OUT.write_text("\n".join(lines), encoding="utf-8")
