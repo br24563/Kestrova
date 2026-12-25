@@ -51,7 +51,7 @@ As of version 0.7.1 (December 2026). Details and citations are in the research r
 | Optimization    | Damped least squares with exact constraints; 31 property kinds, with rays at any surface, MTF and Zernike terms; finite-difference derivatives                               | User-defined targets                                                                                   | Large  |
 | Global search   | Sobol multi-start                                                                                                                                                            | Dedicated global searches                                                                              | Large  |
 | Tolerancing     | Wavefront-differential method, 13 types, RMS wavefront only, no cross terms, one configuration                                                                               | Cross terms, MTF and other metrics, all zoom positions, more tolerance types                           | Large  |
-| Image analysis  | FFT and Hopkins MTF, PSF, encircled energy, through-focus, field plots, Seidel                                                                                               | Line spread, footprint, distortion grid, full-field maps, fifth order                                  | Medium |
+| Image analysis  | FFT and Hopkins MTF, PSF, line spread, encircled energy, through-focus, field plots, distortion grid, footprint, Seidel                                                                                        | Full-field maps, fifth order                                  | Medium |
 | Physical optics | Polarization trace, coatings, paraxial Gaussian beam, scalar PSF                                                                                                             | Huygens and vector PSF, beam propagation, fiber coupling                                               | Large  |
 | Manufacturing   | ISO 10110 drawings, STEP/IGES, report                                                                                                                                        | Test-plate fitting, cost, weight, cam curves, interferogram data                                       | Medium |
 | Interchange     | `.seq` reads and writes about 35 commands and the zoom table at full precision, private (PRV) glasses included; `.zmx` read first-class, written for configuration 1 only | Wider `.seq` and `.zmx` coverage                                                                       | Medium |
@@ -360,8 +360,11 @@ B4 is a check, made alongside.
   real designs need them. The legacy modules go before B2 touches the
   merit code (Decision 18).
 - **B5. Standard plots.** Footprint, line spread function and distortion
-  grid, which reports are expected to show. They reuse the rays and
-  wavefronts there are, and Optiland can check all three.
+  grid, which reports are expected to show: **done** (December 2026),
+  checked against Optiland and closed forms (VALIDATION.md). On the way
+  the MTF gained lateral colour and the PSF was turned the right way up.
+  Left: a line spread by diffraction for images over about 300 fringes
+  wide, which are drawn from rays.
 - **B3. Tolerancing.** Any B2 merit target as the performance measure
   beside RMS wavefront, MTF first; all zoom positions in one run, with one
   physical error applied to every position; cross terms between tolerances,

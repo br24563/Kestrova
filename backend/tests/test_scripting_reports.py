@@ -24,10 +24,11 @@ import kestrova as ks
 from api.main import app
 from kestrova.runner import _execute, _trim_traceback, api_reference, run_script
 from optics.io.element_drawing import element_drawings
-from optics.lens_data import LensData, LensSurface
+from optics.lens_data import LensData, LensSurface, ZoomRow
 from optics.lens_report import line_plot_svg, lens_report_html
 from optics.models import AnalysisSettings
 from optics.tolerancing import Tolerance
+from tests.test_footprint import THETA, A, D, F, relay_lens
 
 client = TestClient(app)
 MM = 1e-3
@@ -280,6 +281,9 @@ def test_report_is_self_contained_with_every_section(tmp_path):
         "Prescription",
         "Field performance",
         "Polychromatic MTF",
+        "Line spread",
+        "Distortion grid",
+        "Beam footprints",
         "Third-order aberrations",
         "Tolerance budget",
         "Element drawings (ISO 10110)",
@@ -298,6 +302,42 @@ def test_report_options_leave_sections_out():
     assert (
         "MTF" not in html and "Tolerance budget" not in html and "ISO 10110" not in html
     )
+    assert "Beam footprints" in html
+    html = lens_report_html(
+        _singlet(), mtf=False, tolerances=False, drawings=False, plots=False
+    )
+    for heading in ("Line spread", "Distortion grid", "Beam footprints"):
+        assert heading not in html
+
+
+def test_report_footprints_share_the_zoom_lens_apertures():
+    """As in the footprint panel: apertures are sized for every position."""
+    zoom = relay_lens(
+        zoom=[ZoomRow(surface=1, parameter="focal_length", values=[F, 2 * F]),
+              ZoomRow(surface=0, parameter="thickness", values=[D, 2 * D])],
+        configuration_names=["near", "far"],
+    )
+    zoom.surfaces.pop()  # the last surface is then the lens
+    clear = f"{(2 * D * math.tan(THETA) + A) * 1e3:.3f}"
+    for k, reach in enumerate((D, 2 * D)):
+        html = lens_report_html(
+            zoom, configuration=k, mtf=False, tolerances=False, drawings=False
+        )
+        section = html[html.index("Beam footprints"):]
+        assert f">{clear}<" in section
+        assert f">{(reach * math.tan(THETA) + A) * 1e3:.3f}<" in section
+
+
+def test_scripting_standard_plots():
+    """The plots' closed forms are in their own tests; here, that the calls
+    reach them."""
+    lens = ks.sample("geiser-triplet")
+    line = lens.line_spread(1, points=51)
+    assert line["field"] == 1 and len(line["tangential"]) == 51
+    grid = lens.distortion_grid(5, "f_theta")
+    assert grid["reference"] == "f_theta" and len(grid["real_mm"]) == 25
+    beams = lens.footprint(len(lens), fields=[0], rings=3)
+    assert beams["surface_name"] == "Image" and len(beams["beams"]) == 1
 
 
 def test_line_plot_svg():

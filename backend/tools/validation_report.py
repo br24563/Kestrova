@@ -7,7 +7,7 @@ It is generated from the same data the tests check, so it shows what the
 test suite holds, with the numbers: every value a patent states against
 what Kestrova computes (tests/test_corpus_published.py), and Kestrova
 against ray-optics and Optiland (tests/test_reference_programs.py,
-tests/test_reference_wavefront.py). The
+tests/test_reference_wavefront.py, tests/test_reference_plots.py). The
 closed-form checks (tests/test_closed_forms.py and the older closed-form
 files) are listed by what they cover. Regenerate it after any change to the
 corpus or the reference results, and for each release.
@@ -258,6 +258,85 @@ def wavefront_section() -> list[str]:
     return lines
 
 
+def plots_section() -> list[str]:
+    from tests.test_reference_plots import (
+        IDEAL_SHARE,
+        LSF_SHARE,
+        LSF_SHARE_FFT,
+        RAY_MM,
+        RESULTS,
+        compare_footprints,
+        compare_grid,
+        compare_lines,
+    )
+
+    version = next(iter(RESULTS.values()))["version"]
+    lines = [
+        "## Footprint, distortion grid and line spread against Optiland",
+        "",
+        f"The same lenses in Optiland {version} at their reference wavelength. "
+        "Compared: where 15 rays of every field meet every surface and the image, in "
+        f"the surface's coordinates (threshold {RAY_MM:g} mm); the real chief-ray "
+        "points of a 5 x 5 distortion grid (the same) and the ideal ones, as a share "
+        f"of the full field ({IDEAL_SHARE:g}); and the line spread, tangential and "
+        "sagittal, as a share of its peak, against the one Optiland sums from its FFT "
+        f"PSF ({LSF_SHARE:g}, or {LSF_SHARE_FFT:g} where some rays cannot be traced "
+        "and Kestrova uses an FFT too, on another grid of rays). With one surface "
+        "given a clear aperture, both programs block the same rays there.",
+        "",
+        "The ideal image of the grid is the paraxial one, or f-theta for an object at "
+        "infinity. Optiland takes f from a real ray beside the axis and applies f-theta "
+        "to x and y separately, Kestrova along the radius, so the f-theta ideal points "
+        "are compared on the two axes only. So are the whole grids of US 7,046,458 and "
+        "US 7,684,127, whose corners Optiland does not accept as x and y angles.",
+        "",
+        "| Lens | Points on surfaces | Worst (mm) | Largest grid displacement | "
+        "Real points, worst (mm) | Ideal points, worst | Line spread, worst | "
+        "Fields with line spread | |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    missing: dict[str, list[str]] = {}
+    failed = 0
+    for lens_id in sorted(RESULTS):
+        beams, spreads = compare_footprints(lens_id), compare_lines(lens_id)
+        both = [compare_grid(lens_id, kind) for kind in ("f-tan", "f-theta")]
+        grids = [g for g in both if g is not None]
+        real, ideal = (max(g[q] for g in grids) for q in ("real", "ideal"))
+        asked = 9 if "axes_only" in RESULTS[lens_id]["grid"]["f-tan"] else 25
+        failed += asked - grids[0]["points"]
+        found = [r for r in spreads if "worst" in r]
+        worst = max((r["worst"] for r in found), default=None)
+        ok = (
+            max(beams["worst"], real) < RAY_MM
+            and ideal < IDEAL_SHARE
+            and not (beams["theirs_only"] or beams["mine_only"])
+            and all(
+                r["worst"] < (LSF_SHARE if r["method"] == "hopkins" else LSF_SHARE_FFT)
+                for r in found
+            )
+        )
+        lines.append(
+            f"| {lens_id} | {beams['points']} | {beams['worst']:.1e} | "
+            f"{grids[0]['maximum']:.2%} | {real:.1e} | {ideal:.1e} | "
+            f"{'-' if worst is None else f'{worst:.1e}'} | "
+            f"{len(found)} of {len(spreads)} | {'pass' if ok else 'FAIL'} |"
+        )
+        for r in spreads:
+            if "missing" in r:
+                reason = r["missing"].removeprefix("ValueError: ")
+                missing.setdefault(reason, []).append(f"{lens_id} field {r['field']}")
+    lines += ["", "Line spreads not compared (fields numbered from 0, the axis):", ""]
+    for reason, fields in sorted(missing.items()):
+        lines.append(f"- {reason}. {', '.join(fields)}.")
+    lines += [
+        "",
+        "Neither program traces a ray or chief ray that the other cannot; "
+        f"{failed} of the paraxial grids' points fail in both.",
+        "",
+    ]
+    return lines
+
+
 def targets_section() -> list[str]:
     from tests.test_reference_targets import (
         MTF_ABS,
@@ -313,8 +392,9 @@ def targets_section() -> list[str]:
     lines += [
         "",
         "Not compared (fields numbered from 0, the axis). Where Optiland cannot "
-        "trace part of a pupil, neither can Kestrova: Zernike coefficients of a "
-        'partial pupil depend on how it is sampled. "Not converged" is the '
+        "trace part of a pupil, Kestrova also loses rays (fewer on US 10,330,892), "
+        "and Zernike coefficients of a partial pupil depend on how it is sampled. "
+        '"Not converged" is the '
         "integral over Optiland's rays, for wavefronts of hundreds of waves; "
         "Kestrova's MTF analysis reports those as not resolved:",
         "",
@@ -342,6 +422,11 @@ CLOSED_FORMS = [
     "matrices (tests/test_validation_suite.py); Seidel spherical aberration of a "
     "mirror (h^2/4R), the Petzval sum, and third-order scaling laws "
     "(tests/test_seidel.py).",
+    "- The line spread of a perfect circular pupil (a Struve function) and of a disc "
+    "of rays, and its Fourier transform against the MTF (tests/test_line_spread.py); "
+    "beam footprints of a perfect lens by similar triangles and the common area of two "
+    "circles (tests/test_footprint.py); a perfect lens's undistorted grid, and "
+    "tan(theta)/theta - 1 against f-theta (tests/test_distortion_grid.py).",
     "",
 ]
 
@@ -389,7 +474,8 @@ NOT_YET = [
     "",
     "- The glass catalog's dispersion against another program: both are given "
     "Kestrova's indices.",
-    "- The PSF on real designs, the MTF of a pupil that clear apertures cut, and "
+    "- The two-dimensional PSF on real designs (its line spread is compared above), "
+    "the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and "
     "tolerancing are checked against closed forms and Kestrova's own consistency "
     "checks (TESTING.md), not yet against another program.",
     "- Tilted and decentered systems: the off-axis three-mirror anastigmat of "
@@ -411,6 +497,7 @@ def main() -> None:
     ]
     lines += published_section() + reference_section() + wavefront_section()
     lines += targets_section()
+    lines += plots_section()
     lines += CLOSED_FORMS + BY_HAND + NOT_YET
     OUT.write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote {OUT}")

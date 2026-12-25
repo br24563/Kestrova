@@ -271,6 +271,47 @@ an ideal lens, which maps f·tanθ, shows (tanθ − θ)/θ. Lateral colour is
 each wavelength's real chief-ray height minus the reference wavelength's,
 in the reference paraxial image plane.
 
+**Line and edge spread.** The line spread function (LSF) is the PSF summed
+along a line; its Fourier transform is the OTF. `optics/line_spread.py`
+calculates it from the same wavefront as the MTF, without a PSF grid:
+
+- where every ray passes, by Parseval's theorem from the fitted wavefront,
+  LSF(s) = ∫ dv |∫ P(u, v) exp(−2πi u s / c) du|² / (πc), with c the shear
+  of the pupil per unit of frequency (the same as the MTF's);
+- where rays are blocked, as the inverse transform of the FFT's OTF;
+- where the image is more than about 300 fringes wide, as the light of
+  240,000 rays per wavelength (`resolved: false`, method "geometric"). Its
+  transform matches the MTF at low frequencies only. The steps are no
+  finer than half an Airy radius: at a caustic the line of rays alone is
+  infinitely sharp, so a width of about that is a limit.
+
+Tangential is the spread along the field direction. Positions are from the
+reference wavelength's chief ray, and lateral colour is included. For a
+perfect circular pupil the LSF is (3π/8) H₁(2v)/v² of its peak
+8ν_c/(3π), v = 2πNA′s/λ, H₁ the Struve function. The edge spread is the
+running integral.
+
+**Distortion grid.** Field points whose ideal images form a square grid,
+the corners at full field, are traced by their real chief rays at one
+wavelength (the reference one unless another is given) to the paraxial
+image plane, where distortion is also measured above. The ideal image is
+the paraxial one: h′ = f·tanθ along each axis, or the magnification times
+the object. Kestrova takes f and the magnification from first-order data;
+Optiland takes its scale from a real ray next to the axis, which agrees to
+1e-10. The other choice, F-θ, puts the ideal point at the radius f·θ in
+the direction of the field. (Optiland applies f·θ to each axis by itself,
+which is the same on the axes only.) The distortion of a point is the
+radial one, (r − r₀)/r₀, so the grid's corners have the full-field value
+of the distortion curve. Chief rays that fail are left out and counted.
+
+**Footprint.** `optics/footprint.py` traces each beam over the field's
+vignetted pupil, on rings of equal steps, and gives the points on a
+surface in the surface's own coordinates, tilted or decentered with it. A
+ray's fate is the first surface that stops it: an aperture, or a failure
+(a miss or total internal reflection). The outline is the rim of the
+pupil. Shares are of the pupil's area. Apertures are those sized for all
+configurations.
+
 **Through focus.** The best focus at a given frequency lies between the
 paraxial focus and beyond the minimum-RMS-wavefront focus; for an
 uncorrected lens these are far apart and the MTF can have several local

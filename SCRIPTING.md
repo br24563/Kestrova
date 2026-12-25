@@ -45,6 +45,9 @@ print(lens.efl * 1e3, "mm, F/", lens.f_number)
 | `lens.spot_rms(field)`, `lens.wavefront_rms(field)` | RMS spot radius (m) and RMS wavefront (waves) at a field. With no field: the edge field. |
 | `lens.fields()` | Per field: chief ray, distortion, polychromatic spot, vignetting. |
 | `lens.mtf(field, frequencies)` | Polychromatic diffraction MTF, tangential and sagittal, in cycles/mm. |
+| `lens.line_spread(field, points=None, half_width_mm=None)` | Line and edge spread, tangential and sagittal (mm and 1/mm), with the diffraction limit. |
+| `lens.distortion_grid(points=11, reference="paraxial")` | Image of a square grid against the ideal one, with the largest distortion. |
+| `lens.footprint(surface, fields=None, wavelengths=None)` | Where the beams meet a surface (m), and where rays are lost. |
 | `lens.seidel()` | Third-order aberrations and Seidel sums. |
 | `lens.merit()` | The merit function report. |
 | `lens.optimize(max_iterations=100)` | Damped least squares over the variables and constraints. Updates the lens. |
@@ -115,6 +118,8 @@ self-contained HTML design report. It has these sections:
 - the prescription;
 - field performance;
 - polychromatic MTF;
+- line spreads, the distortion grid and the beam footprints on the first
+  surface, the stop and the last surface;
 - Seidel sums;
 - the tolerance budget, from the default tolerance set with back-focus
   compensation;

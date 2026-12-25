@@ -81,6 +81,7 @@ export type AICommand =
       wavelengths?: number[] | null;
     }
   | { action: "analyze" }
+  | { action: "footprint"; surface: number }
   | {
       action: "optimize";
       variables?: { surface: number; parameter: string }[];
@@ -835,6 +836,136 @@ export async function analyzePsf(
   return postJson("/analyze/psf", { system, field }, "compute the PSF");
 }
 
+type Directions<T> = { tangential: T; sagittal: T };
+
+/** Line and edge spread of one field (positions from the chief ray). */
+export interface LineSpread {
+  field: number;
+  method: "hopkins" | "fft" | "geometric";
+  position_mm: number[];
+  tangential: number[]; // 1/mm, unit area
+  sagittal: number[];
+  diffraction_limit: number[];
+  edge: Directions<number[]>;
+  fwhm_mm: Directions<number | null>;
+  peak_ratio: Directions<number>;
+  cutoff_cyc_per_mm: number;
+  /** False: too aberrated for diffraction, so the spreads are those of rays. */
+  resolved: boolean;
+}
+
+export async function analyzeLineSpread(
+  system: OpticalSystem,
+  field: number,
+): Promise<LineSpread> {
+  return postJson(
+    "/analyze/line-spread",
+    { system, field },
+    "compute the line spread",
+  );
+}
+
+/** The ideal image: h' = f tan(theta) (or m h), or radially h' = f theta. */
+export type GridReference = "paraxial" | "f_theta";
+
+/** Image of a square grid of field points, row by row from the lower left. */
+export interface DistortionGridResult {
+  points: number;
+  reference: GridReference;
+  wavelength: number;
+  ideal_mm: [number, number][];
+  real_mm: ([number, number] | null)[]; // null: cannot be traced
+  distortion: (number | null)[];
+  blocked: boolean[];
+  max_distortion: number | null;
+  max_distortion_at_mm: [number, number] | null;
+  max_relative_displacement: number | null;
+  max_displacement_mm: number | null;
+  failed_count: number;
+  blocked_count: number;
+}
+
+export async function analyzeDistortionGrid(
+  system: OpticalSystem,
+  reference: GridReference = "paraxial",
+  points: number = 11,
+): Promise<DistortionGridResult> {
+  return postJson(
+    "/analyze/distortion-grid",
+    { system, reference, points },
+    "compute the distortion grid",
+  );
+}
+
+export type RayFate =
+  | "passed"
+  | "blocked_here"
+  | "blocked_before"
+  | "blocked_after"
+  | "failed_before"
+  | "failed_after";
+
+/** One field and wavelength on a surface (m, in the surface's coordinates). */
+export interface FootprintBeam {
+  field: number;
+  wavelength: number;
+  rays: number;
+  x: (number | null)[];
+  y: (number | null)[];
+  status: RayFate[];
+  outline: ([number, number] | null)[];
+  chief: [number, number] | null;
+  chief_status: RayFate;
+  max_radius: number | null;
+  pupil_fraction: number;
+  arrived_fraction: number;
+  passed_fraction: number;
+  lost: {
+    surface: number | null;
+    reason: "aperture" | "fails";
+    rays: number;
+  }[];
+}
+
+export interface Footprint {
+  surface: number;
+  surface_name: string;
+  configuration: number;
+  clear_aperture: {
+    shape: "circular" | "rectangular" | "elliptical";
+    semi_diameter: number | null;
+    half_x: number | null;
+    half_y: number | null;
+    obscuration: number | null;
+    automatic: boolean;
+  } | null;
+  max_radius: number | null;
+  beams: FootprintBeam[];
+}
+
+/** Where the beams meet a surface; number `surfaces.length` is the image. */
+export async function lensFootprint(
+  lens: LensData,
+  surface: number,
+  options: {
+    configuration?: number;
+    wavelengths?: number[] | null;
+    rings?: number;
+  } = {},
+): Promise<Footprint> {
+  return postJson(
+    "/lens/footprint",
+    {
+      lens,
+      surface,
+      configuration: options.configuration ?? 0,
+      wavelengths: options.wavelengths ?? null,
+      rings: options.rings ?? 6,
+    },
+    "compute the footprints",
+  );
+}
+
 export async function analyzeFieldPlots(
   system: OpticalSystem,
   points: number = 11,
@@ -1211,6 +1342,8 @@ export interface LensReportOptions {
   tolerances?: boolean;
   trials?: number;
   drawings?: boolean;
+  /** Line spreads, distortion grid and beam footprints. */
+  plots?: boolean;
   configuration?: number;
 }
 
@@ -1229,6 +1362,7 @@ export async function lensReport(
       tolerances: options.tolerances ?? true,
       trials: options.trials ?? 2000,
       drawings: options.drawings ?? true,
+      plots: options.plots ?? true,
       configuration: options.configuration ?? 0,
     },
     "generate the report",

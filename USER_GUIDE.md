@@ -146,23 +146,25 @@ tolerance means the lens fails at that limit; use a smaller one.
 | Tab | Contents |
 |-----|----------|
 | Lens Layout | The lens with its true surface shapes and real rays per field. In 2D, the meridional section with the stop marked; in 3D, the elements and the marginal ray ring (drag to turn) |
+| Footprint | Where the beams of the fields and wavelengths meet a surface, with its clear aperture. Dots reach the image, circles are lost at a later surface and crosses are blocked by this one; the table counts the lost rays by surface |
 | Ray Fan | Transverse ray errors, tangential and sagittal, per field |
 | OPD | Optical path difference fans |
 | Field Curvature | Tangential and sagittal focus against field |
 | MTF | Polychromatic diffraction MTF (Hopkins or FFT, chosen automatically by default), against frequency, through focus and across the field |
 | PSF | Diffraction PSF and encircled energy |
-| Distortion & Colour | Distortion, F-theta distortion, lateral colour and relative illumination against field |
+| Line Spread | Tangential and sagittal line spread against the diffraction limit, with the width at half maximum, and the edge spread |
+| Distortion & Colour | Distortion, F-theta distortion, lateral colour and relative illumination against field, and the distortion grid: the image of a square grid (blue) against the ideal one (grey), to scale or exaggerated |
 | Polarization | Transmittance, diattenuation and retardance over the pupil, and transmittance per wavelength (Fresnel losses and coatings) |
 | Environment | Focus drift, EFL and wavefront from -20 to 60 °C (or any range) and at any pressure, with an optional housing CTE |
 | Gaussian Beam | A beam's waist, Rayleigh range and size through the lens (with M²) |
 | Image Simulation | A test target imaged through the lens: wavelength-weighted PSF, illumination, distortion and sensor noise |
 | Chromatic | Longitudinal and lateral colour |
 | Ghosts | Every double reflection traced exactly with coating or Fresnel reflectances, brightest first |
-| Report | The design report (prescription, first order, fields, MTF, Seidel, tolerance budget, drawings) as PDF or HTML |
+| Report | The design report (prescription, first order, fields, MTF, line spread, distortion grid, footprints, Seidel, tolerance budget, drawings) as PDF or HTML |
 | Drawings | ISO 10110 drawings of every glass element, with codes you can fill in (surface imperfections, bubbles, ...) |
 | Script | A Python console with the scripting API on the editor's lens (Ctrl+Enter runs; see [SCRIPTING.md](./SCRIPTING.md)) |
 
-Analyses that need the lens data (Lens Layout, Environment, Report,
+Analyses that need the lens data (Lens Layout, Footprint, Environment, Report,
 Drawings, Script) ask for a lens when there is none.
 
 ## Presets
@@ -221,7 +223,8 @@ Editor. It:
 - marks variables and optimizes ("vary radius of surface 1", "optimize
   holding focal length 50 mm at f/4");
 - analyses, explains and diagnoses the lens ("analyze", "explain",
-  "what's wrong");
+  "what's wrong"), and says how the beams fill a surface ("footprint on
+  surface 2");
 - designs a starting system ("design a 5x imaging system at 532 nm with
   a 10 mm aperture"), which replaces the lens.
 

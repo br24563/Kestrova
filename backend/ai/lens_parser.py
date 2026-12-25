@@ -29,6 +29,7 @@ from .lens_commands import (
     DesignCommand,
     DiagnoseCommand,
     ExplainCommand,
+    FootprintCommand,
     InsertSurfaceCommand,
     LensCommand,
     OptimizeCommand,
@@ -94,7 +95,8 @@ _CONSTRAINTS = {
 EXAMPLES = (
     "set thickness of surface 2 to 5 mm; set the glass of surface 1 to N-SF5; "
     "vary radius of surface 1; optimize holding EFL 50 mm; set object at "
-    "infinity; set entrance pupil diameter to 10 mm; analyze"
+    "infinity; set entrance pupil diameter to 10 mm; analyze; footprint on "
+    "surface 2"
 )
 
 
@@ -153,6 +155,21 @@ class LensCommandParser:
 
         if re.search(r"\boptimi[sz]e\b", low):
             return [self._optimize(low, surf, ctx)]
+        if re.search(r"\bfootprints?\b", low):
+            m = re.search(
+                rf"\bfootprints?\b.*?\b(?:on|at|of|for)\s+(?:the\s+)?"
+                rf"(?P<surf>image\b|{surf})",
+                low,
+            )
+            if not m:
+                raise ValueError(
+                    "On which surface? For example: footprint on surface 2"
+                )
+            if m.group("surf") == "image":
+                if not ctx.get("num_surfaces"):
+                    raise ValueError("How many surfaces the lens has is not known")
+                return [FootprintCommand(surface=int(ctx["num_surfaces"]))]
+            return [FootprintCommand(surface=surface(m))]
         if re.search(r"\banaly[sz]", low):
             return [AnalyzeCommand()]
 
@@ -427,7 +444,8 @@ SCHEMA_PROMPT = (
     "{surface}; vary {surface, parameter, on}; set_system {object_distance, "
     "object_at_infinity, object_height, field_angle, wavelengths, and one "
     "aperture: entrance_pupil_diameter, image_f_number (focal length / pupil), "
-    "working_f_number, image_na or object_na}; analyze; optimize {variables: [{surface, parameter}], "
+    "working_f_number, image_na or object_na}; analyze; footprint {surface}; "
+    "optimize {variables: [{surface, parameter}], "
     "constraints: [{kind, and target or minimum and/or maximum}], targets: "
     "[{kind, target, weight}]}; explain; diagnose; design "
     "{magnification, wavelength, aperture_diameter}. Parameters: radius, "
