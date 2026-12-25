@@ -96,8 +96,6 @@ def compare_grid(lens_id: str, kind: str):
     theirs = RESULTS[lens_id]["grid"].get(kind)
     if theirs is None:
         return None
-    if "error" in theirs:
-        return {"missing": theirs["error"]}
     mine = IQ.distortion_grid(
         ld.to_system(LENSES[lens_id]), 5, "paraxial" if kind == "f-tan" else "f_theta"
     )
@@ -114,6 +112,8 @@ def compare_grid(lens_id: str, kind: str):
         "their_maximum": 0.0,
     }
     for i in range(25):
+        if theirs.get("axes_only") and 2 not in divmod(i, 5):
+            continue  # Optiland takes no such wide field in x and y at once
         a, b = mine["real_mm"][i], theirs["real"][i]
         if a is None or None in b:
             out["mine_only"] += a is not None
@@ -218,8 +218,8 @@ def test_the_same_rays_are_blocked(lens_id):
 @pytest.mark.parametrize("kind", ["f-tan", "f-theta"])
 def test_distortion_grids(lens_id, kind):
     out = compare_grid(lens_id, kind)
-    if out is None or "missing" in out:
-        pytest.skip(str(out and out["missing"]))
+    if out is None:
+        pytest.skip("no field angle: the object is not at infinity")
     assert out["real"] < RAY_MM
     assert out["ideal"] < IDEAL_SHARE
     assert out["percent"] < 2 * IDEAL_SHARE * (1 + out["maximum"])
@@ -241,6 +241,8 @@ def test_enough_is_compared():
     """What Optiland gives no line spread for, and why; nothing else is left
     out."""
     assert set(RESULTS) == set(LENSES)
+    on_axes = [i for i, d in RESULTS.items() if "axes_only" in d["grid"]["f-tan"]]
+    assert sorted(on_axes) == ["us7046458-ex1", "us7684127-ex1"]
     unaimed, steep = [], 0
     for lens_id, data in RESULTS.items():
         for f in data["footprint"]["fields"]:

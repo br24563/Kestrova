@@ -21,7 +21,8 @@ the stop's radius the paraxial one):
   real and ideal image points and the distortion in percent at the field
   points of Kestrova's 5 x 5 grid. The image surface is a plane at
   Optiland's own paraxial focus, where Kestrova measures distortion;
-  Optiland takes the plate scale from a real ray next to the axis;
+  Optiland takes the plate scale from a real ray next to the axis. Where the
+  corners are beyond what it traces, the points on the two axes only;
 - lsf: the line_spread_function of its FFTPSF, tangential (y) and sagittal
   (x), about the chief ray, on a PSF_RAYS x PSF_RAYS pupil padded to
   PSF_GRID, at about SAMPLES of its own positions (um), as a fraction of all
@@ -153,20 +154,25 @@ def grids(lens) -> dict:
         else:
             hx, hy = gx, gy
 
-        def work(kind=kind, hx=hx, hy=hy):
+        def work(points, kind=kind, hx=hx, hy=hy):
             model = RotationalDistortionModel(distortion_type=kind)
-            r = model.compute(lens, hx, hy, lens.primary_wavelength)
+            r = model.compute(lens, hx[points], hy[points], lens.primary_wavelength)
             origin = [float(v) for v in model._origin]
-            return {
-                "real": [
-                    [number(x + origin[0]), number(y + origin[1])]
-                    for x, y in zip(r.x_real, r.y_real)
-                ],
-                "ideal": [[number(x), number(y)] for x, y in zip(r.x_ideal, r.y_ideal)],
-                "percent": [number(v) for v in model.percent(r)],
-            }
+            nothing = [None, None]
+            real, ideal, percent = [nothing] * 25, [nothing] * 25, [None] * 25
+            for i, x, y, x0, y0, p in zip(
+                points, r.x_real, r.y_real, r.x_ideal, r.y_ideal, model.percent(r)
+            ):
+                real[i] = [number(x + origin[0]), number(y + origin[1])]
+                ideal[i], percent[i] = [number(x0), number(y0)], number(p)
+            return {"real": real, "ideal": ideal, "percent": percent}
 
-        out[kind] = both_aimers(lens, work)
+        out[kind] = both_aimers(lens, lambda: work(np.arange(25)))
+        if "WIDE_ANGLE_FIELD" in out[kind].get("error", ""):
+            # it takes no x and y angles that together reach 90 degrees
+            axes = np.flatnonzero((gx == 0) | (gy == 0))
+            out[kind] = both_aimers(lens, lambda: work(axes))
+            out[kind]["axes_only"] = True
     image.geometry.cs.z = old
     return out
 
