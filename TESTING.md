@@ -179,6 +179,7 @@ corpus's long aspheric lens with the compiled and the NumPy traces.
 | Drawings and reports | Edge thickness from the sphere sag, ISO 10110 CX/CC sense, tolerance codes | `test_scripting_reports` |
 | Script console | Isolation, time limit, and refusal of non-loopback clients, Host headers and Origins | `test_scripting_reports` |
 | Compiled trace | The Numba kernel, its ray aiming and the merit against the NumPy trace, ray by ray; serial and parallel runs identical | `test_fasttrace`, `test_fasttrace_parallel` |
+| Image orientation, lateral colour | The PSF's centroid and the OTF's phase against where the rays land, both ways up; the polychromatic MTF of two colours a closed-form distance apart; the MTF against the transform of the PSF; the chief rays' colour offsets against Optiland | `test_image_orientation`, `test_reference_wavefront` |
 | Pupil integrals | RMS wavefront error and Strehl ratio over the round pupil, and the off-axis MTF frequency scale, against closed forms and finer sampling | `test_pupil_statistics`, `test_pupil_scale` |
 | Merit system | Rays lost per corpus lens, and a merit that does not depend on where rays start or on apertures not known yet | `test_start_plane` |
 | Server | Other requests answered while one calculates; invalid input answered with 400 and the reason | `test_api_concurrency`, `test_api_errors` |

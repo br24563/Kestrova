@@ -105,6 +105,10 @@ def pupil_matrix(
     The 2 x 2 matrix M by which a displacement dp in the pupil (stop units)
     changes the image-space direction cosines: d(alpha, beta) = NA' M dp.
 
+    Rays converge on the image from the other side of the pupil, so M is
+    negative unless something (a relay) turns the image side of the pupil
+    round; the sign makes the PSF and the OTF's phase the right way up.
+
     M is measured across the whole pupil, from the real rays at its edges
     along and across the field, not from the derivative at its centre: that
     keeps the on-axis scale NA' exactly and represents an aberrated pupil
@@ -141,10 +145,9 @@ def pupil_matrix(
     span = np.array([q[first[0]] + q[first[1]], q[first[2]] + q[first[3]]])
     if not (ok.any(axis=0).all() and span.all()):
         raise ValueError("The pupil's edge rays cannot be traced for this field")
-    M = np.stack([a[0] - a[1], a[2] - a[3]], axis=1) @ np.linalg.inv(edge * span) / na
-    # converging rays run against the pupil coordinates; the sign only sets
-    # the orientation of the image, kept that of the pupil
-    return M if M[1, 1] > 0 else -M
+    return (
+        np.stack([a[0] - a[1], a[2] - a[3]], axis=1) @ np.linalg.inv(edge * span) / na
+    )
 
 
 def defocused(
@@ -336,7 +339,13 @@ class PSFResult:
 def psf(grid: WavefrontGrid, pad: int = 4) -> PSFResult:
     """FFT point spread function of a wavefront grid."""
     P, N, d_alpha, pupil_map = _pupil_field(grid, pad)
-    F = np.fft.fftshift(np.fft.fft2(P))
+    if pupil_map[1, 1] < 0:
+        # rays converging on the image: the transform with the other sign,
+        # so that the image coordinates still ascend
+        pupil_map = -pupil_map
+        F = np.fft.fftshift(np.fft.ifft2(P, norm="forward"))
+    else:
+        F = np.fft.fftshift(np.fft.fft2(P))
     I = np.abs(F) ** 2
     ideal_peak = float(grid.mask.sum()) ** 2
     I = I / ideal_peak if ideal_peak > 0 else I
@@ -364,7 +373,8 @@ def otf(
     Complex OTF (tangential, sagittal) at ``frequencies`` (cycles/m): the
     normalised autocorrelation of the pupil function, zero where the shift
     leaves the pupil grid. The tangential direction is +y rotated by
-    ``azimuth`` toward +x.
+    ``azimuth`` toward +x. The sign is that of the integral of
+    PSF(r) exp(+2 pi i nu . r), r from the chief ray's image point.
 
     A frequency is rarely a whole number of pupil samples off axis. The OTF
     is therefore summed from the PSF at the frequency itself, which gives the

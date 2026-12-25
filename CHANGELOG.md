@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (lateral colour in the MTF): results change
+- The polychromatic MTF now includes lateral colour. Each wavelength's OTF
+  is about its own chief ray, and they were summed without the distances
+  between those rays, so a lens whose colours land apart looked sharper than
+  it is. Only the tangential MTF of off-axis fields with more than one
+  wavelength changes: on 22 of the 27 corpus lens positions, by up to 0.21
+  (US 7,280,289 at 40 cycles/mm, from 0.26 to 0.05). It mostly falls; where
+  coma and lateral colour offset each other it can rise. This applies
+  everywhere the MTF is shown: against frequency, focus and field, in
+  reports and in scripts. The distances agree with Optiland's chief rays to
+  1e-6 mm on every corpus lens.
+- The PSF is the right way up. It was turned by half a turn about the chief
+  ray (for every lens but a relay), so coma pointed the wrong way, against
+  the spot diagram, and in the polychromatic PSF it was combined with
+  lateral colour the wrong way round. The image simulation used the same
+  PSF. Encircled energy about the centroid, the Strehl ratio and the MTF of
+  one wavelength do not depend on it.
+
 ## [0.7.1] - 2026-12-24
 
 This release finishes Phase A of the roadmap. Rays that travel backwards
