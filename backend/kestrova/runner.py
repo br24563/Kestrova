@@ -149,7 +149,13 @@ def api_reference() -> list[dict]:
     import kestrova as ks
 
     out = []
-    for name in ("sample", "samples", "open_lens", "from_dict"):
+    for name in (
+        "sample",
+        "samples",
+        "open_lens",
+        "from_dict",
+        "approve_python_target",
+    ):
         fn = getattr(ks, name)
         out.append(
             {

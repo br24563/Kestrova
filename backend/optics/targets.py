@@ -20,7 +20,9 @@ apertures, as the analyses do).
 Rays that fail
 --------------
 A target is a number or a ValueError that says what failed, never a stand-in
-value. The optimizer refuses a step to a lens on which a target has no value,
+value. (A target in Python whose code the user has not approved, or that does
+not return, raises :class:`~optics.python_targets.TargetNotRun`, which says
+nothing about the lens and stops whatever is asking.) The optimizer refuses a step to a lens on which a target has no value,
 and a starting lens on which one has none.
 
 - A ray target has no value when its ray misses a surface up to the one
@@ -56,6 +58,7 @@ from .lens_data import (
 )
 from .merit import property_value, zernike_coefficients
 from .models import OpticalSystem
+from .python_targets import evaluate as evaluate_python
 
 
 def _surface_sag(surface, h: float) -> float:
@@ -108,6 +111,7 @@ class LensState:
     measured, by default the lens's own; a zoom lens's cover every
     configuration. ``targets`` are those about to be evaluated: MTFs of one
     field at several frequencies then cost little more than one.
+    ``configuration`` is the number that Python targets are told.
     """
 
     def __init__(
@@ -116,12 +120,14 @@ class LensState:
         system: Optional[OpticalSystem] = None,
         apertures: Optional[Sequence[Optional[float]]] = None,
         targets: Sequence[Target] = (),
+        configuration: int = 0,
     ):
         self._lens = lens
         self._model = _unclipped(lens)
         self.system = system or _build_rows(*self._model, placeholder=True)[0]
         self._apertures = apertures
         self._targets = targets
+        self.configuration = configuration
         self._mtf_values: dict[tuple, tuple[float, float]] = {}
         self._zernikes: dict[tuple, np.ndarray] = {}
         self._sequences: dict[Optional[int], tuple] = {}
@@ -130,6 +136,18 @@ class LensState:
     def lens(self) -> LensData:
         """The lens with solves and pickups applied."""
         return self._model[0]
+
+    @property
+    def apertures(self) -> Sequence[Optional[float]]:
+        """Each surface's semi-diameter, automatic ones measured."""
+        if self._apertures is None:
+            self._apertures = [s.semi_diameter for s in resolve(self._lens).surfaces]
+        return self._apertures
+
+    @property
+    def num_fields(self) -> int:
+        """The number of entries of the field table."""
+        return len(resolve_fields(self.system)[1])
 
     @functools.cached_property
     def first_order(self) -> rt.FirstOrder:
@@ -149,12 +167,8 @@ class LensState:
             return abs(lens.surfaces[target.surface].thickness)
         if kind == "edge_thickness":
             assert target.surface is not None
-            if self._apertures is None:
-                self._apertures = [
-                    s.semi_diameter for s in resolve(self._lens).surfaces
-                ]
             i = target.surface
-            return _edge_thickness(lens, i, *self._apertures[i : i + 2])
+            return _edge_thickness(lens, i, *self.apertures[i : i + 2])
         if kind in RAY_PROPERTIES:
             return self._ray(target)
         if kind in MTF_PROPERTIES:
@@ -162,6 +176,11 @@ class LensState:
         if kind == "zernike":
             assert target.term is not None
             return self._zernike(target)[target.term - 1]
+        if kind == "python":
+            for python_target in lens.python_targets:
+                if python_target.name == target.function:
+                    return evaluate_python(python_target, self)
+            raise ValueError(f'The lens has no Python target "{target.function}"')
         return property_value(kind, self.system, target.field)
 
     # -- where a target is measured ------------------------------------------
@@ -308,7 +327,7 @@ def target_value(target: Target, lens: LensData, configuration: int = 0) -> floa
     sees it (only the stop limits the beam)."""
     if lens.num_configurations > 1:
         apertures = [s.semi_diameter for s in resolve(lens).surfaces]
-        return LensState(configured(lens, configuration), apertures=apertures).value(
-            target
-        )
+        one = configured(lens, configuration)
+        state = LensState(one, apertures=apertures, configuration=configuration)
+        return state.value(target)
     return LensState(lens).value(target)

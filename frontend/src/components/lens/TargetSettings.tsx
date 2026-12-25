@@ -1,7 +1,7 @@
 /**
  * Where a merit operand or a constraint is measured: the surface, field,
  * wavelength, pupil point, spatial frequency or Zernike term its property
- * takes. Shared by the merit and constraint tables.
+ * takes, or the Python target it is. Shared by the merit and constraint tables.
  */
 import type { LensData, LensTarget } from "../../types";
 import { SURFACE_CONSTRAINTS } from "../../types";
@@ -16,6 +16,15 @@ import {
 
 const INPUT = "border border-gray-200 rounded px-1 text-right";
 const SELECT = "bg-transparent text-xs py-0.5";
+
+/** Stands for the value of a Python target that was not run. */
+export function NotRun({ reason }: { reason: string }) {
+  return (
+    <span className="text-amber-700" title={reason}>
+      not run
+    </span>
+  );
+}
 
 export function TargetSettings({
   label,
@@ -94,6 +103,21 @@ export function TargetSettings({
         onChange={(e) => onChange({ surface: parseInt(e.target.value, 10) })}
         className={`w-12 ${INPUT}`}
       />
+    );
+  if (kind === "python")
+    return (
+      <select
+        aria-label={`${label} function`}
+        value={target.function ?? ""}
+        onChange={(e) => onChange({ function: e.target.value })}
+        className={SELECT}
+      >
+        {(lens.python_targets ?? []).map((t) => (
+          <option key={t.name} value={t.name}>
+            {t.name}
+          </option>
+        ))}
+      </select>
     );
   if (!FIELD_PROPERTIES.includes(kind))
     return <span className="text-gray-300">—</span>;

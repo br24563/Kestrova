@@ -1200,12 +1200,15 @@ def _targets_warning(lens: LensData) -> list[str]:
         for name, targets in (
             ("constraint", lens.constraints),
             ("merit operand", lens.merit.operands),
+            ("Python target", lens.python_targets),
         )
         if targets
     ]
     if not lost:
         return []
-    return [f"{' and '.join(lost)} not written (a Kestrova project keeps them)"]
+    *others, last = lost
+    listed = f"{', '.join(others)} and {last}" if others else last
+    return [f"{listed} not written (a Kestrova project keeps them)"]
 
 
 def write_codev(lens: LensData) -> tuple[str, list[str]]:

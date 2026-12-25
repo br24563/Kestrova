@@ -38,7 +38,7 @@ import math
 from typing import Any, Callable, Literal, Optional
 
 import numpy as np
-from pydantic import BaseModel, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, field_validator, model_validator
 
 from . import raytrace as rt
 from .coating_spec import CoatingSpec
@@ -375,6 +375,7 @@ ConstraintKind = Literal[
     "mtf_sagittal",
     "mtf_average",
     "zernike",
+    "python",
 ]
 #: Constraints that refer to one surface (its thickness to the next).
 SURFACE_CONSTRAINTS = ("center_thickness", "edge_thickness")
@@ -412,7 +413,41 @@ _PROPERTY_SETTINGS = {
     "pupil_y": RAY_PROPERTIES,
     "frequency": MTF_PROPERTIES,
     "term": ("zernike",),
+    "function": ("python",),
 }
+
+
+class PythonTarget(BaseModel):
+    """
+    A merit target the user wrote in Python, kept with the lens: ``code``
+    defines ``target(lens)``, which returns a number (:mod:`optics.python_targets`).
+    An operand or a constraint of kind "python" names it.
+
+    The code is text here. Nothing in this model runs it or says that it may
+    run: only :func:`optics.python_targets.evaluate` does, once the user has
+    approved it on this computer.
+    """
+
+    name: str = Field(min_length=1, max_length=60)
+    code: str = Field(
+        max_length=20_000, description="Python source that defines target(lens)"
+    )
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, name: str) -> str:
+        if not name.isprintable() or name != name.strip():
+            raise ValueError(
+                "The name of a Python target must be printable, without spaces "
+                "at its ends"
+            )
+        return name
+
+    @field_validator("code")
+    @classmethod
+    def _one_kind_of_line_end(cls, code: str) -> str:
+        """Editors change line ends; approval is for the exact text."""
+        return code.replace("\r\n", "\n").replace("\r", "\n")
 
 
 class Target(BaseModel):
@@ -446,6 +481,8 @@ class Target(BaseModel):
     of ``wavelength`` alone.
     zernike: coefficient ``term`` (Noll order and normalisation) of the
     wavefront over the stop, in waves of its wavelength.
+    python: what the Python target ``function`` of the lens returns, in its
+    own unit.
     """
 
     kind: ConstraintKind
@@ -490,6 +527,9 @@ class Target(BaseModel):
         le=ZERNIKE_TERMS,
         description="Noll index of a Zernike term",
     )
+    function: Optional[str] = Field(
+        default=None, description="Name of one of the lens's Python targets"
+    )
 
     @model_validator(mode="after")
     def _check_settings(self):
@@ -508,6 +548,8 @@ class Target(BaseModel):
             raise ValueError(f"{kind} needs a frequency (cycles/mm)")
         if kind == "zernike" and self.term is None:
             raise ValueError("zernike needs a term (its Noll index)")
+        if kind == "python" and self.function is None:
+            raise ValueError("python needs a function (the Python target's name)")
         if math.hypot(self.pupil_x or 0.0, self.pupil_y or 0.0) > 1 + 1e-9:
             raise ValueError(f"{kind}: the pupil point lies outside the stop")
         return self
@@ -591,6 +633,26 @@ class Operand(Target):
         if self.field is not None and self.kind not in FIELD_PROPERTIES:
             raise ValueError(f"Operand {self.kind} does not take a field")
         return self
+
+
+def check_surface(t: Target, surfaces: list[LensSurface]) -> None:
+    """Raise ValueError if the target's surface is not one of ``surfaces``
+    or has no such property."""
+    if t.surface is None:
+        return
+    if t.surface >= len(surfaces) - (1 if t.kind == "edge_thickness" else 0):
+        raise ValueError(
+            f"{t.kind}: surface {t.surface} "
+            + ("does not exist" if t.kind in RAY_PROPERTIES else "has no next surface")
+        )
+    if (
+        t.kind in RAY_PROPERTIES
+        and surfaces[t.surface].surface_type == "coordinate_break"
+    ):
+        raise ValueError(
+            f"{t.kind}: surface {t.surface} is a coordinate break, "
+            "which rays do not meet"
+        )
 
 
 class Desensitize(BaseModel):
@@ -709,6 +771,10 @@ class LensData(BaseModel):
     merit: MeritSpec = Field(
         default_factory=MeritSpec, description="What the optimizer minimises"
     )
+    python_targets: list[PythonTarget] = Field(
+        default_factory=list,
+        description="Targets in Python, run only once approved on this computer",
+    )
 
     @model_validator(mode="after")
     def _check(self):
@@ -763,32 +829,19 @@ class LensData(BaseModel):
                 self.configuration_weights
             ):
                 raise ValueError("Configuration weights must be >= 0, not all 0")
+        names = [t.name for t in self.python_targets]
+        for name in names:
+            if names.count(name) > 1:
+                raise ValueError(f'Two Python targets are named "{name}"')
         held: list[Constraint | Operand] = [*self.constraints, *self.merit.operands]
         for c in held:
             if c.configuration is not None and c.configuration >= n:
                 raise ValueError(
                     f"{c.kind}: configuration {c.configuration} does not exist"
                 )
-            if c.surface is not None and c.surface >= len(self.surfaces) - (
-                1 if c.kind == "edge_thickness" else 0
-            ):
-                raise ValueError(
-                    f"{c.kind}: surface {c.surface} "
-                    + (
-                        "does not exist"
-                        if c.kind in RAY_PROPERTIES
-                        else "has no next surface"
-                    )
-                )
-            if (
-                c.surface is not None
-                and c.kind in RAY_PROPERTIES
-                and self.surfaces[c.surface].surface_type == "coordinate_break"
-            ):
-                raise ValueError(
-                    f"{c.kind}: surface {c.surface} is a coordinate break, "
-                    "which rays do not meet"
-                )
+            check_surface(c, self.surfaces)
+            if c.kind == "python" and c.function not in names:
+                raise ValueError(f'The lens has no Python target "{c.function}"')
         seen = set()
         for row in self.zoom:
             key = (row.surface, row.parameter)

@@ -21,6 +21,8 @@ import type {
   LensConfigurationSummary,
   LensFirstOrder,
   MeritReport,
+  PythonTarget,
+  PythonTargetStatus,
   LensOptimizeResult,
   LensConstraintStatus,
   GlassSubstitution,
@@ -619,6 +621,39 @@ export async function resolveLens(
 /** The merit function term by term in every configuration. */
 export async function lensMerit(lens: LensData): Promise<MeritReport> {
   return postJson("/lens/merit", { lens }, "evaluate the merit function");
+}
+
+/** Whether the user has approved each Python target's code on this computer. */
+export async function pythonTargetStatus(
+  targets: PythonTarget[],
+): Promise<{ targets: PythonTargetStatus[] }> {
+  return postJson(
+    "/python-targets/status",
+    { targets },
+    "check the Python targets",
+  );
+}
+
+/** Let exactly this code run. Only for the user's click beside the code. */
+export async function approvePythonTarget(
+  target: PythonTarget,
+): Promise<PythonTargetStatus> {
+  return postJson(
+    "/python-targets/approve",
+    target,
+    `approve "${target.name}"`,
+  );
+}
+
+/** Take back the approval of this code. */
+export async function withdrawPythonTarget(
+  target: PythonTarget,
+): Promise<PythonTargetStatus> {
+  return postJson(
+    "/python-targets/withdraw",
+    target,
+    `withdraw the approval of "${target.name}"`,
+  );
 }
 
 /** First-order data of every configuration of the lens. */

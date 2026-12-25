@@ -31,7 +31,14 @@ from typing import Any, Optional
 
 from optics import lens_data as _ld
 
-__all__ = ["Lens", "open_lens", "sample", "samples", "from_dict"]
+__all__ = [
+    "Lens",
+    "open_lens",
+    "sample",
+    "samples",
+    "from_dict",
+    "approve_python_target",
+]
 
 
 def samples() -> list[dict]:
@@ -72,6 +79,14 @@ def open_lens(path: str | Path) -> "Lens":
 def from_dict(data: dict) -> "Lens":
     """A lens from its JSON form (the editor's lens data)."""
     return Lens(_ld.LensData.model_validate(data))
+
+
+def approve_python_target(code: str) -> None:
+    """Let exactly this code of a Python merit target run on this computer,
+    with all your rights. Read it first."""
+    from optics.python_targets import approve
+
+    approve(code)
 
 
 class Lens:
@@ -162,19 +177,9 @@ class Lens:
         """Paraxial properties at the reference wavelength."""
         from optics import raytrace as rt
 
-        fo = rt.first_order(self.system())
-        return {
-            "efl": fo.efl,
-            "bfl": fo.bfl,
-            "f_number": fo.f_number,
-            "working_f_number": fo.working_f_number,
-            "image_z": fo.image_z,
-            "image_height": fo.image_height,
-            "magnification": fo.magnification,
-            "entrance_pupil_diameter": 2 * fo.entrance_pupil_semi_diameter,
-            "exit_pupil_z": fo.exit_pupil_z,
-            "na_image": fo.na_image,
-        }
+        from optics.python_targets import first_order_summary
+
+        return first_order_summary(rt.first_order(self.system()))
 
     def value(
         self,
@@ -194,7 +199,8 @@ class Lens:
         ``pupil_x``, ``pupil_y`` (fractions of the stop's radius) and
         ``wavelength`` (0-based index). mtf_tangential, mtf_sagittal,
         mtf_average: with ``frequency`` (cycles/mm). zernike: with ``term``
-        (Noll index), in waves."""
+        (Noll index), in waves. python: with ``function``, the name of one of
+        the lens's Python targets."""
         from optics.targets import LensState
 
         if kind in _ld.MTF_PROPERTIES + _ld.RAY_PROPERTIES + ("zernike",) or where:
@@ -274,6 +280,14 @@ class Lens:
         return merit_report(self.data)
 
     # -- design --------------------------------------------------------------
+
+    def python_target(self, name: str, code: str) -> "Lens":
+        """Add a merit target in Python (source that defines target(lens)),
+        or replace the one of this name. Operands and constraints of kind
+        "python" use it by its name; it runs once its code is approved."""
+        kept = [t for t in self.data.python_targets if t.name != name]
+        self.data.python_targets = [*kept, _ld.PythonTarget(name=name, code=code)]
+        return self
 
     def optimize(self, max_iterations: int = 100, **kwargs: Any) -> dict:
         """Damped least squares over the variables and constraints. Updates

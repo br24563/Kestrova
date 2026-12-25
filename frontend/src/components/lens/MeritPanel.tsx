@@ -18,13 +18,13 @@ import type {
 } from "../../types";
 import {
   MTF_PROPERTIES,
-  PROPERTY_LABELS,
   fromDisplayValue,
+  propertyOptions,
   settingsFor,
   showValue,
   unitLabel,
 } from "./properties";
-import { TargetSettings } from "./TargetSettings";
+import { NotRun, TargetSettings } from "./TargetSettings";
 
 export const DEFAULT_MERIT: MeritSpec = {
   kind: "transverse",
@@ -78,7 +78,7 @@ export function MeritPanel({
     (report?.configurations ?? []).flatMap((c) =>
       c.operands
         .filter((o) => o.index === k)
-        .map((o) => ({ configuration: c.configuration, value: o.value })),
+        .map((o) => ({ ...o, configuration: c.configuration })),
     );
 
   const imageRms = (c: MeritReport["configurations"][number]) =>
@@ -258,7 +258,7 @@ export function MeritPanel({
                       }}
                       className="bg-transparent text-xs py-0.5"
                     >
-                      {Object.entries(PROPERTY_LABELS).map(([v, label]) => (
+                      {propertyOptions(lens).map(([v, label]) => (
                         <option key={v} value={v}>
                           {label}
                         </option>
@@ -340,7 +340,11 @@ export function MeritPanel({
                       ? valuesOf(k).map((v) => (
                           <span key={v.configuration} className="block">
                             {multi ? `${configs[v.configuration]}: ` : ""}
-                            {showValue(o.kind, v.value, displayUnit)} {ul}
+                            {v.not_run ? (
+                              <NotRun reason={v.not_run} />
+                            ) : (
+                              `${showValue(o.kind, v.value, displayUnit)} ${ul}`
+                            )}
                           </span>
                         ))
                       : "—"}
@@ -383,7 +387,9 @@ export function MeritPanel({
             </span>
           ))}
           <span className="text-gray-400">
-            merit {report.merit.toPrecision(4)}
+            {report.merit === null
+              ? "merit unknown: a Python target was not run"
+              : `merit ${report.merit.toPrecision(4)}`}
           </span>
         </p>
       )}

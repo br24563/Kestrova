@@ -47,6 +47,7 @@ export const PROPERTY_LABELS: Record<LensConstraintKind, string> = {
   mtf_sagittal: "MTF, sagittal",
   mtf_average: "MTF, average",
   zernike: "Zernike term",
+  python: "Python target",
 };
 
 type Unit = "length" | "angle" | "fraction" | "waves" | "number";
@@ -83,6 +84,7 @@ const UNITS: Record<LensConstraintKind, Unit> = {
   mtf_sagittal: "number",
   mtf_average: "number",
   zernike: "waves",
+  python: "number",
 };
 
 /** Properties of one real ray at a surface. */
@@ -129,8 +131,22 @@ export const ZERNIKE_NAMES = [
   "spherical",
 ];
 
+/**
+ * The properties a target of this lens can be on, as [kind, label]: Python
+ * only when the lens has a Python target.
+ */
+export function propertyOptions(
+  lens: LensData,
+): [LensConstraintKind, string][] {
+  const all = Object.entries(PROPERTY_LABELS) as [LensConstraintKind, string][];
+  return lens.python_targets?.length
+    ? all
+    : all.filter(([kind]) => kind !== "python");
+}
+
 /** What tells targets of one property apart: " (surface 2)", " (50 cycles/mm)". */
 export function whereMeasured(t: LensTarget): string {
+  if (t.function) return ` (${t.function})`;
   if (t.surface !== null && t.surface !== undefined)
     return ` (surface ${t.surface})`;
   if (t.frequency) return ` (${t.frequency} cycles/mm)`;
@@ -179,6 +195,10 @@ export function settingsFor(
     pupil_y: isRay ? (from.pupil_y ?? null) : null,
     frequency: MTF_PROPERTIES.includes(kind) ? (from.frequency ?? 50) : null,
     term: kind === "zernike" ? (from.term ?? 4) : null,
+    function:
+      kind === "python"
+        ? (from.function ?? lens.python_targets?.[0]?.name ?? null)
+        : null,
   };
 }
 

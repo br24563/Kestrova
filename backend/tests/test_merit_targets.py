@@ -747,9 +747,10 @@ class TestModel:
                 value(SASIAN_TRIPLET.build(), kind, **{**target_of(kind), "field": 7})
 
     def test_the_old_kinds_are_evaluated_as_before(self):
-        """target_value and the reports agree for every kind."""
+        """target_value and the reports agree for every kind (Python targets
+        are in test_python_targets.py)."""
         lens = SASIAN_TRIPLET.build()
-        kinds = ld.ConstraintKind.__args__
+        kinds = [k for k in ld.ConstraintKind.__args__ if k != "python"]
         assert set(NEW_KINDS) < set(kinds)
         ops = []
         for kind in kinds:

@@ -125,6 +125,7 @@ describe("settings of a target", () => {
       pupil_y: null,
       frequency: 50,
       term: null,
+      function: null,
       target: 1,
       weight: 1,
     });
