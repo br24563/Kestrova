@@ -227,6 +227,16 @@ Not compared (fields numbered from 0, the axis). Where Optiland cannot trace par
 - us6181484-ex1-wide: field 2: Zernike terms, ValueError: 76 rays cannot be traced; field 2: Zernike terms, ValueError: 66 rays cannot be traced; field 2: MTF, ValueError: the pupil's edge rays cannot be traced.
 - us7239455-ex1: field 2: Zernike terms, ValueError: 122 rays cannot be traced; field 2: Zernike terms, ValueError: 126 rays cannot be traced; field 2: MTF, ValueError: the pupil's edge rays cannot be traced.
 
+## Merit targets written in Python
+
+Functions of the lens's own, against the built-in targets on the Geiser triplet, and against a closed form: a ray at height h that meets a concave spherical mirror of radius R crosses the axis R (1 - 1/(2 cos t)) from the vertex, sin t = h/R (here R = 200 mm, h = 50 mm). The function computes the crossing from one ray (tests/test_python_targets.py).
+
+| Check | Expected | Kestrova |
+| --- | --- | --- |
+| Kinds repeated to the last bit | 12 | 12 |
+| Crossing from the ray (mm) | 96.720444101 | 96.720444101 |
+| Image distance after optimizing to it (mm) | 96.720444101 | 96.720444101 |
+
 ## Footprint, distortion grid and line spread against Optiland
 
 The same lenses in Optiland 0.7.0 at their reference wavelength. Compared: where 15 rays of every field meet every surface and the image, in the surface's coordinates (threshold 1e-06 mm); the real chief-ray points of a 5 x 5 distortion grid (the same) and the ideal ones, as a share of the full field (1e-09); and the line spread, tangential and sagittal, as a share of its peak, against the one Optiland sums from its FFT PSF (0.01, or 0.02 where some rays cannot be traced and Kestrova uses an FFT too, on another grid of rays). With one surface given a clear aperture, both programs block the same rays there.

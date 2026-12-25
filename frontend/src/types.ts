@@ -483,6 +483,22 @@ export interface LensData {
   configuration_weights?: number[] | null;
   /** What the optimizer minimises (absent = transverse, 3 rings, chief ray). */
   merit?: MeritSpec;
+  /** Targets in Python; the engine runs only code the user has approved. */
+  python_targets?: PythonTarget[];
+}
+
+/** A merit target in Python: `code` defines target(lens). */
+export interface PythonTarget {
+  name: string;
+  code: string;
+}
+
+/** What the engine says about a Python target's code on this computer. */
+export interface PythonTargetStatus {
+  name: string;
+  approved: boolean;
+  /** Why it cannot be approved, e.g. a character that does not show. */
+  problem: string | null;
 }
 
 /** A weighted target in the merit: weight * (value - target), SI units. */
@@ -513,8 +529,10 @@ export interface MeritConfigurationReport {
   image_rms: number | null; // m (transverse) or waves (wavefront)
   image_contribution: number;
   operands: (Operand & {
-    value: number;
-    contribution: number;
+    value: number | null; // null when a Python target was not run
+    contribution: number | null;
+    /** Why a Python target was not run. */
+    not_run?: string;
     index: number;
   })[];
   desensitize?: {
@@ -528,7 +546,7 @@ export interface MeritConfigurationReport {
 
 export interface MeritReport {
   configurations: MeritConfigurationReport[];
-  merit: number;
+  merit: number | null; // null when a Python target was not run
 }
 
 /** The ways to give the aperture (mirrors lens_data.APERTURE_KINDS). */
@@ -594,7 +612,8 @@ export type LensConstraintKind =
   | "mtf_tangential"
   | "mtf_sagittal"
   | "mtf_average"
-  | "zernike";
+  | "zernike"
+  | "python";
 
 /** Constraints that refer to one surface (its thickness to the next). */
 export const SURFACE_CONSTRAINTS: LensConstraintKind[] = [
@@ -623,6 +642,8 @@ export interface LensTarget {
   frequency?: number | null;
   /** Noll index of a Zernike term. */
   term?: number | null;
+  /** Name of one of the lens's Python targets. */
+  function?: string | null;
 }
 
 /** A target or limits on a system property (lengths in meters). */
@@ -634,8 +655,10 @@ export interface LensConstraint extends LensTarget {
 
 /** A constraint with its current value. */
 export interface LensConstraintStatus extends LensConstraint {
-  value: number;
+  value: number | null; // null when a Python target was not run
   satisfied: boolean;
+  /** Why a Python target was not run. */
+  not_run?: string;
   /** Index of the constraint in lens.constraints. */
   index?: number;
 }

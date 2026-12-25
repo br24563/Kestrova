@@ -154,6 +154,19 @@
           "description": "Spatial frequency of an MTF (cycles/mm)",
           "title": "Frequency"
         },
+        "function": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of one of the lens's Python targets",
+          "title": "Function"
+        },
         "kind": {
           "enum": [
             "efl",
@@ -186,7 +199,8 @@
             "mtf_tangential",
             "mtf_sagittal",
             "mtf_average",
-            "zernike"
+            "zernike",
+            "python"
           ],
           "title": "Kind",
           "type": "string"
@@ -810,6 +824,19 @@
           "description": "Spatial frequency of an MTF (cycles/mm)",
           "title": "Frequency"
         },
+        "function": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of one of the lens's Python targets",
+          "title": "Function"
+        },
         "kind": {
           "enum": [
             "efl",
@@ -842,7 +869,8 @@
             "mtf_tangential",
             "mtf_sagittal",
             "mtf_average",
-            "zernike"
+            "zernike",
+            "python"
           ],
           "title": "Kind",
           "type": "string"
@@ -970,6 +998,29 @@
         "source"
       ],
       "title": "Pickup",
+      "type": "object"
+    },
+    "PythonTarget": {
+      "description": "A merit target the user wrote in Python, kept with the lens: ``code``\ndefines ``target(lens)``, which returns a number (:mod:`optics.python_targets`).\nAn operand or a constraint of kind \"python\" names it.\n\nThe code is text here. Nothing in this model runs it or says that it may\nrun: only :func:`optics.python_targets.evaluate` does, once the user has\napproved it on this computer.",
+      "properties": {
+        "code": {
+          "description": "Python source that defines target(lens)",
+          "maxLength": 20000,
+          "title": "Code",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "code"
+      ],
+      "title": "PythonTarget",
       "type": "object"
     },
     "Solve": {
@@ -1207,6 +1258,14 @@
       "default": null,
       "description": "Aperture as the object-space numerical aperture n sin U (U paraxial; finite object only)",
       "title": "Object Na"
+    },
+    "python_targets": {
+      "description": "Targets in Python, run only once approved on this computer",
+      "items": {
+        "$ref": "#/$defs/PythonTarget"
+      },
+      "title": "Python Targets",
+      "type": "array"
     },
     "surfaces": {
       "items": {

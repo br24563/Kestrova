@@ -19,4 +19,5 @@ htmlcov/
 *.egg
 optical_systems.db
 /glasses/
+/approved_targets/
 .venv-references/

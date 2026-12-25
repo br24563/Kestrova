@@ -78,13 +78,15 @@ OPTICS_NAMES = """
     zernike_decompose zernike_from_rays
 """.split()
 
-KESTROVA_NAMES = ["Lens", "from_dict", "open_lens", "sample", "samples"]
+KESTROVA_NAMES = """
+    Lens approve_python_target from_dict open_lens sample samples
+""".split()
 
 LENS_NAMES = """
     beam bfl configuration copy default_tolerances distortion_grid drawings
     efl environment f_number fields first_order footprint get ghosts
-    global_search line_spread merit mtf name optimize polarization report
-    resolve save seidel set set_material spot_rms surfaces to_dict tolerance
+    global_search line_spread merit mtf name optimize polarization
+    python_target report resolve save seidel set set_material spot_rms surfaces to_dict tolerance
     value variables vary wavefront_rms
 """.split()
 

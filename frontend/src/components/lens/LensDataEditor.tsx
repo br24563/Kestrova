@@ -79,6 +79,9 @@ import { GlobalSearchPanel } from "./GlobalSearchPanel";
 import { GlassCatalogsPanel } from "./GlassCatalogsPanel";
 import { GlassExpertPanel } from "./GlassExpertPanel";
 import { ConstraintsEditor } from "./ConstraintsEditor";
+import { PythonConsentDialog } from "./PythonConsentDialog";
+import { PythonTargetsPanel } from "./PythonTargetsPanel";
+import { usePythonApprovals } from "./pythonTargets";
 import { OptimizeReport } from "./OptimizeReport";
 import { LensTolerancePanel } from "./LensTolerancePanel";
 import { downloadBlob } from "../ExportButton";
@@ -264,6 +267,8 @@ export function LensDataEditor({
   const [substitutions, setSubstitutions] = useState<
     GlassSubstitution[] | null
   >(null);
+
+  const approvals = usePythonApprovals(lens);
 
   const unit = LENGTH_UNIT_LABELS[displayUnit];
 
@@ -1338,6 +1343,16 @@ export function LensDataEditor({
         }}
         onCheck={checkConstraints}
       />
+
+      <PythonTargetsPanel lens={lens} approvals={approvals} onChange={update} />
+      {approvals.asking.length > 0 && (
+        <PythonConsentDialog
+          targets={approvals.asking}
+          approvalOf={approvals.of}
+          onApprove={approvals.approve}
+          onRefuse={approvals.refuse}
+        />
+      )}
 
       {hasModelGlass && (
         <div className="flex flex-wrap items-center gap-2 mt-3 text-xs">

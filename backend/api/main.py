@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, UploadFile, File, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
 from pydantic import BaseModel, Field
 
 # Add the backend directory to the Python path
@@ -248,18 +248,80 @@ app = FastAPI(
     default_response_class=SafeJSONResponse,
 )
 
-# Enable CORS for the frontend
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # Allow all origins (for local development)
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Global exception handlers
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from optics.python_targets import TargetNotRun
+
+_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+def _hostname(value: str) -> str:
+    """Host name of a Host header or Origin ("[::1]:8000" -> "::1")."""
+    from urllib.parse import urlsplit
+
+    if "://" not in value:
+        value = "//" + value
+    try:
+        return (urlsplit(value).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _is_address(host: str) -> bool:
+    import ipaddress
+
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def _from_other_site(headers: Headers, client: str) -> Optional[str]:
+    """
+    Why a request comes from a page of another web site open in the user's
+    browser, or None. The page can be of any site, of another server on this
+    computer, or of a name its owner has pointed at this computer (DNS
+    rebinding). Programs that are not browsers send none of these headers but
+    Host, and are let in.
+    """
+    host = _hostname(headers.get("host", ""))
+    testing = (host, client) == ("testserver", "testclient")
+    if not (host in _LOOPBACK or _is_address(host) or testing):
+        return f"This engine does not answer to the name '{host}'"
+    origin = headers.get("origin")
+    if origin is not None and _hostname(origin) not in _LOOPBACK | {host}:
+        return "This engine answers only Kestrova's own pages"
+    if headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+        return "This engine answers only Kestrova's own pages"
+    return None
+
+
+class RefuseOtherSites:
+    """Answers /api requests from pages of other web sites with 403, before
+    anything is run. Browsers do not enforce this for requests they
+    consider simple, nor for a page they take for this server's own."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].startswith("/api"):
+            client = scope["client"][0] if scope.get("client") else ""
+            reason = _from_other_site(Headers(scope=scope), client)
+            if reason is not None:
+                refusal = JSONResponse({"detail": reason}, status_code=403)
+                return await refusal(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(RefuseOtherSites)
+
+
+@app.exception_handler(TargetNotRun)
+async def target_not_run_handler(request, exc):
+    """A Python target that the user has not approved, or that did not end."""
+    return JSONResponse(status_code=403, content={"detail": str(exc)})
 
 
 @app.exception_handler(RequestValidationError)
@@ -776,7 +838,7 @@ def lens_merit(request: LensRequest):
     """
     from optics.lens_optimize import merit_report
 
-    return merit_report(request.lens)
+    return merit_report(request.lens, skip_not_run=True)
 
 
 @app.post("/api/lens/configurations")
@@ -915,7 +977,8 @@ def lens_constraints(request: LensRequest):
     """Each constraint of the lens with its current value and whether it is met."""
     from optics.lens_optimize import evaluate_constraints
 
-    return {"constraints": evaluate_constraints(request.lens)}
+    report = evaluate_constraints(request.lens, skip_not_run=True)
+    return {"constraints": report}
 
 
 @app.post("/api/lens/snap-glasses")
@@ -1314,42 +1377,71 @@ def lens_drawings(request: LensDrawingsRequest):
     }
 
 
-_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
-
-
-def _hostname(value: str) -> str:
-    """Host name of a Host header or Origin ("[::1]:8000" -> "::1")."""
-    from urllib.parse import urlsplit
-
-    if "://" not in value:
-        value = "//" + value
-    return (urlsplit(value).hostname or "").lower()
-
-
 def _check_local(request: Request) -> None:
     """
-    The script console runs code, so it answers only this computer's own
-    pages: the client must be on the loopback interface, the Host header a
-    loopback name (no DNS rebinding) and any Origin a loopback page (no
-    other web site can post scripts from the user's browser).
+    What runs code, or lets code run, answers only this computer: the client
+    must be on the loopback interface, and the Host header and any Origin
+    loopback names. (:class:`RefuseOtherSites` has refused the pages of other
+    web sites, on this computer too.)
     """
     if os.environ.get("KESTROVA_DISABLE_SCRIPTING"):
         raise HTTPException(status_code=403, detail="Scripting is disabled")
     client = request.client.host if request.client else ""
     if client not in _LOOPBACK and client != "testclient":
-        raise HTTPException(
-            status_code=403, detail="Scripts run only from this computer"
-        )
+        raise HTTPException(status_code=403, detail="Code runs only from this computer")
     host = _hostname(request.headers.get("host", ""))
     if host not in _LOOPBACK and host != "testserver":
-        raise HTTPException(
-            status_code=403, detail="Scripts run only from this computer"
-        )
+        raise HTTPException(status_code=403, detail="Code runs only from this computer")
     origin = request.headers.get("origin")
     if origin is not None and _hostname(origin) not in _LOOPBACK:
         raise HTTPException(
-            status_code=403, detail="Scripts run only from Kestrova itself"
+            status_code=403, detail="Code runs only from Kestrova itself"
         )
+
+
+class PythonTargetsRequest(BaseModel):
+    targets: list[_ld.PythonTarget] = Field(..., max_length=200)
+
+
+def _python_target_status(target: _ld.PythonTarget) -> dict:
+    from optics import python_targets as pt
+
+    return {
+        "name": target.name,
+        "approved": pt.is_approved(target.code),
+        "problem": pt.problem(target.code),
+    }
+
+
+@app.post("/api/python-targets/status")
+def python_targets_status(request: PythonTargetsRequest):
+    """Whether the user has approved each Python target's code on this
+    computer, and why code cannot be approved ("problem"). Runs nothing."""
+    return {"targets": [_python_target_status(t) for t in request.targets]}
+
+
+@app.post("/api/python-targets/approve")
+def python_target_approve(target: _ld.PythonTarget, http: Request):
+    """
+    Let exactly this code run on this computer. For the user's own click on
+    a button beside the code, and nothing else. Accepted only from this
+    computer's own pages. Checks the syntax; runs nothing.
+    """
+    from optics import python_targets as pt
+
+    _check_local(http)
+    pt.approve(target.code)
+    return _python_target_status(target)
+
+
+@app.post("/api/python-targets/withdraw")
+def python_target_withdraw(target: _ld.PythonTarget, http: Request):
+    """Take back the approval of this code."""
+    from optics import python_targets as pt
+
+    _check_local(http)
+    pt.withdraw(target.code)
+    return _python_target_status(target)
 
 
 class ScriptRequest(BaseModel):

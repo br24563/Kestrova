@@ -15,12 +15,13 @@ import {
   PROPERTY_LABELS,
   fromDisplayValue,
   isLengthProperty,
+  propertyOptions,
   settingsFor,
   showValue,
   toDisplayValue,
   unitLabel,
 } from "./properties";
-import { TargetSettings } from "./TargetSettings";
+import { NotRun, TargetSettings } from "./TargetSettings";
 
 export const CONSTRAINT_LABELS = PROPERTY_LABELS;
 
@@ -170,7 +171,7 @@ export function ConstraintsEditor({
                       }
                       className="bg-transparent text-xs py-0.5"
                     >
-                      {Object.entries(CONSTRAINT_LABELS).map(([v, label]) => (
+                      {propertyOptions(lens).map(([v, label]) => (
                         <option key={v} value={v}>
                           {label}
                         </option>
@@ -290,8 +291,14 @@ export function ConstraintsEditor({
                           {multi && status.configuration != null
                             ? `${configs[status.configuration]}: `
                             : ""}
-                          {toDisplay(c, status.value)}
-                          {u} {status.satisfied ? "✓" : "✗"}
+                          {status.not_run ? (
+                            <NotRun reason={status.not_run} />
+                          ) : (
+                            <>
+                              {toDisplay(c, status.value)}
+                              {u} {status.satisfied ? "✓" : "✗"}
+                            </>
+                          )}
                         </span>
                       ))
                     ) : (

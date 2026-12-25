@@ -22,6 +22,7 @@ from optics.lens_data import LensData, aperture_of, configuration_system
 from optics.lens_optimize import evaluate_constraints, merit_report
 from optics.materials import D_LINE, get_material, material_label, refractive_index
 from optics.mtf_analysis import diffraction_limited_mtf
+from optics.python_targets import TargetNotRun, approve
 from optics.raytrace import first_order
 from optics.reference_lenses import get_reference
 
@@ -258,6 +259,25 @@ def test_format_3_merit_targets():
     assert average["value"] == pytest.approx((mtf + otf_c) / 2, abs=2e-4)
     assert average["satisfied"] is False
     assert abs(z11["value"]) < 1e-3
+
+
+def test_format_3_python_targets(tmp_path, monkeypatch):
+    """The code comes back as text, runs only once approved, and keeps its
+    meaning: a ray at height h that meets a spherical mirror of radius R
+    crosses the axis at R (1 - 1 / (2 cos t)) from it, sin t = h / R."""
+    monkeypatch.setenv("KESTROVA_DATA_DIR", str(tmp_path))
+    lens = P.loads((FILES / "v3-python-targets.json").read_text())
+    assert [t.name for t in lens.python_targets] == ["edge ray crossing", "length"]
+    with pytest.raises(TargetNotRun):
+        merit_report(lens)
+    for target in lens.python_targets:
+        approve(target.code)
+    (crossing,) = merit_report(lens)["configurations"][0]["operands"]
+    f = 0.2 * (1 - 1 / (2 * math.sqrt(1 - 0.25**2)))
+    # in um, along +z; light goes to -z after the mirror, and stops 100 mm away
+    assert crossing["value"] == pytest.approx((0.1 - f) * 1e6, rel=1e-9)
+    (length,) = evaluate_constraints(lens)
+    assert length["value"] == pytest.approx(100) and not length["satisfied"]
 
 
 def test_upgrades_cover_every_step():

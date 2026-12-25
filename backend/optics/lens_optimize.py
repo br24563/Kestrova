@@ -43,6 +43,7 @@ from .lens_data import (
 )
 from .merit import image_residuals
 from .models import OpticalSystem
+from .python_targets import TargetNotRun
 from .targets import LensState, edge_thickness  # noqa: F401 (edge: public here)
 
 # =============================================================================
@@ -78,6 +79,7 @@ def lens_states(lens: LensData, operands: bool = True) -> list[LensState]:
             configured(lens, k) if n > 1 else lens,
             apertures=apertures,
             targets=[t for t in targets if t.configuration in (None, k)],
+            configuration=k,
         )
         for k in range(n)
     ]
@@ -90,6 +92,19 @@ def _named_value(state: LensState, t: Target, index: int) -> float:
     except ValueError as e:
         what = "Operand" if isinstance(t, Operand) else "Constraint"
         raise ValueError(f"{what} {index + 1} ({t.kind}): {e}") from e
+
+
+def _reported(
+    state: LensState, t: Target, index: int, skip_not_run: bool
+) -> tuple[Optional[float], dict]:
+    """A target's value for a report. With ``skip_not_run`` a Python target
+    that was not run has none, and the report's row says why."""
+    try:
+        return _named_value(state, t, index), {}
+    except TargetNotRun as e:
+        if not skip_not_run:
+            raise
+        return None, {"not_run": str(e)}
 
 
 def desensitize_tolerances(lens: LensData) -> list:
@@ -114,17 +129,22 @@ def _desensitize_residuals(lens: LensData, tolerances: list) -> np.ndarray:
     return d.weight * sensitivity_residuals(lens, tolerances, rings=d.rings)
 
 
-def merit_report(lens: LensData) -> dict:
+def merit_report(lens: LensData, skip_not_run: bool = False) -> dict:
     """
     The merit of a lens term by term, per configuration: the image term
     (RMS spot in m, or RMS wavefront in waves) and every operand's value,
     target, weight and contribution (its squared residual), and the total
     (sum of squared residuals, weighted by configuration).
+
+    A Python target that is not run raises TargetNotRun. With
+    ``skip_not_run`` the rest is reported: its row says why ("not_run") and
+    has no value, nor have the totals it belongs to.
     """
     spec = lens.merit
     n = lens.num_configurations
     weights = lens.configuration_weights or [1.0] * n
-    out, total = [], 0.0
+    out: list[dict] = []
+    total: Optional[float] = 0.0
     for k, state in enumerate(lens_states(lens)):
         Lk = configured(lens, k) if n > 1 else lens
         image = image_residuals(state.system, spec)
@@ -133,11 +153,10 @@ def merit_report(lens: LensData) -> dict:
         for index, o in enumerate(lens.merit.operands):
             if o.configuration is not None and o.configuration != k:
                 continue
-            v = _named_value(state, o, index)
-            c = (o.weight * (v - o.target)) ** 2
-            ops.append(
-                {**o.model_dump(), "value": v, "contribution": c, "index": index}
-            )
+            v, note = _reported(state, o, index, skip_not_run)
+            c = None if v is None else (o.weight * (v - o.target)) ** 2
+            row = {"value": v, "contribution": c, "index": index, **note}
+            ops.append({**o.model_dump(), **row})
         tols = desensitize_tolerances(Lk)
         desens: Optional[dict[str, Any]] = None
         if tols:
@@ -152,12 +171,17 @@ def merit_report(lens: LensData) -> dict:
                 "predicted_rms_increase": float(math.sqrt(np.sum(dr**2)) / weight),
                 "contribution": float(np.sum(dr**2)),
             }
-        conf_total = (
-            image_ms
-            + sum(o["contribution"] for o in ops)
-            + (desens["contribution"] if desens else 0.0)
-        )
-        total += weights[k] * conf_total
+        conf_total = None
+        if not any("not_run" in o for o in ops):
+            conf_total = (
+                image_ms
+                + sum(o["contribution"] for o in ops)
+                + (desens["contribution"] if desens else 0.0)
+            )
+        if conf_total is None or total is None:
+            total = None
+        else:
+            total += weights[k] * conf_total
         rms = math.sqrt(image_ms) / spec.image_weight if spec.image_weight else None
         out.append(
             {
@@ -173,25 +197,27 @@ def merit_report(lens: LensData) -> dict:
     return {"configurations": out, "merit": total}
 
 
-def evaluate_constraints(lens: LensData) -> list[dict]:
+def evaluate_constraints(lens: LensData, skip_not_run: bool = False) -> list[dict]:
     """Every constraint with its current value and whether it is met (to
     1e-9 relative). With several configurations, a constraint for every
-    configuration is reported once per configuration."""
+    configuration is reported once per configuration. ``skip_not_run`` is as
+    for :func:`merit_report`."""
     n = lens.num_configurations
     out = []
     for k, state in enumerate(lens_states(lens, operands=False)):
         for index, c in enumerate(lens.constraints):
             if c.configuration is not None and c.configuration != k:
                 continue
-            v = _named_value(state, c, index)
+            v, note = _reported(state, c, index, skip_not_run)
             tol = 1e-9 * max(abs(c.target or c.minimum or c.maximum or 0.0), 1e-9)
-            met = (
+            met = v is not None and (
                 abs(v - c.target) <= max(tol, 1e-12)
                 if c.target is not None
                 else (c.minimum is None or v >= c.minimum - tol)
                 and (c.maximum is None or v <= c.maximum + tol)
             )
-            row = {**c.model_dump(), "value": v, "satisfied": bool(met), "index": index}
+            row = {**c.model_dump(), "value": v, "satisfied": bool(met), **note}
+            row["index"] = index
             if n > 1:
                 row["configuration"] = k
             out.append(row)

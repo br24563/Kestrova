@@ -416,7 +416,8 @@ same properties:
 - axial colour;
 - the Seidel sums S-I to S-V;
 - one real ray at any surface, the MTF at a frequency, and a Zernike term
-  (next section).
+  (next section);
+- a function of your own ([below](#targets-written-in-python)).
 
 `tests/test_merit.py` checks them against closed forms:
 - a defocused perfect lens: RMS spot a / sqrt 2, RMS wavefront
@@ -498,6 +499,82 @@ equations of a ray), against the analyses, in zoom configurations, its
 derivatives against central differences, and that optimizing on it reaches
 its target. `tests/test_reference_targets.py` checks them against Optiland
 (VALIDATION.md).
+
+### Targets written in Python
+
+A lens can carry Python functions (`LensData.python_targets`), used by
+operands and constraints of kind `python`:
+
+```python
+def target(lens):
+    """How uneven the spots are: the largest over the smallest."""
+    spots = [lens.spot_rms(k) for k in range(lens.num_fields)]
+    return max(spots) / min(spots)
+```
+
+`target` returns one number, in any unit you like: the operand's target or
+the constraint's limits are in the same unit. `np` (NumPy) and `math` are
+there, and other installed modules can be imported. In a zoom lens it is
+called for each configuration. The code is executed afresh for every
+evaluation, so it keeps nothing from one lens to the next.
+
+`lens` is a read-only view of one configuration, as the optimizer sees it:
+solves and pickups applied, only the stop limiting the beam. Lengths are in
+m and angles in rad. Surfaces, fields, wavelengths and configurations count
+from 0.
+
+| Call | Value |
+| --- | --- |
+| `lens.value(kind, ...)` | Any built-in target with its settings, e.g. `lens.value("mtf_average", field=0, frequency=50)`: exactly the number the built-in target has |
+| `lens.ray(field, pupil_x, pupil_y, surface, wavelength)` | One real ray, chosen as [above](#targets-for-rays-mtf-and-zernike-terms), with `x`, `y`, `z`, `dir_x`, `dir_y`, `dir_z`, `incidence`, `refraction` |
+| `lens.spot_rms(field)`, `lens.wavefront_rms(field)` | RMS spot (m), RMS wavefront (waves) |
+| `lens.efl`, `lens.bfl`, `lens.f_number`, `lens.first_order()` | Paraxial properties |
+| `lens.get(surface, name)`, `lens.material(surface)`, `len(lens)` | The prescription |
+| `lens.num_fields`, `lens.wavelengths`, `lens.configuration` | The field table's length, the wavelengths (m), the configuration's index |
+
+**Consent.** The code runs in the optimizer's own process with all your
+rights: it can read, change and delete files and use the network. **There is
+no sandbox**, and the read-only view is not one: it prevents mistakes, not
+malice. What protects you is that nothing runs until you have approved it.
+
+- An approval is for the exact text. Any change needs a new one.
+- It is kept in Kestrova's data folder on this computer (`approved_targets`,
+  one file per approved text, tied to the computer's name), never in the
+  project. A project, a lens file or the assistant cannot give one.
+- Only the pages Kestrova serves on this computer can send an approval, and
+  they do so when you click a button beside the code. A program that you run
+  yourself, a script in the Script tab included, already has your rights and
+  can approve code too.
+- Code with invisible characters, or characters that reorder the text, cannot
+  be approved: it would not run as it reads.
+- `KESTROVA_DISABLE_SCRIPTING` turns Python targets off altogether.
+
+An operand whose code is not approved is reported as **not run**, and the
+total merit as unknown. Optimize, global search and the other searches stop
+with a message instead of leaving the target out.
+
+**Errors** name the target and the line. As with built-in targets, a function
+that raises an error or does not return a finite number stops the
+optimization if it does so on the starting lens; a later step to such a lens
+is refused.
+
+**Time.** An evaluation is stopped after 30 seconds, and the optimization with
+it. It is stopped between two steps of Python code: a single long call into a
+library runs to its end first, and code that catches every exception
+(`except:` in a loop) can go on. Then close Kestrova. The optimizer
+evaluates a target some hundreds of times, so keep functions fast. The
+overhead of a target is about 2 ms per evaluation, plus what it computes.
+
+**Derivatives** are finite differences, so the value should change smoothly
+with the lens. `max` and `abs` have corners, where the optimizer can stall.
+
+**Surface numbers** in the code are plain numbers. Inserting or deleting a
+surface moves the operands' surfaces along, but cannot change the code.
+
+`tests/test_python_targets.py` checks that a function repeats the built-in
+targets to the last bit and optimizes to the same lens, a ray's axis crossing
+at a spherical mirror against R (1 - 1 / (2 cos t)), limits, zoom, errors, and
+every way that code might run without approval.
 
 ### Desensitizing and glass substitution
 

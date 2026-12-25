@@ -7,7 +7,7 @@ import type { LengthUnit, LensOptimizeResult } from "../../types";
 import { fmtLen } from "../../types";
 import { LinePlot } from "../analysis/LinePlot";
 import { CONSTRAINT_LABELS, describeConstraint } from "./ConstraintsEditor";
-import { toDisplayValue, unitLabel, whereMeasured } from "./properties";
+import { showValue, unitLabel, whereMeasured } from "./properties";
 
 interface Props {
   result: LensOptimizeResult;
@@ -58,7 +58,6 @@ export function OptimizeReport({ result, displayUnit }: Props) {
         <table className="mt-2 text-xs">
           <tbody>
             {constraints.map((c, k) => {
-              const value = toDisplayValue(c.kind, c.value, displayUnit);
               const ul = unitLabel(c.kind, displayUnit);
               return (
                 <tr key={k}>
@@ -73,7 +72,7 @@ export function OptimizeReport({ result, displayUnit }: Props) {
                   <td
                     className={`font-mono ${c.satisfied ? "text-green-700" : "text-red-600"}`}
                   >
-                    {Number(value.toPrecision(8))}
+                    {showValue(c.kind, c.value, displayUnit)}
                     {ul ? ` ${ul}` : ""} {c.satisfied ? "✓" : "✗"}
                   </td>
                 </tr>

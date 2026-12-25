@@ -117,6 +117,26 @@ under **Measured at**:
 - **Zernike:** the field, wavelength and term, numbered as in the wavefront
   analysis.
 
+For anything else, write the target yourself. **Add Python target** makes a
+function, `target(lens)`, that returns a number. Click **Approve this code**,
+then choose the kind _Python target_ for an operand or constraint. Below the
+code is a list of what it can read;
+[OPTICS.md](./OPTICS.md#targets-written-in-python) has the details.
+
+**Python targets run with all your rights on this computer. There is no
+sandbox:** the code can read, change and delete your files and use the
+network. So:
+
+- When a project brings code, Kestrova shows it and asks. Approve it only if
+  you understand it or trust where it comes from. After **Do not run it**, the
+  lens opens and works; the target shows "not run", and **Optimize** asks you
+  to approve or remove it. You can still approve it later with **Read and
+  approve…**.
+- Any change to the code has to be approved again, and so does the same
+  project on another computer.
+- **Withdraw approval** stops the code from running again.
+- A function that takes more than 30 seconds is stopped.
+
 6. **Substitute glasses** tries nearby catalog glasses on each glass,
    re-optimizing each, and keeps the ones that help.
 7. **Desensitize** (in the merit function, with the wavefront merit)

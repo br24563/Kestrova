@@ -58,7 +58,8 @@ def _v1_to_v2(doc: dict) -> dict:
 
 def _v2_to_v3(doc: dict) -> dict:
     """Operands and constraints can also be on a real ray, the MTF or a
-    Zernike term, with settings that say where; older lenses have none."""
+    Zernike term, with settings that say where, or written in Python
+    (``python_targets``); older lenses have none."""
     return {**doc, "format_version": 3}
 
 
