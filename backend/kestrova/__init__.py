@@ -177,22 +177,35 @@ class Lens:
         }
 
     def value(
-        self, kind: str, field: Optional[int] = None, surface: Optional[int] = None
+        self,
+        kind: str,
+        field: Optional[int] = None,
+        surface: Optional[int] = None,
+        **where: Any,
     ) -> float:
         """Any merit/constraint property: efl, bfl, working_f_number,
         magnification, total_track, center_thickness and edge_thickness
         (with ``surface``), distortion, chief_ray_angle, image_height,
         spot_rms, wavefront_rms, lateral_color, axial_color, seidel_S1..S5
-        (field: 0-based field index, None for the weighted mean/edge)."""
-        from types import SimpleNamespace
+        (field: 0-based field index, None for the last field).
 
-        from optics import raytrace as rt
-        from optics.lens_optimize import constraint_value
+        ray_x, ray_y, ray_z, ray_dir_x, ray_dir_y, ray_dir_z, ray_incidence,
+        ray_refraction: one real ray at ``surface`` (None: the image), with
+        ``pupil_x``, ``pupil_y`` (fractions of the stop's radius) and
+        ``wavelength`` (0-based index). mtf_tangential, mtf_sagittal,
+        mtf_average: with ``frequency`` (cycles/mm). zernike: with ``term``
+        (Noll index), in waves."""
+        from optics.targets import LensState
 
-        system = self.system()
-        fo = rt.first_order(system)
-        query = SimpleNamespace(kind=kind, field=field, surface=surface)
-        return float(constraint_value(query, self.data, system, fo))
+        if kind in _ld.MTF_PROPERTIES + _ld.RAY_PROPERTIES + ("zernike",) or where:
+            target = _ld.Target.model_validate(
+                {"kind": kind, "field": field, "surface": surface, **where}
+            )
+        else:
+            target = _ld.Target.model_construct(
+                kind=kind, field=field, surface=surface  # type: ignore[arg-type]
+            )
+        return float(LensState(self.data, self.system()).value(target))
 
     @property
     def efl(self) -> float:

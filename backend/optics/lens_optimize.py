@@ -31,75 +31,65 @@ import numpy as np
 from . import raytrace as rt
 from .lens_data import (
     GLASS_PARAMS,
-    SHAPED_TYPES,
     LensData,
-    _merit_system,
+    Operand,
+    Target,
     _set,
     configured,
     get_parameter,
-    surface_shape,
     resolve,
     to_system,
     variables,
 )
-from .merit import image_residuals, property_value
+from .merit import image_residuals
 from .models import OpticalSystem
+from .targets import LensState, edge_thickness  # noqa: F401 (edge: public here)
 
 # =============================================================================
-# Constraint values
+# Merit and constraint reports
 # =============================================================================
-
-
-def _surface_sag(surface, h: float) -> float:
-    """Sag at height h along y of a surface with a shape (m)."""
-    if surface.surface_type not in SHAPED_TYPES:
-        raise ValueError(
-            f"Edge thickness needs surfaces with a shape, not {surface.surface_type}"
-        )
-    sag = float(surface_shape(surface).sag(np.array(0.0), np.array(h)))
-    if not math.isfinite(sag):
-        raise ValueError("The semi-diameter exceeds the conic's extent")
-    return sag
-
-
-def edge_thickness(lens: LensData, i: int) -> float:
-    """Thickness after surface i at the smaller of the two semi-diameters,
-    measured along the direction of travel (the lens must be resolved)."""
-    s1, s2 = lens.surfaces[i], lens.surfaces[i + 1]
-    if s1.semi_diameter is None or s2.semi_diameter is None:
-        raise ValueError(
-            "Edge thickness needs both semi-diameters (resolve the lens first)"
-        )
-    h = min(s1.semi_diameter, s2.semi_diameter)
-    sign = 1.0 if s1.thickness >= 0 else -1.0
-    return sign * (s1.thickness - _surface_sag(s1, h) + _surface_sag(s2, h))
 
 
 def constraint_value(c, lens: LensData, system: OpticalSystem, fo) -> float:
-    """Current value of a constraint's or operand's property."""
-    if c.kind == "efl":
-        return fo.efl
-    if c.kind == "bfl":
-        return fo.bfl
-    if c.kind == "working_f_number":
-        return fo.working_f_number
-    if c.kind == "magnification":
-        return fo.magnification
-    if c.kind == "total_track":
-        return abs(sum(s.thickness for s in lens.surfaces))
-    if c.kind == "center_thickness":
-        assert c.surface is not None
-        return abs(lens.surfaces[c.surface].thickness)
-    if c.kind == "edge_thickness":
-        assert c.surface is not None
-        return edge_thickness(lens, c.surface)
-    return property_value(c.kind, system, c.field)
-
-
-def _needs_apertures(lens: LensData) -> bool:
-    return any(c.kind == "edge_thickness" for c in lens.constraints) or any(
-        o.kind == "edge_thickness" for o in lens.merit.operands
+    """The value of a target on a resolved lens and a system traced for it
+    (see :class:`optics.targets.LensState`)."""
+    state = LensState(
+        lens, system, apertures=[s.semi_diameter for s in lens.surfaces], targets=[c]
     )
+    state.first_order = fo
+    return state.value(c)
+
+
+def _targets(lens: LensData, operands: bool = True) -> list[Target]:
+    return [*lens.constraints, *(lens.merit.operands if operands else [])]
+
+
+def lens_states(lens: LensData, operands: bool = True) -> list[LensState]:
+    """The state of each configuration of a lens, for its constraints and
+    (``operands``) its merit."""
+    n = lens.num_configurations
+    targets = _targets(lens, operands)
+    apertures = None
+    if any(t.kind == "edge_thickness" for t in targets):
+        # automatic apertures pass the beam of every configuration
+        apertures = [s.semi_diameter for s in resolve(lens).surfaces]
+    return [
+        LensState(
+            configured(lens, k) if n > 1 else lens,
+            apertures=apertures,
+            targets=[t for t in targets if t.configuration in (None, k)],
+        )
+        for k in range(n)
+    ]
+
+
+def _named_value(state: LensState, t: Target, index: int) -> float:
+    """A target's value; its error, if it has none, says which target."""
+    try:
+        return state.value(t)
+    except ValueError as e:
+        what = "Operand" if isinstance(t, Operand) else "Constraint"
+        raise ValueError(f"{what} {index + 1} ({t.kind}): {e}") from e
 
 
 def desensitize_tolerances(lens: LensData) -> list:
@@ -134,20 +124,16 @@ def merit_report(lens: LensData) -> dict:
     spec = lens.merit
     n = lens.num_configurations
     weights = lens.configuration_weights or [1.0] * n
-    resolved_all = resolve(lens, fill_apertures=_needs_apertures(lens))
     out, total = [], 0.0
-    for k in range(n):
+    for k, state in enumerate(lens_states(lens)):
         Lk = configured(lens, k) if n > 1 else lens
-        resolved = configured(resolved_all, k) if n > 1 else resolved_all
-        system = _merit_system(Lk)
-        fo = rt.first_order(system)
-        image = image_residuals(system, spec)
+        image = image_residuals(state.system, spec)
         image_ms = float(np.sum(image**2))
         ops = []
         for index, o in enumerate(lens.merit.operands):
             if o.configuration is not None and o.configuration != k:
                 continue
-            v = constraint_value(o, resolved, system, fo)
+            v = _named_value(state, o, index)
             c = (o.weight * (v - o.target)) ** 2
             ops.append(
                 {**o.model_dump(), "value": v, "contribution": c, "index": index}
@@ -191,19 +177,13 @@ def evaluate_constraints(lens: LensData) -> list[dict]:
     """Every constraint with its current value and whether it is met (to
     1e-9 relative). With several configurations, a constraint for every
     configuration is reported once per configuration."""
-    need_ap = _needs_apertures(lens)
-    resolved_all = resolve(lens, fill_apertures=need_ap)
     n = lens.num_configurations
     out = []
-    for k in range(n):
-        Lk = configured(lens, k) if n > 1 else lens
-        resolved = configured(resolved_all, k) if n > 1 else resolved_all
-        system = to_system(resolved) if need_ap else _merit_system(Lk)
-        fo = rt.first_order(system)
+    for k, state in enumerate(lens_states(lens, operands=False)):
         for index, c in enumerate(lens.constraints):
             if c.configuration is not None and c.configuration != k:
                 continue
-            v = constraint_value(c, resolved, system, fo)
+            v = _named_value(state, c, index)
             tol = 1e-9 * max(abs(c.target or c.minimum or c.maximum or 0.0), 1e-9)
             met = (
                 abs(v - c.target) <= max(tol, 1e-12)
@@ -254,6 +234,9 @@ class _Row:
     label: str
 
 
+#: Step of the finite-difference derivatives, in units of each variable's
+#: scale (its size, or _PARAM_SCALE for a small one; radii as curvatures).
+DERIVATIVE_STEP = 1e-6
 #: Residual norm below which the merit is treated as zero.
 _MERIT_FLOOR = 1e-9
 #: Fractions of a rejected step tried before the damping is raised.
@@ -406,7 +389,6 @@ def optimize(
             lo[k], hi[k] = a, b
     if np.any(x0 < lo) or np.any(x0 > hi):
         raise ValueError("The starting values must lie within the bounds")
-    need_ap = _needs_apertures(lens)
     hull_n, hull_b = glass_map_hull()
     glass_pairs = []  # (index of nd var or None, index of vd var or None, surface)
     for i in sorted(
@@ -429,6 +411,7 @@ def optimize(
         return out
 
     evaluations = [0]
+    failure = ["it has no finite merit"]  # why the last lens could not be used
 
     def evaluate(x):
         """(residuals, constraint rows g (normalised), rows) or None if the
@@ -436,46 +419,22 @@ def optimize(
         evaluations[0] += 1
         try:
             L = apply(x)
-            confs = [configured(L, k) for k in range(n_conf)] if n_conf > 1 else [L]
-            systems = [_merit_system(Lk) for Lk in confs]
-            resolved_all = (
-                resolve(L, fill_apertures=need_ap)
-                if lens.constraints or (spec_merit and lens.merit.operands)
-                else None
-            )
+            states = lens_states(L, operands=spec_merit)
             parts = []
-            for k, (sk, wk) in enumerate(zip(systems, weights)):
+            for k, (state, wk) in enumerate(zip(states, weights)):
                 if not spec_merit:
                     assert merit is not None
-                    rk = np.asarray(merit(sk), dtype=float)
+                    rk = np.asarray(merit(state.system), dtype=float)
                 else:
-                    rk = image_residuals(sk, lens.merit)
+                    rk = image_residuals(state.system, lens.merit)
                     ops = [
-                        o
-                        for o in lens.merit.operands
+                        o.weight * (_named_value(state, o, i) - o.target)
+                        for i, o in enumerate(lens.merit.operands)
                         if o.configuration is None or o.configuration == k
                     ]
-                    if ops:
-                        assert resolved_all is not None
-                        resolved = (
-                            configured(resolved_all, k) if n_conf > 1 else resolved_all
-                        )
-                        fo_k = rt.first_order(sk)
-                        rk = np.concatenate(
-                            [
-                                rk,
-                                [
-                                    o.weight
-                                    * (
-                                        constraint_value(o, resolved, sk, fo_k)
-                                        - o.target
-                                    )
-                                    for o in ops
-                                ],
-                            ]
-                        )
+                    rk = np.concatenate([rk, ops])
                 if spec_merit and desens_tols[k]:
-                    Lk = confs[k]
+                    Lk = configured(L, k) if n_conf > 1 else L
                     rk = np.concatenate(
                         [rk, _desensitize_residuals(Lk, desens_tols[k])]
                     )
@@ -485,22 +444,12 @@ def optimize(
                 return None
             g, rows = [], []
             if lens.constraints:
-                assert resolved_all is not None
-                for k, (Lk, sk) in enumerate(zip(confs, systems)):
-                    todo = [
-                        c
-                        for c in lens.constraints
-                        if c.configuration is None or c.configuration == k
-                    ]
-                    if not todo:
-                        continue
-                    resolved = (
-                        configured(resolved_all, k) if n_conf > 1 else resolved_all
-                    )
-                    fo = rt.first_order(sk)
+                for k, state in enumerate(states):
                     tag = f" [configuration {k + 1}]" if n_conf > 1 else ""
-                    for c in todo:
-                        v = constraint_value(c, resolved, sk, fo)
+                    for i, c in enumerate(lens.constraints):
+                        if c.configuration is not None and c.configuration != k:
+                            continue
+                        v = _named_value(state, c, i)
                         if not math.isfinite(v):
                             return None
                         ref = (
@@ -543,12 +492,13 @@ def optimize(
                     g.append((b - n_vec[0] * nd - n_vec[1] * vd) / norm)
                     rows.append(_Row("ineq", f"glass map (surface {i})"))
             return r, np.array(g, dtype=float), rows
-        except (ValueError, ZeroDivisionError, FloatingPointError):
+        except (ValueError, ZeroDivisionError, FloatingPointError) as e:
+            failure[0] = str(e)
             return None
 
     first = evaluate(x0)
     if first is None:
-        raise ValueError("The starting lens cannot be traced")
+        raise ValueError(f"The starting lens cannot be traced: {failure[0]}")
     r0, g0, rows = first
     # Residuals are normalised by their starting size; below 1e-9 (1 nm RMS
     # for the default spot merit, e.g. ideal lenses) the merit counts as zero,
@@ -581,7 +531,7 @@ def optimize(
         J = np.zeros((r.size, n))
         A = np.zeros((g.size, n))
         for k in range(n):
-            h = 1e-6
+            h = DERIVATIVE_STEP
             xk = x.copy()
             xk[k] += h * scale[k]
             res = evaluate(xk)
@@ -657,10 +607,10 @@ def optimize(
         A = np.zeros((g.size, len(x)))
         for k in range(len(x)):
             xk = x.copy()
-            xk[k] += 1e-6 * scale[k]
+            xk[k] += DERIVATIVE_STEP * scale[k]
             res = evaluate(xk)
             if res is not None:
-                A[:, k] = (res[1] - g) / 1e-6
+                A[:, k] = (res[1] - g) / DERIVATIVE_STEP
         corr = _restore(A, g, eq, tol_active)
         if corr is None:
             break

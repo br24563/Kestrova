@@ -13,12 +13,15 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from optics.io import project as P
 from optics.lens_data import LensData, aperture_of, configuration_system
+from optics.lens_optimize import evaluate_constraints, merit_report
 from optics.materials import D_LINE, get_material, material_label, refractive_index
+from optics.mtf_analysis import diffraction_limited_mtf
 from optics.raytrace import first_order
 from optics.reference_lenses import get_reference
 
@@ -198,6 +201,63 @@ def test_format_2_zoomed_f_number_and_glass_data():
     assert glass.dispersion.range_um == (0.3, 2.5)
     assert glass.dn_dT_constants["T0"] == 22.0
     assert glass.dn_dT_constants["D0"] == 1.86e-6
+
+
+def test_format_3_merit_targets():
+    """What format 3 added keeps its meaning. An ideal lens f = 100 mm at the
+    stop, 30 mm in front of a glass plate; the image at the paraxial focus,
+    and 0.1 mm behind it in the second configuration."""
+    f, h, gap, t, dz = 0.1, 0.004, 0.03, 0.005, 1e-4
+    lens = P.loads((FILES / "v3-merit-targets.json").read_text())
+    n_c, n_d = (refractive_index("N-BK7", wl) for wl in (656.2725e-9, D_LINE))
+    # The rays are at 656 nm, where the ideal lens's focal length is that of
+    # its glass (OPTICS.md, "Ideal lenses").
+    f_c = f * (n_d - 1) / (n_c - 1)
+    u = math.atan(h / f_c)  # the edge ray at (0.6, 0.8) of the stop
+    inside = math.asin(math.sin(u) / n_c)
+    u_d = math.atan(h / f)
+    cutoff = 2 * math.sin(u_d) / D_LINE
+    mtf = float(diffraction_limited_mtf(40e3 / cutoff))
+    want = {
+        "ray_x": 0.6 * h * (1 - gap / f_c),
+        "ray_y": 0.8 * h * (1 - gap / f_c),
+        "ray_z": 0.0,
+        "ray_dir_x": -0.6 * math.sin(inside),
+        "ray_dir_y": -0.8 * math.sin(inside),
+        "ray_dir_z": math.cos(inside),
+        "ray_incidence": u,
+        "ray_refraction": inside,
+    }
+    focused, defocused = (c["operands"] for c in merit_report(lens)["configurations"])
+    for operands in (focused, defocused):
+        got = {o["kind"]: o["value"] for o in operands if o["kind"] in want}
+        assert got == pytest.approx(want, rel=1e-9, abs=1e-15)
+        assert [o["weight"] for o in operands[:8]] == [1, 2, 3, 4, 5, 6, 7, 8]
+    # the plate's spherical aberration is some 1e-3 waves
+    got = {o["kind"]: o["value"] for o in focused[8:]}
+    assert got == pytest.approx(
+        dict.fromkeys(("mtf_tangential", "mtf_sagittal", "mtf_average"), mtf), abs=1e-4
+    )
+    (z4,) = defocused[8:]
+    w020 = dz * (1 - math.cos(u_d)) / D_LINE
+    assert (z4["kind"], z4["term"]) == ("zernike", 4)
+    assert z4["value"] == pytest.approx(w020 / (2 * math.sqrt(3)), rel=0.01)
+    # constraints: the edge ray of the last field (no field given), the MTF of every wavelength, a term
+    height, average, z11, *_ = evaluate_constraints(lens)
+    assert height["value"] == pytest.approx(f * math.tan(math.radians(5)), rel=0.01)
+    # At 656 nm the lens focuses behind the image: W020 waves of defocus,
+    # whose OTF is the integral over the overlap of two pupils (Hopkins).
+    # The image is at the reduced distance r from the pupil; the MTF's
+    # frequencies scale with sin U' of the marginal ray.
+    r = f - t / n_d + t / n_c
+    w020_c = h**2 / 2 * (1 / r - 1 / f_c) / 656.2725e-9
+    shift = 40e3 * 656.2725e-9 / (2 * math.sin(u))
+    y, x = np.meshgrid(*2 * [(np.arange(2000) + 0.5) / 1000 - 1])
+    overlap = (x**2 + (y + shift) ** 2 <= 1) & (x**2 + (y - shift) ** 2 <= 1)
+    otf_c = (overlap * np.cos(2 * np.pi * w020_c * 4 * shift * y)).sum() * 1e-6 / np.pi
+    assert average["value"] == pytest.approx((mtf + otf_c) / 2, abs=2e-4)
+    assert average["satisfied"] is False
+    assert abs(z11["value"]) < 1e-3
 
 
 def test_upgrades_cover_every_step():

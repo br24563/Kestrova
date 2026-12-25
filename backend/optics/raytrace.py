@@ -1910,15 +1910,22 @@ def _stop_coords(seq: Sequence, p0, d0):
 
 def _stop_sequence(seq: Sequence) -> Sequence:
     """The sequence up to and including the stop (cached by _stop_coords)."""
+    return sequence_through(seq, seq.stop_index)
+
+
+def sequence_through(seq: Sequence, k: int) -> Sequence:
+    """The sequence up to and including surface ``k``, its image plane at
+    that surface's vertex: a bundle traced through it has the rays' directions
+    after the surface."""
     return Sequence(
-        seq.surfaces[: seq.stop_index + 1],
+        seq.surfaces[: k + 1],
         seq.wavelength,
         seq.object_z,
         seq.object_height,
         seq.object_infinite,
         seq.image_z,
-        seq.surfaces[seq.stop_index].origin,
-        seq.surfaces[seq.stop_index].rotation,
+        seq.surfaces[k].origin,
+        seq.surfaces[k].rotation,
         1,
         seq.n_object,
         seq.n_image,
