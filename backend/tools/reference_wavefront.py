@@ -43,6 +43,7 @@ import json
 import math
 import sys
 import warnings
+from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
 
@@ -226,13 +227,13 @@ def own_wavefront(lens, hy: float, wavelength: float, px, py):
         return None
 
 
-def mtf(lens, hy: float, wavelength: float, chief, pupil_z: float) -> dict:
-    """Optiland's FFT MTF with its reference sphere through the point where
+@contextmanager
+def kestrovas_sphere(lens, chief, pupil_z: float):
+    """Optiland's wavefronts on the reference sphere through the point where
     the chief ray (x, y, z, L, M, N at the image) crosses z = pupil_z.
 
     Optiland measures to the side of the sphere the light comes from even
     where the exit pupil lies beyond the image; Kestrova to the pupil's."""
-    from optiland.mtf import FFTMTF
     from optiland.wavefront import strategy
     from optiland.wavefront.reference_geometry import SphericalReference
 
@@ -257,9 +258,21 @@ def mtf(lens, hy: float, wavelength: float, chief, pupil_z: float) -> dict:
             center, own_sphere(center, *args).radius
         )
     try:
-        m = FFTMTF(
-            lens, [(0.0, hy)], wavelength, num_rays=MTF_GRID, grid_size=2 * MTF_GRID
-        )
+        yield
+    finally:
+        del paraxial.exit_pupil_point_gcs
+        strategy.chief_reference_sphere = own_sphere
+
+
+def mtf(lens, hy: float, wavelength: float, chief, pupil_z: float) -> dict:
+    """Optiland's FFT MTF on :func:`kestrovas_sphere`."""
+    from optiland.mtf import FFTMTF
+
+    try:
+        with kestrovas_sphere(lens, chief, pupil_z):
+            m = FFTMTF(
+                lens, [(0.0, hy)], wavelength, num_rays=MTF_GRID, grid_size=2 * MTF_GRID
+            )
         tan, sag = m.mtf[0]
         ft, fs = m.freq_tang[0], m.freq_sag[0]
         out = {
@@ -271,9 +284,6 @@ def mtf(lens, hy: float, wavelength: float, chief, pupil_z: float) -> dict:
         return out
     except Exception as e:
         return {"error": f"{type(e).__name__}: {e}".strip()[:200]}
-    finally:
-        del paraxial.exit_pupil_point_gcs
-        strategy.chief_reference_sphere = own_sphere
 
 
 def results(lens_id: str, design: dict) -> dict:
