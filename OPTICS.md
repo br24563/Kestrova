@@ -243,12 +243,18 @@ On axis a shift of one pupil diameter corresponds to the cutoff
 2 NA' / lambda. Off axis the pupil is foreshortened, differently along and
 across the field, so the shift is scaled by the matrix M that relates pupil
 coordinates to direction cosines, d(alpha, beta) = NA' M d(px, py), taken
-from the field's own edge rays; the PSF is scaled by it too.
+from the field's own edge rays; the PSF is scaled by it too. M is negative
+where rays converge on the image from the other side of the pupil (every
+lens but a relay), which puts the PSF the right way up.
 For an aberration-free circular pupil both methods match
 (2/pi)(acos x - x sqrt(1 - x^2)), x = nu / nu_c: Hopkins to 1e-9 with
 32 nodes per axis, the FFT to about 3e-3 on a 64-sample grid. With a
 quarter wave of defocus both agree with the analytic defocus OTF to 2e-3.
-Polychromatic MTF is the weighted sum of each wavelength's complex OTF.
+Polychromatic MTF is the modulus of the weighted sum of each wavelength's
+complex OTF. Each is computed about its own chief ray, so in the sum it is
+turned by exp(2 pi i nu d), d the distance along the frequency's direction
+from the reference wavelength's chief ray to its own: lateral colour lowers
+the MTF.
 
 **PSF and energy.** The PSF is the FFT of the pupil function; for several
 wavelengths each is shifted by its chief-ray position (lateral colour),

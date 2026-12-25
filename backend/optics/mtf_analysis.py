@@ -21,7 +21,8 @@ diameter) corresponds to the cutoff frequency 2 NA' / lambda, off axis to
 that times the pupil's scale (:func:`optics.pupil.pupil_matrix`). The cutoff
 reported is the on-axis one. Polychromatic OTFs are
 the weighted sums of the complex OTFs of each wavelength, each normalised
-to 1 at zero frequency. Frequencies are in cycles/mm at the interface.
+to 1 at zero frequency and shifted by where its chief ray lands (lateral
+colour). Frequencies are in cycles/mm at the interface.
 """
 
 from __future__ import annotations
@@ -597,6 +598,23 @@ def _automatic_otf(
     return _integrated_otf(pupil, fit, frequencies, azimuth, quadrature)
 
 
+def _lateral_colour(system: OpticalSystem, field_x, field_y) -> list:
+    """Where each wavelength's chief ray lands on the image surface, (x, y)
+    from the reference wavelength's."""
+    reference = system.analysis_settings.wavelength
+    if all(wl == reference for wl in system.wavelengths):
+        return [np.zeros(2) for _ in system.wavelengths]
+
+    def landing(wavelength) -> np.ndarray:
+        seq = rt.build_sequence(system, wavelength)
+        fo = rt.first_order(system, seq=seq)
+        point, _, _ = rt.chief_reference(system, field_x, field_y, seq, fo)
+        return ((point - seq.image_origin) @ seq.image_rotation)[:2]
+
+    origin = landing(reference)
+    return [landing(wl) - origin for wl in system.wavelengths]
+
+
 def polychromatic_otf(
     system: OpticalSystem,
     frequencies: Values,
@@ -618,6 +636,11 @@ def polychromatic_otf(
     fitted at some wavelength, then the FFT for all of them, on a finer grid
     where ``grid`` is too coarse for the wavefront. The result's "method" is
     the one used.
+
+    Each wavelength's OTF is taken about its own chief ray. In the sum it is
+    turned by exp(2 pi i nu . d), d its chief ray's image point from the
+    reference wavelength's, so the phase is about the latter and lateral
+    colour lowers the MTF.
     """
     if method not in ("auto", "fft", "hopkins"):
         raise ValueError("method must be 'auto', 'fft' or 'hopkins'")
@@ -640,9 +663,12 @@ def polychromatic_otf(
     tan = np.zeros(f.size, dtype=complex)
     sag = np.zeros(f.size, dtype=complex)
     limit = np.zeros(f.size)
-    for r, wt in zip(results, wavelength_weights(system)):
-        tan += wt * r["tangential"]
-        sag += wt * r["sagittal"]
+    shifts = _lateral_colour(system, field_x, field_y)
+    along = (math.sin(azimuth), math.cos(azimuth))
+    across = (along[1], -along[0])
+    for r, wt, d in zip(results, wavelength_weights(system), shifts):
+        tan += wt * np.exp(2j * math.pi * f * (d @ along)) * r["tangential"]
+        sag += wt * np.exp(2j * math.pi * f * (d @ across)) * r["sagittal"]
         limit += wt * diffraction_limited_mtf(f / r["cutoff"])
     return {
         "frequency": f,

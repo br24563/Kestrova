@@ -194,3 +194,29 @@ def test_reference_sphere_through_an_exit_pupil_beyond_the_image():
     # the near side of the same sphere is a different wavefront
     near = dz * np.cos(u) - np.sqrt(D**2 - (dz * np.sin(u)) ** 2)
     assert np.abs(W - ((dz - D) - near)).max() > 1e-10
+
+
+@pytest.mark.parametrize("lens_id", sorted(LENSES))
+def test_lateral_colour_agrees_with_optiland(lens_id):
+    """The chief-ray offsets between wavelengths that enter the polychromatic
+    MTF, from the chief rays Optiland aimed and traced."""
+    from optics.mtf_analysis import _lateral_colour
+
+    system, fields = resolve_fields(ld.to_system(LENSES[lens_id]))
+    results = RESULTS[lens_id]["results"]
+    traced = {r["wavelength_um"]: r["fields"] for r in results}
+    compared = 0
+    for k, f in enumerate(fields):
+        theirs = [traced[r["wavelength_um"]][k].get("chief") for r in results]
+        if any(c is None for c in theirs):
+            continue
+        waves = [r["wavelength_um"] * 1e-6 for r in results]
+        one = system.model_copy(
+            update={"wavelengths": waves, "wavelength_weights": None}
+        )
+        mine = np.array(_lateral_colour(one, f.hx, f.hy)) * 1e3
+        np.testing.assert_allclose(
+            mine - mine[0], np.subtract(theirs, theirs[0]), atol=RAY_MM
+        )
+        compared += 1
+    assert compared

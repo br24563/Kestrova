@@ -145,7 +145,8 @@ def test_psf_is_wider_along_the_field():
 
 def test_on_axis_scale_is_one():
     g = pp.wavefront_grid(perfect_lens(), 0.0, 16, WL)
-    np.testing.assert_allclose(g.pupil_map, np.eye(2), atol=1e-12)
+    # negative: the rays converge from the other side of the pupil
+    np.testing.assert_allclose(g.pupil_map, -np.eye(2), atol=1e-12)
 
 
 def test_edge_rays_the_lens_cannot_pass_use_a_smaller_pupil():
@@ -163,7 +164,7 @@ def test_edge_rays_the_lens_cannot_pass_use_a_smaller_pupil():
     )
     assert not edge.valid.all()
     m = pp.pupil_matrix(s, 0.0, 1.0, seq, fo, pp.image_space_na(s, seq=seq, fo=fo))
-    assert np.isfinite(m).all() and 0.3 < m[1, 1] < 1.5
+    assert np.isfinite(m).all() and -1.5 < m[1, 1] < -0.3
 
 
 def test_radial_profile_uses_the_field_scale():
