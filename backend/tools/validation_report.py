@@ -544,7 +544,13 @@ def tolerances_section() -> list[str]:
     from optics import tolerancing as tl
     from optics.tolerance_metric import ToleranceMetric
     from tests.corpus import all_lenses
-    from tests.test_reference_tolerances import FOCUS_MM, MTF_ABS, RESULTS, compare
+    from tests.test_reference_tolerances import (
+        ESTIMATE_ABS,
+        FOCUS_MM,
+        MTF_ABS,
+        RESULTS,
+        compare,
+    )
 
     version = next(iter(RESULTS.values()))["version"]
     lines = [
@@ -557,20 +563,44 @@ def tolerances_section() -> list[str]:
         f"sensitivity table and its exact Monte Carlo give (threshold {MTF_ABS:g}). "
         "The last columns are one build with all the errors, refocused in each program "
         "by its own search for the least RMS wavefront over the field "
-        f"({FOCUS_MM:g} mm).",
+        f"({FOCUS_MM:g} mm). A zoom lens has the same errors at all its positions, "
+        "in one run; its second row is that build with one focus for all positions.",
         "",
         "| Lens | Errors | Largest change of the MTF | Worst difference | "
         "All errors at once | Refocus (mm) | |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
+    notes = []
     for lens_id in sorted(RESULTS):
         r = compare(lens_id)
-        ok = max(r["mtf"], r["change"], r["all"]) <= MTF_ABS and r["focus"] <= FOCUS_MM
+        positions = RESULTS[lens_id].get("positions", [])
+        cases = positions[0]["cases"] if positions else RESULTS[lens_id]["cases"]
+        errors = sum(len(c["errors"]) == 1 for c in cases)
+        single = max(r["mtf"], r["change"])
+        ok = max(single, r["all"]) <= MTF_ABS and r["focus"] <= FOCUS_MM
+        name = f"{lens_id}, {len(positions)} positions" if positions else lens_id
         lines.append(
-            f"| {lens_id} | {len(RESULTS[lens_id]['cases']) - 2} | {r['effect']:.2f} | "
-            f"{max(r['mtf'], r['change']):.1e} | {r['all']:.1e} | {r['focus']:.1e} | "
-            f"{'pass' if ok else 'FAIL'} |"
+            f"| {name} | {errors} | {r['effect']:.2f} | {single:.1e} | "
+            f"{r['all']:.1e} | {r['focus']:.1e} | {'pass' if ok else 'FAIL'} |"
         )
+        if positions:
+            ok = r["all once"] <= MTF_ABS and r["focus once"] <= FOCUS_MM
+            lines.append(
+                f"| {lens_id}, one focus for all | {errors} |  |  | "
+                f"{r['all once']:.1e} | {r['focus once']:.1e} | "
+                f"{'pass' if ok else 'FAIL'} |"
+            )
+        if "large" in r:
+            ok = r["large"] <= MTF_ABS and r["large estimate"] <= ESTIMATE_ABS
+            notes += [
+                "",
+                f"An error large enough to take most of the MTF of {lens_id} at one "
+                f"position: the traced build differs by {r['large']:.1e} (threshold "
+                f"{MTF_ABS:g}), and the sensitivity table, an estimate there, by "
+                f"{r['large estimate']:.1e} (threshold {ESTIMATE_ABS:g}, what the fit "
+                f"of its overlap integral is held to): {'pass' if ok else 'FAIL'}.",
+            ]
+    lines += notes
     lens = dict(all_lenses())["geiser-triplet"]
     builds = 40
     lines += [
