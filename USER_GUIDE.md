@@ -170,7 +170,7 @@ network. So:
   units of what is measured.
 
 A Python target has to be approved first, as in the merit function. An MTF
-takes a few times as long as the RMS wavefront: from half a minute for a
+takes 5 to 20 times as long as the RMS wavefront: from half a minute for a
 triplet to a few minutes for a long lens at its worst field.
 
 If the lens cannot pass the whole pupil at some fields, a note names them:
