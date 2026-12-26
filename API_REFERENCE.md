@@ -449,7 +449,10 @@ Returns, in the metric's SI `units` (`"waves"`, `"m"`, `"rad"` or `""`):
   (the value that share of the builds does at least as well as; for
   `"nominal"` its largest departure), the `cumulative` curve
   (`probability`, `values`) and the `yield` (null without limits), from Monte
-  Carlo on a fitted model that is quadratic in each tolerance;
+  Carlo on a fitted model of second order in the tolerances and compensators,
+  with the products of every two;
+- `without_cross_terms`: the tolerances (by name) whose joint effect with the
+  others could not be worked out and is not in `predicted`; usually none;
 - `check`: the estimate against the builds traced exactly: `builds`,
   `failed`, `failures` (`reason`, `builds`), `mean_difference`,
   `rms_difference`, `relative_difference` (of the spread) and `poor`. Null
@@ -483,7 +486,8 @@ a whole, which is as good as its worst configuration:
   `inverse_limits` keep the budget in every configuration, and name the one
   that sets the limit;
 - `compensators`: with the `configuration` where each is set (null: once for
-  all).
+  all);
+- `without_cross_terms`: those of any configuration.
 
 `fields`, `nominal_fields`, `predicted_fields`, `vignetting` and
 `reduced_fields` are only in `positions`.

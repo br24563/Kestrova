@@ -667,6 +667,17 @@ export function LensTolerancePanel({
                 </p>
               ),
           )}
+          {!!result.without_cross_terms?.length && (
+            <p className="text-gray-600" data-testid="without-cross-terms">
+              The estimate leaves out how{" "}
+              {result.without_cross_terms.length === result.sensitivities.length
+                ? "the tolerances act together"
+                : result.without_cross_terms.length > 6
+                  ? `${result.without_cross_terms.length} of the tolerances act together with the others`
+                  : `${result.without_cross_terms.join(", ")} ${result.without_cross_terms.length > 1 ? "act" : "acts"} together with the others`}
+              . Check it with Monte Carlo.
+            </p>
+          )}
           <div className="flex flex-wrap gap-6">
             <table>
               <tbody>

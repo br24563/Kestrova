@@ -882,16 +882,17 @@ class OverlapSampling:
         v and the sign of u) for one after the other."""
         blocks, colour, shifts = self._parts(rows)
         for (a, k), block in zip(np.ndindex(self.shifts.shape), blocks):
-            at, tables = _phase_tables(
+            mid, table, sizes = _phase_tables(
                 self.orders[k], float(self.shifts[a, k]), self.nodes
             )
             s = shifts[:, a, k]
-            phases = np.repeat(colour[:, a, k, None], tables.shape[2], axis=1)
-            for i, table in enumerate(tables):
-                others = np.delete(at, i)
-                by = np.prod((s[:, None] - others) / (at[i] - others), axis=1)
-                if by.any():
-                    phases += (by[:, None] * block) @ table
+            by = s[:, None] - mid
+            parts = np.concatenate([block, by * block, by * by * block], axis=1)
+            # most are nothing, the more so of the higher powers
+            some = np.flatnonzero(np.abs(parts).max(axis=0) * sizes > _NO_PHASE)
+            # single precision is 1e-7 of a wave, at half the time
+            phases = parts[:, some].astype(np.float32) @ table[some]
+            phases += colour[:, a, k, None].astype(np.float32)
             half = self.nodes // 2
             yield a, k, s, phases.reshape(len(rows), half, self.nodes, 2)
 
@@ -904,9 +905,7 @@ class OverlapSampling:
         for a, k, s, phases in self._phases(rows):
             u, wu = (x[:, half:] for x in _half_overlaps(s, self.nodes))
             H = np.sqrt(np.clip(1.0 - (u + s[:, None]) ** 2, 0.0, None))
-            # single precision from the fraction of a wave on: 1e-7 of a wave,
-            # at a tenth of the time
-            angle = (2 * np.pi * (phases - np.rint(phases))).astype(np.float32)
+            angle = np.float32(2 * np.pi) * (phases - np.rint(phases))
             of = wavelength_weights[k] / math.pi * H * wu
             for part, unit in ((np.cos(angle), 1.0), (np.sin(angle), 1j)):
                 by_line = np.einsum("nuvs,v->nu", part, w)
@@ -914,24 +913,27 @@ class OverlapSampling:
         return np.abs(otf)
 
 
-#: How far apart the shifts are, as a share of the shift, between which the
-#: phases of an :class:`OverlapSampling` are interpolated.
+#: How far apart the shifts are, as a share of the shift, that give the
+#: derivatives of the phases of an :class:`OverlapSampling` by it.
 _APART = 0.01
+#: A part of the wavefront that adds less than this to any phase is none, waves.
+_NO_PHASE = 1e-6
 
 
 @lru_cache(maxsize=24)
 def _phase_tables(order: int, shift: float, nodes: int) -> tuple:
-    """Three shifts about ``shift`` (none beyond the cutoff), and at each the
-    phases of the polynomials that are orthonormal at the points of
-    :func:`_fit_design`, in rows, as :func:`_overlap_phases` orders them."""
+    """A shift (``shift``, or a little less at the cutoff), the phases there of
+    the polynomials that are orthonormal at the points of :func:`_fit_design`,
+    in rows, as :func:`_overlap_phases` orders them, with their first derivative
+    and half the second by the shift; and the largest number in each row."""
     i, j = _fit_terms(order)
     _, _, _, R = _fit_design(order)
     into = solve_triangular(R, np.eye(len(R)))
     x = _gauss_rule(nodes)[0]
     step = _APART * max(shift, _APART)
-    at = min(shift + step, 1.0) - step * np.arange(3)
+    mid = min(shift, 1.0 - step)
     tables = []
-    for s in at:
+    for s in (mid - step, mid, mid + step):
         u = _half_overlaps(np.array([s]), nodes)[0][0]
         half = len(u) // 2
         H = np.sqrt(np.clip(1.0 - (np.abs(u[half:]) + s) ** 2, 0.0, None))
@@ -940,7 +942,10 @@ def _phase_tables(order: int, shift: float, nodes: int) -> tuple:
         by_v = chebvander(H[:, None] * x, order)[:, :, j]
         table = np.einsum("uts,uvt->tuvs", by_u, by_v).reshape(len(i), -1)
         tables.append(into.T @ table)
-    return at, np.array(tables)
+    low, here, high = tables
+    slope, bend = (high - low) / (2 * step), (high - 2 * here + low) / (2 * step**2)
+    out = np.concatenate([here, slope, bend])
+    return mid, out.astype(np.float32), np.abs(out).max(axis=1)
 
 
 def _method_used(results: list) -> str:

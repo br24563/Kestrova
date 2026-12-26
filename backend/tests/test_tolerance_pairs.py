@@ -133,6 +133,16 @@ def traced_pair(run, z, j, k) -> np.ndarray:
     return out
 
 
+def triplet(colours: int = 1) -> LensData:
+    """The Geiser triplet, for speed at its middle wavelength alone."""
+    lens = SASIAN_TRIPLET.build()
+    if colours == 1:
+        lens = lens.model_copy(
+            update={"wavelengths": lens.wavelengths[1:2], "wavelength_weights": None}
+        )
+    return lens
+
+
 def finite_mirrors() -> LensData:
     """A Mangin mirror, a lens and a finite object: light goes through glass
     both ways, and the stop is the mirror."""
@@ -165,7 +175,7 @@ class TestTracedPairs:
 
     CASES = {
         "triplet": (
-            lambda: SASIAN_TRIPLET.build(),
+            triplet,
             [
                 tol("DLF", 0, 4.0),
                 tol("DLR", 5, 1e-4),
@@ -305,7 +315,8 @@ class TestEstimate:
     @pytest.mark.parametrize("metric", METRICS, ids=lambda m: m.kind if m else "rms")
     def test_nearer_to_exact_builds(self, metric):
         """The same builds, estimated with and without cross terms."""
-        lens = SASIAN_TRIPLET.build()
+        colours = 3 if metric and metric.kind == "mtf_average" else 1
+        lens = triplet(colours)
         off = {}
         for on in (True, False):
             a = tl.analyze(lens, ALIGNMENT, metric=metric, trials=500, check=12,
@@ -319,7 +330,7 @@ class TestEstimate:
 
     @pytest.mark.parametrize("limit", [None, 4e-5])
     def test_inverse_limits_of_a_lens_traced_with_them(self, limit):
-        lens = SASIAN_TRIPLET.build()
+        lens = triplet()
         focus = [tl.Compensator(limit=limit)]
         a = tl.analyze(lens, ALIGNMENT, focus, trials=100)
         builds, _ = tl._begin(lens, ALIGNMENT, focus, tl.RMS_WAVEFRONT, 6, 0, None)
@@ -337,7 +348,7 @@ class TestEstimate:
             assert max(loss) == pytest.approx(budget / math.sqrt(8), rel=0.02)
 
     def test_a_compensator_keeps_its_limit(self):
-        lens = SASIAN_TRIPLET.build()
+        lens = triplet()
         limit = 6e-5
         a = tl.analyze(
             lens, ALIGNMENT, [tl.Compensator(limit=limit)], trials=2000, check=12
@@ -346,7 +357,7 @@ class TestEstimate:
         assert a.check["relative_difference"] < 0.01
 
     def test_two_compensators(self):
-        lens = SASIAN_TRIPLET.build()
+        lens = triplet()
         both = [tl.Compensator(), tl.Compensator(kind="thickness", surface=1)]
         off = [
             tl.analyze(lens, ALIGNMENT, both, trials=200, check=12,
@@ -359,7 +370,7 @@ class TestEstimate:
         "metric", [None, METRICS[3]], ids=["wavefront_rms", "mtf_average"]
     )
     def test_the_same_on_any_number_of_processes(self, metric):
-        lens = SASIAN_TRIPLET.build()
+        lens = triplet()
         one, two = (
             tl.analyze(lens, ALIGNMENT, metric=metric, trials=300, check=2, workers=n)
             for n in (1, 2)
@@ -367,7 +378,7 @@ class TestEstimate:
         assert one.to_dict() == two.to_dict()
 
     def test_does_not_depend_on_how_dummies_divide_the_lens(self):
-        lens = tl.freeze(SASIAN_TRIPLET.build())
+        lens = tl.freeze(triplet())
         rows = [s.model_copy() for s in lens.surfaces]
         rows[1].thickness /= 2
         rows.insert(2, LensSurface(thickness=rows[1].thickness))
