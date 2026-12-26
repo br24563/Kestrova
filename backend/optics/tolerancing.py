@@ -66,6 +66,8 @@ import math
 import os
 import time
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Iterator, Literal, Optional, Sequence, Union
 
@@ -836,6 +838,7 @@ class _Run:
     configuration: int = 0
     measured: Optional[LensData] = None  # the nominal lens as targets see it
     parts: list[Response] = field(default_factory=list)  # one for each field
+    slopes: Optional[np.ndarray] = None  # of the nominal lens, by refocus
 
     def finish(self) -> None:
         """Call once the probe's pupils are settled."""
@@ -870,29 +873,36 @@ class _Run:
             rows=rows,
         )
 
+    def _focus_slopes(self, d: _Numbers, z: np.ndarray) -> np.ndarray:
+        """The derivative of the residuals by each compensator, in columns."""
+        step = 1e-5
+        columns = [
+            (self.residuals(d, z + step * e) - self.residuals(d, z - step * e))
+            / (2 * step)
+            for e in np.eye(len(z))
+        ]
+        return np.stack(columns, axis=1)
+
     def refocus(self, d: _Numbers) -> np.ndarray:
         """The compensators at the least RMS wavefront of a build, within
         their limits: Gauss-Newton steps, which converge at once because the
-        wavefront is all but linear in them."""
-        n = len(self.compensators)
-        z = np.zeros(n)
-        if not n:
+        wavefront is all but linear in them. The first step takes the slopes
+        of the nominal lens, which are nearly the build's."""
+        z = np.zeros(len(self.compensators))
+        if not self.compensators:
             return z
         limits = [c.limit for c in self.compensators]
-        step = 1e-5
-        for _ in range(12):
+        if self.slopes is None:
+            self.slopes = self._focus_slopes(np.zeros(len(self.tolerances)), z)
+        G = self.slopes
+        for k in range(12):
             r = self.residuals(d, z)
-            G = np.stack(
-                [
-                    (self.residuals(d, z + step * e) - self.residuals(d, z - step * e))
-                    / (2 * step)
-                    for e in np.eye(n)
-                ],
-                axis=1,
-            )
-            new = _solve(r - G @ z, G, limits)
-            moved, z = float(np.linalg.norm(G @ (new - z))), new
-            if moved < 1e-6 * max(1.0, float(np.linalg.norm(r))):
+            if k:
+                G = self._focus_slopes(d, z)
+            new = _solve(r - np.einsum("ij,j->i", G, z), G, limits)
+            moved, z = _norm(G @ (new - z)), new
+            # a step leaves an error of the order of its square
+            if k and moved < 1e-4 * max(1.0, _norm(r)):
                 break
         return z
 
@@ -928,7 +938,7 @@ class _Run:
             except ValueError as e:
                 why[0] = str(e)
                 return math.inf
-            return float(np.linalg.norm(r))
+            return _norm(r)
 
         compensators = self.compensators
         bounds = [(-(c.limit or 1e-2), c.limit or 1e-2) for c in compensators]
@@ -956,14 +966,33 @@ def _weights_of(state: LensState, used: Sequence[Optional[int]]) -> np.ndarray:
     return w if w.sum() > 0 else np.ones(len(used))
 
 
+def _norm(r: np.ndarray) -> float:
+    """The root of the sum of squares, on any number of threads the same:
+    BLAS splits the sum of a long vector among them."""
+    if r.size <= 10_000:
+        return float(np.linalg.norm(r))
+    return math.sqrt(np.einsum("i,i->", r, r))
+
+
 def _solve(r: np.ndarray, G: np.ndarray, limits: Sequence[Optional[float]]):
-    """The z within +-limits with the least |r + G z|."""
-    return _compensate(r[None, :], G, limits)[1][0]
+    """The z within +-limits with the least |r + G z|: that of the small
+    problem |b - A z| with A'A = G'G, by sums that no threads share."""
+    values, V = np.linalg.eigh(np.einsum("ij,ik->jk", G, G))
+    keep = values > 1e-14 * values.max()
+    root, V = np.sqrt(values[keep]), V[:, keep]
+    b = -(V.T @ np.einsum("ij,i->j", G, r)) / root
+    z = V @ (b / root)
+    most = np.array([np.inf if v is None else v for v in limits])
+    if np.any(np.abs(z) > most):
+        from scipy.optimize import lsq_linear
+
+        z = lsq_linear(root[:, None] * V.T, b, bounds=(-most, most), tol=1e-14).x
+    return z
 
 
 #: Seconds that a series of traced builds may take in this process before
 #: others are started for it, which itself takes a few seconds.
-_PATIENCE = 8.0
+_PATIENCE = 12.0
 #: The run and function of a worker process.
 _WORK: list = []
 
@@ -989,7 +1018,8 @@ def _for_each(
     ``function(run, item)`` of each item, in order, in ``workers`` processes.
     None starts with one and takes up to 8, but no more than half the
     processors, for what is left once it turns out to take long. The results
-    are the same bit for bit however many there are.
+    are the same bit for bit however many there are, and also when processes
+    end early (short of memory, say): this one then does the rest.
     """
     items = list(items)
     first = 0
@@ -1008,7 +1038,6 @@ def _for_each(
             yield function(run, item)
         return
     import multiprocessing
-    from concurrent.futures import ProcessPoolExecutor
 
     workers = min(int(workers), len(rest))
     with ProcessPoolExecutor(
@@ -1026,7 +1055,15 @@ def _for_each(
         finally:
             for name in added:
                 os.environ.pop(name, None)
-        yield from results
+        done = 0
+        try:
+            for result in results:
+                yield result
+                done += 1
+        except BrokenProcessPool:
+            pass
+    for item in rest[done:]:
+        yield function(run, item)
 
 
 def _traced_build(run: _Run, d) -> tuple[float, list[float], str]:
@@ -1085,19 +1122,28 @@ class _Model:
     def fields(self, D: np.ndarray, Z: Optional[np.ndarray] = None) -> np.ndarray:
         """(builds, fields) of the metric for rows of errors, with their
         compensators where they are known."""
+        D2 = D * D
+        moves, slopes = [D, D2], [self.A, self.B]
+        if self.G:
+            if Z is None:
+                Z = self.compensated(D)
+            moves.append(Z - (self.z0 + D @ self.ZA + D2 @ self.ZB))
+            slopes.append(self.G)
+        moved = np.concatenate(moves, axis=1)
         out = np.zeros((len(D), len(self.parts)))
-        for start in range(0, len(D), 500):
-            d = D[start : start + 500]
-            d2 = d * d
-            shift = None
-            if self.G:
-                z = self.compensated(d) if Z is None else Z[start : start + 500]
-                shift = z - (self.z0 + d @ self.ZA + d2 @ self.ZB)
+        # few enough builds at a time for the processors' caches
+        size = 64
+        with ThreadPoolExecutor(max(1, min(8, (os.cpu_count() or 2) - 1))) as pool:
             for k, part in enumerate(self.parts):
-                rows = self.zero[k] + d @ self.A[k] + d2 @ self.B[k]
-                if shift is not None:
-                    rows += shift @ self.G[k]
-                out[start : start + 500, k] = part.value(rows)
+                by_error = np.concatenate([slope[k] for slope in slopes])
+
+                def values(start: int) -> np.ndarray:
+                    rows = moved[start : start + size] @ by_error
+                    rows += self.zero[k]
+                    return part.value(rows)
+
+                blocks = list(pool.map(values, range(0, len(D), size)))
+                out[:, k] = np.concatenate(blocks)
         return out
 
     def values(self, D: np.ndarray) -> np.ndarray:

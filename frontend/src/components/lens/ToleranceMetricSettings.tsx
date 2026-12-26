@@ -149,9 +149,9 @@ export function ToleranceMetricSettings({
         className="flex flex-wrap items-center gap-1"
         title="Optional: the share of the builds within these limits is the yield"
       >
-        A build passes
-        {!RMS_PROPERTIES.includes(kind) && limit("minimum", "from")}
-        {!MTF_PROPERTIES.includes(kind) && limit("maximum", "up to")}
+        Passes if
+        {!RMS_PROPERTIES.includes(kind) && limit("minimum", "at least")}
+        {!MTF_PROPERTIES.includes(kind) && limit("maximum", "at most")}
         {unit}
       </span>
     </div>

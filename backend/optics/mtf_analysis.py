@@ -28,7 +28,7 @@ colour). Frequencies are in cycles/mm at the interface.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache, partial
 from typing import Optional, Sequence, Union
 
@@ -757,7 +757,7 @@ class OverlapSampling:
         ``pv_waves`` peak to valley (or its own, if that is larger): good to
         1e-4 where a fit of the highest order is, and for wavefronts of up to
         6 waves. Raises PupilBlocked where a ray fails."""
-        orders = []
+        orders, own = [], 0.0
         for wl in system.wavelengths:
             pupil = _Pupil(system, wl, f.hx, f.hy, f.vignetting)
             a, b = _check_points()
@@ -771,11 +771,20 @@ class OverlapSampling:
                 if np.abs(_basis(a, b, order) @ c - truth).max() < _MISFIT_SAMPLED:
                     break
             orders.append(order)
-            pv_waves = max(pv_waves, float(np.ptp(W)))
-        nodes = 2 * math.ceil(min(12.0 + 8.0 * pv_waves, 64.0) / 2.0)
-        plan = (frequency, tuple(orders), nodes, orientations)
-        weights = cls(*plan, np.zeros(0))._sample(system, f)[1]
-        return cls(*plan, weights)
+            own = max(own, float(np.ptp(W)))
+
+        def plan(nodes: float) -> "OverlapSampling":
+            even = 2 * math.ceil(min(nodes, 96.0) / 2.0)
+            return cls(frequency, tuple(orders), even, orientations, np.zeros(0))
+
+        # What the points must resolve is the difference across the shift of
+        # the pupil, a fraction of the wavefront at a low frequency.
+        phases = plan(24)._sample(system, f)[0]
+        largest = max(pv_waves, own)
+        across = float(np.ptp(phases, axis=-1).max()) * (largest / own if own else 1.0)
+        # as many points as the fit has orders: it needed them for its rim
+        chosen = plan(max(12, *orders) + min(8.0 * largest, 5.0 * across))
+        return replace(chosen, weights=chosen._sample(system, f)[1])
 
     def sample(self, system: OpticalSystem, f) -> np.ndarray:
         """The phases of a lens's field ``f`` (a resolved field of

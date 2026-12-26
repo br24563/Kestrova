@@ -17,6 +17,8 @@ MTFs of perturbed lenses against Optiland: tests/test_reference_tolerances.py.
 """
 
 import math
+import multiprocessing
+import os
 
 import numpy as np
 import pytest
@@ -726,6 +728,18 @@ def test_a_reduced_pupil_is_the_same_for_the_metric():
     assert b.reduced_fields == plain.reduced_fields
     assert np.array(b.vignetting) == pytest.approx(np.array(plain.vignetting), abs=0.03)
     assert a.check["failed"] == b.check["failed"] == 0
+
+
+def _ends_its_process(run, item):
+    """Module level, so that worker processes can import it."""
+    if item == 5 and multiprocessing.parent_process() is not None:
+        os._exit(1)
+    return item * item
+
+
+def test_a_process_that_dies_loses_no_build():
+    done = list(tl._for_each(_ends_its_process, None, range(9), 2))
+    assert done == [i * i for i in range(9)]
 
 
 def test_processes_give_the_same_numbers():
