@@ -115,6 +115,54 @@ def at_surfaces(lens, hy, w) -> list:
     return out
 
 
+def overlap_integral(n, wavefront, aim, name, nu, w, about, skew=False):
+    """The OTF at ``nu`` (cycles/mm) of wavelength ``w`` as [real, imaginary],
+    about the image point ``about``: Hopkins' integral with n x n points.
+    ``wavefront(px, py, w)`` and ``aim(px, py, w)`` give (W in waves, rays)
+    and rays of one field. ``skew``: the lens is not symmetric about the plane
+    of the field, so a pupil point's two coordinates each move the ray's
+    direction both ways."""
+    node, weight = np.polynomial.legendre.leggauss(n)
+    u = np.array((0.0, 1.0) if name == "tangential" else (1.0, 0.0))
+    v, axis = u[::-1], int(u[1])
+    edge = aim([u[0], -u[0]], [u[1], -u[1]], w)
+    span = (edge[3 + axis, 1] - edge[3 + axis, 2]) / 2
+    if not np.isfinite(span):
+        raise ValueError("the pupil's edge rays cannot be traced")
+    # half the pupil shift; converging rays run against it
+    half = w * 1e-3 * nu / span / 2
+    if skew:
+        edge = aim([1.0, -1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -1.0], w)[3:5]
+        turns = np.stack([edge[:, 1] - edge[:, 2], edge[:, 3] - edge[:, 4]], axis=1)
+        shift = np.linalg.solve(turns, u) * w * 1e-3 * nu
+        half = math.copysign(np.hypot(*shift), half)
+        u = shift / half
+        v = np.array([-u[1], u[0]])
+    c = abs(half)
+    if c >= 1:
+        return [0.0, 0.0]
+    # across the shift by the sine of an angle, along it by chords
+    top = math.asin(math.sqrt(1 - c * c))
+    across, chord = np.sin(top * node), np.cos(top * node) - c
+    t = np.outer(chord, node)
+    s = np.repeat(across[:, None], n, axis=1)
+    area = np.outer(weight * top * np.cos(top * node) * chord, weight)
+    p = [
+        ((t + e)[..., None] * u + s[..., None] * v).reshape(-1, 2).T
+        for e in (half, -half)
+    ]
+    (W1, rays), (W2, _) = (wavefront(*q, w) for q in p)
+    phase = (W1 - W2).reshape(t.shape)
+    if not np.all(np.isfinite(phase)):
+        raise ValueError("rays of the pupil cannot be traced")
+    value = np.sum(area * np.exp(2j * np.pi * phase)) / np.pi
+    # W is about this colour's own chief ray. An image moved by e adds
+    # (direction cosine) x e to W = path(chief) - path(ray), so nu e
+    # waves between two rays lambda nu apart: the sign is the phase's.
+    value *= np.exp(2j * np.pi * nu * (rays[axis, 0] - about[axis]))
+    return [float(value.real), float(value.imag)]
+
+
 def results(lens_id: str, design: dict) -> dict:
     from optiland.zernike import ZernikeNoll
 
@@ -184,38 +232,13 @@ def results(lens_id: str, design: dict) -> dict:
         return None
 
     def integral(n, k, name, nu, w, about):
-        node, weight = np.polynomial.legendre.leggauss(n)
-        u = np.array((0.0, 1.0) if name == "tangential" else (1.0, 0.0))
-        v, axis = u[::-1], int(u[1])
-        edge = aimed(lens, heights[k], [u[0], -u[0]], [u[1], -u[1]], w)
-        span = (edge[3 + axis, 1] - edge[3 + axis, 2]) / 2
-        if not np.isfinite(span):
-            raise ValueError("the pupil's edge rays cannot be traced")
-        # half the pupil shift; converging rays run against it
-        half = w * 1e-3 * nu / span / 2
-        c = abs(half)
-        if c >= 1:
-            return [0.0, 0.0]
-        # across the shift by the sine of an angle, along it by chords
-        top = math.asin(math.sqrt(1 - c * c))
-        across, chord = np.sin(top * node), np.cos(top * node) - c
-        t = np.outer(chord, node)
-        s = np.repeat(across[:, None], n, axis=1)
-        area = np.outer(weight * top * np.cos(top * node) * chord, weight)
-        p = [
-            ((t + e)[..., None] * u + s[..., None] * v).reshape(-1, 2).T
-            for e in (half, -half)
-        ]
-        (W1, rays), (W2, _) = (wavefront(k, *q, w) for q in p)
-        phase = (W1 - W2).reshape(t.shape)
-        if not np.all(np.isfinite(phase)):
-            raise ValueError("rays of the pupil cannot be traced")
-        value = np.sum(area * np.exp(2j * np.pi * phase)) / np.pi
-        # W is about this colour's own chief ray. An image moved by e adds
-        # (direction cosine) x e to W = path(chief) - path(ray), so nu e
-        # waves between two rays lambda nu apart: the sign is the phase's.
-        value *= np.exp(2j * np.pi * nu * (rays[axis, 0] - about[axis]))
-        return [float(value.real), float(value.imag)]
+        def at(px, py, w):
+            return wavefront(k, px, py, w)
+
+        def aim(px, py, w):
+            return aimed(lens, heights[k], px, py, w)
+
+        return overlap_integral(n, at, aim, name, nu, w, about)
 
     cases = [[last, None], [0, 0]]
     return {

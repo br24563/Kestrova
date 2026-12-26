@@ -1,0 +1,247 @@
+"""
+Compute with Optiland the MTF of lenses with manufacturing errors (ROADMAP.md,
+B3), the check of the metric tolerancing traces at its limits.
+
+Runs in the reference programs' environment (tools/reference_programs.py
+says how to make it), after python -m tools.reference_inputs:
+
+    .venv-references/Scripts/python tools/reference_tolerances.py [lens ids]
+
+The lenses and the MTF are those of tools/reference_targets.py: Hopkins'
+integral over rays Optiland (MIT) traces, no FFT. The errors are applied here
+to Optiland's own surfaces, from the definitions in optics/tolerancing.py and
+without any of its code: a radius, a distance and an index are changed, a
+surface is moved and turned in its own coordinate system, and an element as a
+rigid body about its first vertex. Everything after stays where it was, except
+that a thickness moves it along.
+
+Written to tests/references/tolerances/<id>.json: per case its errors (kind,
+surfaces from 0, value in m or rad) and the polychromatic MTF, tangential and
+sagittal, at some fields. The last case has all errors at once, and its image
+is then moved to where the mean square of the wavefront, piston and tilt
+removed, is least over fields and wavelengths, by a search in Optiland.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import warnings
+from importlib.metadata import version
+
+import numpy as np
+
+# run as a script, so tools/ is on the path
+from compact_json import dumps, input_digest
+from reference_targets import GAUSS, GAUSS_TOL, OUT, aimed, overlap_integral
+from reference_wavefront import (
+    INPUTS,
+    exit_pupil_distance,
+    load,
+    on_reference_sphere,
+)
+from scipy.optimize import minimize_scalar
+
+OUT = OUT.parent / "tolerances"
+
+#: Per lens the spatial frequency (cycles/mm), the d-line index of the glass
+#: with an index error, and the errors.
+LENSES = {
+    "geiser-triplet": {
+        "frequency": 40.0,
+        "weights": [0.5, 1.0, 0.5],  # of the wavelengths
+        "nd": 1.67271,  # N-SF5
+        "errors": [
+            ("DLR", 0, 0, 5e-5),
+            ("DLT", 1, 1, 6e-5),
+            ("DLN", 2, 2, 1e-3),
+            ("DSY", 3, 3, 5e-5),
+            ("TRX", 4, 4, 1e-3),
+            ("DLX", 2, 3, 4e-5),
+            ("DLY", 4, 5, 6e-5),
+            ("BTX", 2, 3, 1.5e-3),
+            ("BTY", 0, 1, 2e-3),
+        ],
+    },
+    "petzval-kidger": {
+        "frequency": 40.0,
+        "weights": [1.0, 1.0, 1.0],
+        "nd": 1.60738,  # N-SK2
+        "errors": [
+            ("DLR", 1, 1, -4e-4),
+            ("DLT", 2, 2, 2e-4),
+            ("DLN", 4, 4, -1e-3),
+            ("DSX", 5, 5, 6e-5),
+            ("TRY", 1, 1, 8e-4),
+            ("DLY", 4, 6, 8e-5),
+            ("BTX", 0, 2, 1.5e-3),
+        ],
+    },
+}
+
+
+def vertex(surface) -> np.ndarray:
+    cs = surface.geometry.cs
+    return np.array([float(np.ravel(v)[0]) for v in (cs.x, cs.y, cs.z)])
+
+
+def move(surface, offset, rx=0.0, ry=0.0) -> None:
+    """Shifts and turns it further (small angles add up)."""
+    cs = surface.geometry.cs
+    for name, v in zip(("x", "y", "z", "rx", "ry"), (*offset, rx, ry)):
+        setattr(cs, name, np.array(float(np.ravel(getattr(cs, name))[0]) + v))
+
+
+def turn(rx: float, ry: float) -> np.ndarray:
+    """The rotation of the axes of a coordinate system of Optiland."""
+    from optiland.coordinate_system import CoordinateSystem
+
+    return np.array(CoordinateSystem(rx=rx, ry=ry).get_rotation_matrix(), dtype=float)
+
+
+def add_error(lens, nd: float, kind: str, first: int, last: int, v):
+    """One error, on surfaces first..last of the prescription (Optiland counts
+    the object as 0); lengths in mm, angles in rad."""
+    surface = lens.surfaces[first + 1]
+    if kind == "DLR":
+        surface.geometry.radius = np.array(float(surface.geometry.radius) + v)
+    elif kind == "DLT":
+        for s in lens.surfaces[first + 2 :]:
+            move(s, (0, 0, v))
+    elif kind == "DLN":
+        # nd moves by v, and the Abbe number and the shape of the dispersion
+        # curve stay: n - nd grows like nd - 1
+        table = surface.material_post.table
+        for w, n in table.items():
+            table[w] = nd + v + (n - nd) * (nd + v - 1) / (nd - 1)
+    elif kind in ("DSX", "DLX", "DSY", "DLY"):
+        offset = (v, 0, 0) if kind.endswith("X") else (0, v, 0)
+        for s in lens.surfaces[first + 1 : last + 2]:
+            move(s, offset)
+    else:
+        angles = (v, 0.0) if kind.endswith("X") else (0.0, v)
+        R = turn(*angles)
+        vertices = [vertex(s) for s in lens.surfaces[first + 1 : last + 2]]
+        for s, at in zip(lens.surfaces[first + 1 :], vertices):
+            arm = at - vertices[0]
+            move(s, R @ arm - arm, *angles)
+
+
+def results(lens_id: str, design: dict) -> dict:
+    todo = LENSES[lens_id]
+    waves, nu = design["wavelengths_um"], todo["frequency"]
+    weights = np.array(todo["weights"]) / sum(todo["weights"])
+    nominal = load(lens_id, design)
+    ys = [f.y for f in nominal.fields.fields]
+    heights = [y / max(ys) for y in ys]
+    pupil = float(np.ravel(nominal.paraxial.EPD())[0])
+    infinite = bool(nominal.object_surface.is_infinite)
+
+    def wavefront(lens, k, px, py, w):
+        rays = aimed(lens, heights[k], px, py, w)
+        n_image = abs(float(np.ravel(lens.image_surface.material_pre.n(w))[0]))
+        n_object = float(np.ravel(lens.object_surface.material_post.n(w))[0])
+        pupil_z = vertex(lens.image_surface)[2] + exit_pupil_distance(lens, w)
+        W = on_reference_sphere(rays, pupil_z, n_image, infinite, n_object)
+        return W / (w * 1e-3), rays
+
+    def mtf(lens, k, name) -> float:
+        about = aimed(lens, heights[k], [], [], design["primary_um"])[0:2, 0]
+        before = None
+        for n in GAUSS:
+            otf = [
+                complex(
+                    *overlap_integral(
+                        n,
+                        lambda *a: wavefront(lens, k, *a),
+                        lambda *a: aimed(lens, heights[k], *a),
+                        name,
+                        nu,
+                        w,
+                        about,
+                        skew=True,
+                    )
+                )
+                for w in waves
+            ]
+            now = abs(weights @ np.array(otf))
+            if before is not None and abs(now - before) < GAUSS_TOL:
+                return float(now)
+            before = now
+        raise ValueError("not converged")
+
+    def measured(lens) -> list:
+        return [
+            [k, *(mtf(lens, k, name) for name in ("tangential", "sagittal"))]
+            for k in (0, len(ys) - 1)
+        ]
+
+    def build(errors):
+        lens = load(lens_id, design)
+        for kind, first, last, v in errors:
+            length = 1.0 if kind[:2] in ("TR", "BT") or kind == "DLN" else 1e3
+            add_error(lens, todo["nd"], kind, first, last, v * length)
+        # the entrance pupil keeps its diameter, as in Kestrova
+        semi = float(np.ravel(lens.aperture.value)[0]) / 2
+        semi *= pupil / float(np.ravel(lens.paraxial.EPD())[0])
+        lens.set_aperture("float_by_stop_size", 2 * semi)
+        return lens
+
+    def refocus(lens) -> float:
+        """Moves the image; how far, in mm."""
+        node, gauss = np.polynomial.legendre.leggauss(10)
+        r = np.repeat(np.sqrt((node + 1) / 2), 20)
+        a = np.tile(2 * np.pi * (np.arange(20) + 0.5) / 20, 10)
+        x, y = r * np.cos(a), r * np.sin(a)
+        root = np.sqrt(np.repeat(gauss, 20) / 40)
+        plane = np.stack([np.ones_like(x), x, y], axis=1) * root[:, None]
+        at = vertex(lens.image_surface)[2]
+
+        def mean_square(z):
+            lens.image_surface.geometry.cs.z = np.array(at + z)
+            total = 0.0
+            for k in range(len(ys)):
+                for w, share in zip(waves, weights):
+                    W = wavefront(lens, k, x, y, w)[0] * root
+                    left = W - plane @ np.linalg.lstsq(plane, W, rcond=None)[0]
+                    total += share * float(left @ left)
+            return total
+
+        best = minimize_scalar(
+            mean_square, bounds=(-0.5, 0.5), method="bounded", options={"xatol": 1e-6}
+        )
+        mean_square(best.x)
+        return float(best.x)
+
+    cases = [{"errors": [], "mtf": measured(nominal)}]
+    for error in todo["errors"]:
+        cases.append({"errors": [error], "mtf": measured(build([error]))})
+    lens = build(todo["errors"])
+    moved = refocus(lens)
+    cases.append({"errors": todo["errors"], "image_mm": moved, "mtf": measured(lens)})
+    return {"frequency": nu, "cases": cases}
+
+
+def main() -> None:
+    warnings.simplefilter("ignore")
+    designs = json.loads((INPUTS / "design.json").read_text(encoding="utf-8"))
+    OUT.mkdir(parents=True, exist_ok=True)
+    for lens_id in sys.argv[1:] or LENSES:
+        data = {
+            "lens": lens_id,
+            "program": "optiland",
+            "version": version("optiland"),
+            "input_sha256": input_digest(
+                (INPUTS / "design" / f"{lens_id}.zmx").read_text(encoding="utf-8"),
+                designs[lens_id],
+            ),
+            **results(lens_id, designs[lens_id]),
+        }
+        (OUT / f"{lens_id}.json").write_text(
+            dumps(data, 1) + "\n", encoding="utf-8", newline="\n"
+        )
+        print(lens_id, "ok", flush=True)
+
+
+if __name__ == "__main__":
+    main()

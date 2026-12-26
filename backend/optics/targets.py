@@ -112,6 +112,13 @@ class LensState:
     configuration. ``targets`` are those about to be evaluated: MTFs of one
     field at several frequencies then cost little more than one.
     ``configuration`` is the number that Python targets are told.
+
+    A lens to which rows were added (the coordinate breaks by which
+    tolerancing tilts and decenters surfaces) can keep the numbers its
+    surfaces had: ``numbered`` is the lens without those rows, by whose
+    surfaces targets, Python code, messages and ``apertures`` count, and
+    ``rows`` says where each of them is in ``lens``. Thicknesses, materials
+    and the like are then those of ``numbered``; rays go through ``lens``.
     """
 
     def __init__(
@@ -121,8 +128,11 @@ class LensState:
         apertures: Optional[Sequence[Optional[float]]] = None,
         targets: Sequence[Target] = (),
         configuration: int = 0,
+        numbered: Optional[LensData] = None,
+        rows: Optional[Sequence[int]] = None,
     ):
         self._lens = lens
+        self._numbered, self._rows = numbered, rows
         self._model = _unclipped(lens)
         self.system = system or _build_rows(*self._model, placeholder=True)[0]
         self._apertures = apertures
@@ -134,20 +144,27 @@ class LensState:
 
     @property
     def lens(self) -> LensData:
-        """The lens with solves and pickups applied."""
-        return self._model[0]
+        """The lens with solves and pickups applied, its surfaces numbered as
+        targets number them."""
+        return self._model[0] if self._numbered is None else self._numbered
 
     @property
     def apertures(self) -> Sequence[Optional[float]]:
         """Each surface's semi-diameter, automatic ones measured."""
         if self._apertures is None:
-            self._apertures = [s.semi_diameter for s in resolve(self._lens).surfaces]
+            lens = self._lens if self._numbered is None else self._numbered
+            self._apertures = [s.semi_diameter for s in resolve(lens).surfaces]
         return self._apertures
+
+    @property
+    def fields(self) -> list[ResolvedField]:
+        """The entries of the field table."""
+        return resolve_fields(self.system)[1]
 
     @property
     def num_fields(self) -> int:
         """The number of entries of the field table."""
-        return len(resolve_fields(self.system)[1])
+        return len(self.fields)
 
     @functools.cached_property
     def first_order(self) -> rt.FirstOrder:
@@ -244,7 +261,8 @@ class LensState:
             origin, rotation = seq.image_origin, seq.image_rotation
         else:
             labels = [s.label for s in seq.surfaces]
-            k = labels.index(rows[target.surface])
+            row = target.surface if self._rows is None else self._rows[target.surface]
+            k = labels.index(rows[row])
             origin, rotation = seq.surfaces[k].origin, seq.surfaces[k].rotation
         bundle = through(k)
         point, after = rt._to_local(
@@ -271,11 +289,25 @@ class LensState:
                 rows = self._ray_model[2]
                 label = seq.surfaces[k].label
                 row = next((i for i, name in rows.items() if name == label), None)
+                if row is not None and self._rows is not None:
+                    row = list(self._rows).index(row)
                 where = "the stop" if row is None else f"surface {row}"
                 return f"The ray misses {where} or is totally reflected there"
         return "The ray does not reach the image surface"
 
     # -- wavefronts ----------------------------------------------------------
+
+    def mtf_pupil(self, target: Target) -> tuple:
+        """(system, tracing system, field) of an MTF: the system with the
+        wavelengths it is taken over, and the field resolved for it."""
+        system = self.system
+        if target.wavelength is not None:
+            one = [self._wavelength(target.wavelength)]
+            system = system.model_copy(
+                update={"wavelengths": one, "wavelength_weights": None}
+            )
+        tracing, fields = resolve_fields(system)
+        return system, tracing, self._field(fields, target.field)
 
     def _mtf(self, target: Target) -> float:
         """The MTF as :func:`optics.fields.field_mtf` gives it, with the
@@ -285,13 +317,8 @@ class LensState:
             return t.field, t.wavelength, t.frequency
 
         if key(target) not in self._mtf_values:
-            system = self.system
-            if target.wavelength is not None:
-                one = [self._wavelength(target.wavelength)]
-                system = system.model_copy(
-                    update={"wavelengths": one, "wavelength_weights": None}
-                )
-            field = self._field(resolve_fields(system)[1], target.field).index
+            system, _, resolved = self.mtf_pupil(target)
+            field = resolved.index
             wanted = {
                 key(t)
                 for t in (*self._targets, target)

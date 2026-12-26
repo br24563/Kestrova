@@ -326,17 +326,55 @@ class Lens:
         self,
         tolerances: Optional[list] = None,
         trials: int = 20000,
+        metric: Optional[dict] = None,
         **kwargs: Any,
     ) -> dict:
-        """Sensitivity and statistical tolerance analysis (waves RMS);
-        default tolerances when none are given."""
+        """Sensitivity and statistical tolerance analysis; default tolerances
+        when none are given.
+
+        ``metric`` is what is measured, by default the RMS wavefront error
+        over the field (waves): a merit target such as ``{"kind":
+        "mtf_tangential", "frequency": 50, "over_fields": "worst", "minimum":
+        0.3}``, whose limits give the yield (optics.tolerance_metric)."""
         from optics import tolerancing as tol
 
-        tols = (
-            tolerances if tolerances is not None else tol.default_tolerances(self.data)
-        )
-        tols = [t if isinstance(t, tol.Tolerance) else tol.Tolerance(**t) for t in tols]
-        return tol.analyze(self.data, tols, trials=trials, **kwargs).to_dict()
+        kwargs |= self._tolerancing(tolerances, metric, kwargs.get("compensators"))
+        return tol.analyze(self.data, trials=trials, **kwargs).to_dict()
+
+    def monte_carlo(
+        self,
+        tolerances: Optional[list] = None,
+        trials: int = 100,
+        metric: Optional[dict] = None,
+        **kwargs: Any,
+    ) -> dict:
+        """The metric of random builds, each traced and refocused exactly
+        (parameters as for ``tolerance``). Builds without a value are counted
+        and do not pass. ``workers=None`` uses several processes; the script
+        then needs an ``if __name__ == "__main__":`` guard."""
+        from optics import tolerancing as tol
+
+        kwargs |= self._tolerancing(tolerances, metric, kwargs.get("compensators"))
+        return tol.monte_carlo(self.data, trials=trials, **kwargs)
+
+    def _tolerancing(self, tolerances, metric, compensators) -> dict:
+        """The arguments of optics.tolerancing from models or their dicts."""
+        from optics import tolerancing as tol
+
+        def made(kind, value):
+            return value if isinstance(value, kind) else kind(**value)
+
+        if tolerances is None:
+            tolerances = tol.default_tolerances(self.data)
+        return {
+            "tolerances": [made(tol.Tolerance, t) for t in tolerances],
+            "metric": None if metric is None else made(tol.ToleranceMetric, metric),
+            "compensators": (
+                None
+                if compensators is None
+                else [made(tol.Compensator, c) for c in compensators]
+            ),
+        }
 
     def default_tolerances(self, **kwargs: Any) -> list[dict]:
         """The starting tolerance set (editable dicts)."""

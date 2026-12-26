@@ -210,10 +210,8 @@ def axial_color(system: OpticalSystem) -> float:
     )
 
 
-def spot_rms(
-    system: OpticalSystem, field: Optional[int] = None, rings: int = 6
-) -> float:
-    """RMS spot radius (m) about the centroid of all wavelengths at one field."""
+def _spot(system: OpticalSystem, field: Optional[int], rings: int) -> tuple:
+    """(image points, weights) of the rays of one field that pass."""
     tracing, f = _field(system, field)
     ww = wavelength_weights(system)
     pts, wts = [], []
@@ -232,8 +230,43 @@ def spot_rms(
     w = np.concatenate(wts)
     if w.sum() <= 0:
         raise ValueError("No rays reach the image for this field")
+    return P, w
+
+
+def spot_rms(
+    system: OpticalSystem, field: Optional[int] = None, rings: int = 6
+) -> float:
+    """RMS spot radius (m) about the centroid of all wavelengths at one field."""
+    P, w = _spot(system, field, rings)
     c = np.sum(w[:, None] * P, axis=0) / w.sum()
     return float(math.sqrt(np.sum(w * np.sum((P - c) ** 2, axis=1)) / w.sum()))
+
+
+def spot_residuals(
+    system: OpticalSystem, field: Optional[int] = None, rings: int = 6
+) -> np.ndarray:
+    """The rays' distances (m, x and y) from the centroid times the square
+    roots of their weights: the root of the sum of squares is
+    :func:`spot_rms`."""
+    P, w = _spot(system, field, rings)
+    c = np.sum(w[:, None] * P, axis=0) / w.sum()
+    return (np.sqrt(w / w.sum())[:, None] * (P - c)).ravel()
+
+
+def wavefront_field_residuals(
+    system: OpticalSystem, field: Optional[int] = None, rings: int = 6
+) -> np.ndarray:
+    """Wavefront errors (waves, piston and tilt removed) at one field times
+    the square roots of their weights: the root of the sum of squares is
+    :func:`wavefront_rms`."""
+    tracing, f = _field(system, field)
+    out = []
+    for wl, w_wl in zip(system.wavelengths, wavelength_weights(system)):
+        seq = rt.build_sequence(tracing, wl)
+        fo = rt.first_order(tracing, seq=seq)
+        e, sw = _wavefront_errors(tracing, f, wl, seq, fo, rings, True)
+        out.append(math.sqrt(w_wl) * sw * e)
+    return np.concatenate(out)
 
 
 def wavefront_rms(

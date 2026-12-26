@@ -293,6 +293,27 @@ def _fit_terms(order: int) -> tuple:
     return np.nonzero(np.add.outer(range(order + 1), range(order + 1)) <= order)
 
 
+def _factorize(columns: np.ndarray) -> tuple:
+    """
+    Q (transposed) and R of the columns, by Gram-Schmidt done twice, which is
+    orthogonal to round-off. LAPACK's QR gives other last digits on another
+    number of threads, which the fits would pass on: with this and the sums
+    of :func:`_fit_coefficients` a wavefront fit is the same bit for bit in
+    every process. (On some processors its threads also cost seconds here.)
+    """
+    n = columns.shape[1]
+    Q, R = np.array(columns.T, order="C"), np.zeros((n, n))
+    for j in range(n):
+        for _ in range(2):
+            if j:
+                along = np.einsum("ij,j->i", Q[:j], Q[j])
+                Q[j] -= np.einsum("i,ij->j", along, Q[:j])
+                R[:j, j] += along
+        R[j, j] = math.sqrt(np.einsum("i,i->", Q[j], Q[j]))
+        Q[j] /= R[j, j]
+    return Q, R
+
+
 @lru_cache(maxsize=8)
 def _fit_design(order: int) -> tuple:
     """Rings of points in the unit circle, dense at its rim, and the QR
@@ -302,7 +323,7 @@ def _fit_design(order: int) -> tuple:
     t = np.arange(arms) * 2 * np.pi / arms
     u = np.r_[0.0, np.outer(r, np.cos(t)).ravel()]
     v = np.r_[0.0, np.outer(r, np.sin(t)).ravel()]
-    return u, v, *np.linalg.qr(_basis(u, v, order))
+    return u, v, *_factorize(_basis(u, v, order))
 
 
 def _fit_coefficients(order: int, values: np.ndarray) -> np.ndarray:
@@ -312,7 +333,7 @@ def _fit_coefficients(order: int, values: np.ndarray) -> np.ndarray:
     poorly determined, but with the triangular solve their errors cancel in
     the polynomial; multiplying by a pseudo-inverse loses seven digits."""
     _, _, Q, R = _fit_design(order)
-    return solve_triangular(R, Q.T @ values)
+    return solve_triangular(R, np.einsum("ij,j->i", Q, values))
 
 
 @lru_cache(maxsize=1)
@@ -342,7 +363,7 @@ class _Fit:
         rotated = _basis(u * e[0] + v * e[1], u * e[1] - v * e[0], self.order)
         C = np.zeros((self.order + 1, self.order + 1))
         C[_fit_terms(self.order)] = _fit_coefficients(
-            self.order, rotated @ self.coefficients
+            self.order, np.einsum("ij,j->i", rotated, self.coefficients)
         )
         return C
 
@@ -369,9 +390,12 @@ def _fit_wavefront(waves) -> Optional[_Fit]:
     return best if best is not None and best.misfit < _MISFIT_ACCEPTED else None
 
 
-def _fitted_overlaps(C: np.ndarray, shifts: np.ndarray, nodes: int) -> np.ndarray:
+def _overlap_phases(C: np.ndarray, shifts: np.ndarray, nodes: int) -> tuple:
     """
-    :func:`_overlap_integrals` for the wavefront sum C[i, j] T_i(u) T_j(v).
+    The wavefront sum C[i, j] T_i(u) T_j(v) at a point less that at its
+    sheared twin, at the quadrature points of the overlaps of two unit
+    pupils: (differences by shift, u, v and the sign of u; half-widths and
+    weights by shift and u; weights by v).
 
     Only W(u + s, v) - W(u - s, v) enters, and both points share v, so the
     sum over i is done once per line of constant u. Lines at u and -u have
@@ -379,18 +403,24 @@ def _fitted_overlaps(C: np.ndarray, shifts: np.ndarray, nodes: int) -> np.ndarra
     """
     order = C.shape[0] - 1
     x, w = _gauss_rule(nodes)
+    s = shifts[:, None]
+    u, wu = _half_overlaps(shifts, nodes)
+    half = u.shape[1] // 2
+    H = np.sqrt(np.clip(1.0 - (np.abs(u[:, half:]) + s) ** 2, 0.0, None))
+    line = (chebvander(u + s, order) - chebvander(u - s, order)) @ C
+    both = np.stack([line[:, half:], line[:, :half]], axis=-1)
+    dW = chebvander(H[:, :, None] * x, order) @ both
+    return dW, H, wu[:, half:], w
+
+
+def _fitted_overlaps(C: np.ndarray, shifts: np.ndarray, nodes: int) -> np.ndarray:
+    """:func:`_overlap_integrals` for the wavefront sum C[i, j] T_i(u) T_j(v)."""
     out = np.zeros(len(shifts), dtype=complex)
-    batch = max(1, _FIT_CHUNK // ((nodes // 2) * nodes * (order + 1)))
+    batch = max(1, _FIT_CHUNK // ((nodes // 2) * nodes * C.shape[0]))
     for start in range(0, len(shifts), batch):
-        s = shifts[start : start + batch, None]
-        u, wu = _half_overlaps(s[:, 0], nodes)
-        half = u.shape[1] // 2
-        H = np.sqrt(np.clip(1.0 - (np.abs(u[:, half:]) + s) ** 2, 0.0, None))
-        line = (chebvander(u + s, order) - chebvander(u - s, order)) @ C
-        both = np.stack([line[:, half:], line[:, :half]], axis=-1)
-        dW = chebvander(H[:, :, None] * x, order) @ both  # (k, u, v, sign)
+        dW, H, wu, w = _overlap_phases(C, shifts[start : start + batch], nodes)
         phase = np.exp(2j * np.pi * dW).sum(axis=-1)
-        out[start : start + batch] = ((phase @ w) * H * wu[:, half:]).sum(axis=1)
+        out[start : start + batch] = ((phase @ w) * H * wu).sum(axis=1)
     return out
 
 
@@ -409,6 +439,9 @@ class _Pupil:
         self.cutoff = 2.0 * na / wavelength
         self._map = pp.pupil_matrix(system, field_x, field_y, seq, fo, na, vignetting)
         self._ellipse = pp.vignetted_pupil(vignetting)
+        chief = rt.chief_reference(system, field_x, field_y, seq, fo)
+        #: where the chief ray lands on the image surface (x, y)
+        self.landing = ((chief[0] - seq.image_origin) @ seq.image_rotation)[:2]
         self._trace = partial(
             rt.opd,
             system,
@@ -417,7 +450,7 @@ class _Pupil:
             wavelength=wavelength,
             seq=seq,
             fo=fo,
-            chief=rt.chief_reference(system, field_x, field_y, seq, fo),
+            chief=chief,
             clip=clip,
         )
         self._wavelength = wavelength
@@ -679,6 +712,132 @@ def polychromatic_otf(
         "resolved": all(r["resolved"] for r in results),
         "method": method,
     }
+
+
+#: Largest misfit (waves) of the wavefront fits an :class:`OverlapSampling`
+#: uses: about 1e-4 in the MTF.
+_MISFIT_SAMPLED = 1e-5
+
+
+class PupilBlocked(ValueError):
+    """Rays of the pupil fail where a method needs all of them."""
+
+
+@dataclass(frozen=True)
+class OverlapSampling:
+    """
+    The polychromatic MTF of one field at one frequency as a function of a
+    fixed number of phases, for many states of nearly the same lens.
+
+    The OTF is a sum over quadrature points j of the overlaps of the sheared
+    pupils, of weight_j exp(2 pi i phase_j): phase_j, in waves, is the
+    difference of the wavefront between two pupil points, lateral colour
+    included. The phases follow a small change of the lens smoothly, as the
+    wavefront does, where the MTF itself does not.
+    """
+
+    frequency: float  # cycles/m
+    orders: tuple  # of the fit to each wavelength's wavefront
+    nodes: int  # quadrature points per axis
+    orientations: tuple  # 0 tangential, 1 sagittal
+    #: weights of the points by orientation and wavelength, each adding to 1;
+    #: the wavelengths' own weights not in
+    weights: np.ndarray
+
+    @classmethod
+    def of(
+        cls,
+        system: OpticalSystem,
+        f,
+        frequency: float,
+        pv_waves: float = 0.0,
+        orientations: tuple = (0, 1),
+    ) -> "OverlapSampling":
+        """The sampling for this lens and field, and wavefronts of up to
+        ``pv_waves`` peak to valley (or its own, if that is larger): good to
+        1e-4 where a fit of the highest order is, and for wavefronts of up to
+        6 waves. Raises PupilBlocked where a ray fails."""
+        orders = []
+        for wl in system.wavelengths:
+            pupil = _Pupil(system, wl, f.hx, f.hy, f.vignetting)
+            a, b = _check_points()
+            truth, ok = pupil.waves(a, b)
+            for order in _FIT_ORDERS:
+                u, v, _, _ = _fit_design(order)
+                W, passed = pupil.waves(u, v)
+                if not (ok.all() and passed.all()):
+                    raise PupilBlocked(f"Rays of field {f.index + 1} fail")
+                c = _fit_coefficients(order, W)
+                if np.abs(_basis(a, b, order) @ c - truth).max() < _MISFIT_SAMPLED:
+                    break
+            orders.append(order)
+            pv_waves = max(pv_waves, float(np.ptp(W)))
+        nodes = 2 * math.ceil(min(12.0 + 8.0 * pv_waves, 64.0) / 2.0)
+        plan = (frequency, tuple(orders), nodes, orientations)
+        weights = cls(*plan, np.zeros(0))._sample(system, f)[1]
+        return cls(*plan, weights)
+
+    def sample(self, system: OpticalSystem, f) -> np.ndarray:
+        """The phases of a lens's field ``f`` (a resolved field of
+        ``system``) and the overlaps' areas, as one row of numbers."""
+        phases, _, areas = self._sample(system, f)
+        return np.concatenate([phases.ravel(), areas.ravel()])
+
+    def _sample(self, system: OpticalSystem, f) -> tuple:
+        n = self.nodes**2
+        shape = (len(self.orientations), len(self.orders))
+        phases, weights = np.zeros((*shape, n)), np.zeros((*shape, n))
+        areas = np.zeros(shape)
+        landing = None
+        for j, (wl, order) in enumerate(zip(system.wavelengths, self.orders)):
+            pupil = _Pupil(system, wl, f.hx, f.hy, f.vignetting)
+            if landing is None:  # lateral colour is from the first wavelength
+                landing = pupil.landing
+            angles = [f.azimuth + k * math.pi / 2 for k in self.orientations]
+            shifts = [pupil.shift(angle) for angle in angles]
+            # traced with u along the first shift, so that one needs no turning
+            e = shifts[0][0]
+            u, v, _, _ = _fit_design(order)
+            W, ok = pupil.waves(u * e[0] + v * e[1], u * e[1] - v * e[0])
+            if not ok.all():
+                raise PupilBlocked(f"Rays of field {f.index + 1} fail")
+            fit = _Fit(order, _fit_coefficients(order, W), 0.0, 0.0)
+            for k, (angle, (direction, per_cutoff)) in enumerate(zip(angles, shifts)):
+                shift = per_cutoff * self.frequency / pupil.cutoff / 2.0
+                if shift >= 1.0:  # beyond this wavelength's cutoff
+                    continue
+                if k == 0:
+                    C = np.zeros((order + 1, order + 1))
+                    C[_fit_terms(order)] = fit.coefficients
+                else:
+                    C = fit.along(
+                        np.array([direction @ e, direction @ np.array([e[1], -e[0]])])
+                    )
+                dW, H, wu, w = _overlap_phases(C, np.array([shift]), self.nodes)
+                weight = np.broadcast_to(
+                    (H[0] * wu[0])[:, None, None] * w[:, None], dW[0].shape
+                )
+                area = float(weight.sum())
+                along = np.array([math.sin(angle), math.cos(angle)])
+                colour = self.frequency * float((pupil.landing - landing) @ along)
+                phases[k, j] = dW[0].ravel() + colour
+                weights[k, j] = weight.ravel() / area
+                areas[k, j] = area / math.pi
+        return phases, weights, areas
+
+    def mtf(self, rows: np.ndarray, wavelength_weights: Sequence[float]) -> np.ndarray:
+        """(n, orientations): the MTF of n rows of numbers as :meth:`sample`
+        gives them."""
+        a, k = len(self.orientations), len(self.orders)
+        # single precision from the fraction of a wave on: 1e-7 of a wave,
+        # at a tenth of the time
+        phases = rows[:, : -a * k].reshape(len(rows), a, k, -1)
+        angle = (2 * np.pi * (phases - np.rint(phases))).astype(np.float32)
+        w = self.weights.astype(np.float32)
+        otf = np.einsum("nakj,akj->nak", np.cos(angle), w).astype(complex)
+        otf += 1j * np.einsum("nakj,akj->nak", np.sin(angle), w)
+        areas = np.clip(rows[:, -a * k :].reshape(len(rows), a, k), 0.0, 1.0)
+        return np.abs((otf * areas) @ np.asarray(wavelength_weights))
 
 
 def _method_used(results: list) -> str:
