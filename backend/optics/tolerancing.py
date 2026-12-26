@@ -58,6 +58,21 @@ way is not the metric but numbers that follow the errors smoothly and give it
 the ray errors of a spot, and the value itself of anything else. The
 estimate is then compared with some builds traced exactly (``check``), and
 says so when it is poor.
+
+A zoom lens can be toleranced at several positions in one run
+(``configurations``). An error is one of the lens: the same number of fringes
+over the surface's one clear aperture, the same change of an index, a
+thickness, a tilt or a decenter at every position. The error of a space that
+zooms adds to the length it has at each. Solves and pickups are frozen at the
+values of each position. A compensator is set once, by one amount for all
+positions, where the mean square over all of them (by the weights of the
+configurations) is least: that is how a lens is built that stays in focus as
+it zooms, and it never promises more than the lens can do. With
+``per_position`` it is set anew at each, as by an autofocus. This is the same
+in the sensitivities, the estimate and the Monte Carlo runs. Each build is
+drawn once and measured everywhere, so what the positions have in common
+stays in the statistics: the yield is the share of builds that pass at every
+position, not the product of the separate yields.
 """
 
 from __future__ import annotations
@@ -68,6 +83,7 @@ import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Iterator, Literal, Optional, Sequence, Union
 
@@ -91,6 +107,7 @@ from .lens_data import (
     _seq_index,
     _stop_semi,
     check_surface,
+    configured,
     resolve,
     with_pupil_diameter,
 )
@@ -173,11 +190,17 @@ class Tolerance(BaseModel):
 
 class Compensator(BaseModel):
     """An adjustment made after assembly: a thickness (back focus = the
-    thickness to the image), moved by at most +-``limit`` (None = free)."""
+    thickness to the image), moved by at most +-``limit`` (None = free).
+    It is set once, by one amount for all zoom positions of a run, or with
+    ``per_position`` anew at each of them."""
 
     kind: Literal["back_focus", "thickness"] = "back_focus"
     surface: Optional[int] = None
     limit: Optional[float] = Field(default=None, gt=0)
+    per_position: bool = Field(
+        default=False,
+        description="Set anew at each zoom position (default: once for all)",
+    )
 
     @model_validator(mode="after")
     def _check(self):
@@ -186,6 +209,10 @@ class Compensator(BaseModel):
                 "A thickness compensator needs a surface (back_focus none)"
             )
         return self
+
+    @property
+    def label(self) -> str:
+        return self.kind if self.surface is None else f"thickness S{self.surface}"
 
 
 # =============================================================================
@@ -573,64 +600,82 @@ def _limit_cases(
     nominal: LensData,
     tolerances: Sequence[Tolerance],
     apertures: list[Optional[float]],
+    compensation: Sequence[tuple[Compensator, float]] = (),
 ) -> list[tuple[str, LensData]]:
     """(label, lens) with each tolerance at +limit, then at -limit."""
     return [
-        (f"{t.label} at {v:g}", apply(nominal, [(t, v)], apertures=apertures))
+        (f"{t.label} at {v:g}", apply(nominal, [(t, v)], compensation, apertures))
         for t in tolerances
         for v in (t.limit, -t.limit)
     ]
 
 
 def _compensator_cases(
-    nominal: LensData, compensators: Sequence[Compensator], step: float
+    nominal: LensData,
+    compensators: Sequence[Compensator],
+    step: float,
+    start: Optional[np.ndarray] = None,
 ) -> list[tuple[str, LensData]]:
-    """(label, lens) with each compensator moved by +step, then by -step."""
-    return [
-        (f"compensator {c.kind}", apply(nominal, [], [(c, v)]))
-        for c in compensators
-        for v in (step, -step)
-    ]
+    """(label, lens) with each compensator moved by +step, then by -step, from
+    where they are in ``start`` (default 0). Each moves once: the sign of a
+    thickness, which says what makes it longer, is that of the prescription."""
+    z = np.zeros(len(compensators)) if start is None else start
+    cases = []
+    for k, c in enumerate(compensators):
+        for v in (step, -step):
+            moved = [
+                (one, float(at) + (v if j == k else 0.0))
+                for j, (one, at) in enumerate(zip(compensators, z))
+                if at or j == k
+            ]
+            cases.append((f"compensator {c.kind}", apply(nominal, [], moved)))
+    return cases
 
 
-def _clear_apertures(lens: LensData, probe: _Probe) -> list[Optional[float]]:
-    """Clear semi-diameters over which DLF counts fringes. A listed aperture
-    can reach past the end of its sphere or conic, where there is no surface
-    to test: the height of the probe's rays then replaces it."""
-    surfaces = resolve(lens).surfaces
-    out = [s.semi_diameter for s in surfaces]
+def _clear_apertures(
+    lens: LensData, positions: Sequence[tuple[LensData, _Probe]]
+) -> list[Optional[float]]:
+    """Clear semi-diameters over which DLF counts fringes: those of the whole
+    lens, whatever zoom ``positions`` (the lens at each, and its probe) are
+    toleranced. A listed aperture can reach past the end of its sphere or
+    conic, where there is no surface to test: the height of the probes' rays
+    then replaces it."""
+    out = [s.semi_diameter for s in resolve(lens).surfaces]
+    resolved = [(resolve(one, fill_apertures=False), p) for one, p in positions]
     beyond = [
         i
-        for i, s in enumerate(surfaces)
-        if s.radius
-        and s.semi_diameter
-        and (1 + s.conic) * (s.semi_diameter / s.radius) ** 2 >= 1
+        for i, semi in enumerate(out)
+        if semi
+        and any(
+            s.radius and (1 + s.conic) * (semi / s.radius) ** 2 >= 1
+            for s in (one.surfaces[i] for one, _ in resolved)
+        )
     ]
     if not beyond:
         return out
-    resolved = resolve(lens, fill_apertures=False)
-    system, labels = _build(resolved, _stop_semi(resolved), placeholder=True)
-    system = system.model_copy(update={"object": probe.tracing_object})
     heights = dict.fromkeys(beyond, 0.0)
-    for wl, _ in probe.wavelengths:
-        seq = rt.build_sequence(system, wl)
-        fo = rt.first_order(system, seq=seq)
-        for hx, hy, _, px, py, w in probe.fields:
-            px, py = px[w > 0], py[w > 0]  # the same whatever the metric
-            b, _, _ = rt.trace_field_rays(
-                system, hx, hy, px, py, wavelength=wl, seq=seq, fo=fo, clip=False
-            )
-            for i in beyond:
-                k = _seq_index(seq, labels, i)
-                if k is None:
-                    continue
-                at = seq.surfaces[k]
-                points = b.points[b.valid, k + 1]
-                local, _ = rt._to_local(
-                    at.origin, at.rotation, points, np.zeros_like(points)
+    for one, probe in resolved:
+        system, labels = _build(one, _stop_semi(one), placeholder=True)
+        system = system.model_copy(update={"object": probe.tracing_object})
+        for wl, _ in probe.wavelengths:
+            seq = rt.build_sequence(system, wl)
+            fo = rt.first_order(system, seq=seq)
+            for hx, hy, _, px, py, w in probe.fields:
+                px, py = px[w > 0], py[w > 0]  # the same whatever the metric
+                b, _, _ = rt.trace_field_rays(
+                    system, hx, hy, px, py, wavelength=wl, seq=seq, fo=fo, clip=False
                 )
-                h = np.hypot(local[:, 0], local[:, 1]).max(initial=0.0)
-                heights[i] = max(heights[i], float(h))
+                for i in beyond:
+                    k = _seq_index(seq, labels, i)
+                    if k is None:
+                        continue
+                    at = seq.surfaces[k]
+                    points = b.points[b.valid, k + 1]
+                    local, _ = rt._to_local(
+                        at.origin, at.rotation, points, np.zeros_like(points)
+                    )
+                    h = np.hypot(local[:, 0], local[:, 1]).max(initial=0.0)
+                    heights[i] = max(heights[i], float(h))
     for i, h in heights.items():
         out[i] = h or None
     return out
@@ -710,7 +755,7 @@ def sensitivity_residuals(
     step = 1e-5
     cases = _compensator_cases(nominal, compensators, step)
     n = len(cases)
-    cases += _limit_cases(nominal, tolerances, _clear_apertures(lens, probe))
+    cases += _limit_cases(nominal, tolerances, _clear_apertures(lens, [(lens, probe)]))
     r0, *traced = _traced(nominal, cases, probe)
     G = np.zeros((r0.size, len(compensators)))
     for k, (rp, rm) in enumerate(zip(traced[:n:2], traced[1:n:2])):
@@ -724,6 +769,10 @@ def sensitivity_residuals(
         d = 0.5 * float(np.sum(comp[0] ** 2) + np.sum(comp[1] ** 2)) - ms0
         out.append(math.sqrt(max(d, 0.0)))
     return np.array(out)
+
+
+#: How much worse each position gets with tolerance number k alone at d.
+_Losses = Callable[[int, float], list[float]]
 
 
 @dataclass
@@ -745,8 +794,11 @@ class ToleranceAnalysis:
     fields: list = field(default_factory=list)  # entries (from 0) measured
     nominal_fields: list = field(default_factory=list)  # and its value at each
     check: Optional[dict] = None  # the estimate against traced builds
-    # model, for inverse sensitivity
-    _model: Optional["_Model"] = field(repr=False, default=None)
+    #: which zoom position this is, in a run on several, and its name
+    configuration: Optional[int] = None
+    name: str = ""
+    _losses: _Losses = field(repr=False, default=lambda k, d: [math.nan])
+    # the model of its wavefronts (see _Wavefronts)
     _r0: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0))
     _A: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0))
     _B: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0))
@@ -776,7 +828,53 @@ class ToleranceAnalysis:
         if self.metric.is_rms_wavefront:  # as these were always called
             out["nominal_rms"] = self.nominal_rms
             out["nominal_field_rms"] = self.nominal_field_rms
+        if self.configuration is not None:
+            out |= {"configuration": self.configuration, "name": self.name}
         return out
+
+
+@dataclass
+class ZoomToleranceAnalysis:
+    """
+    Several zoom positions of a lens with the same errors.
+
+    ``positions`` has the analysis of each one that is measured. The rest is
+    of the lens as a whole, which is as good as its worst position: the value
+    of a build is that of the position where the metric is worst; for a
+    metric with no direction, which has another nominal value at each
+    position, the largest departure from it (``nominal`` is then 0). A build
+    passes when it does at every position.
+    """
+
+    metric: ToleranceMetric
+    configurations: list  # the positions toleranced
+    positions: list  # ToleranceAnalysis of those measured
+    nominal: float
+    sensitivities: list  # of the position where each tolerance does most harm
+    rss_increase: float  # the largest of the positions
+    predicted: dict
+    compensators: list  # with their configuration (None: one for all)
+    trials: int
+    check: Optional[dict] = None
+    _losses: _Losses = field(repr=False, default=lambda k, d: [math.nan])
+    _tolerances: list = field(repr=False, default_factory=list)
+
+    def to_dict(self) -> dict:
+        """The report (SI units; waves)."""
+        return {
+            "metric": self.metric.model_dump(exclude_none=True),
+            "better": self.metric.better,
+            "units": self.metric.units,
+            "configurations": self.configurations,
+            "nominal": self.nominal,
+            "sensitivities": self.sensitivities,
+            "rss_increase": self.rss_increase,
+            "predicted": self.predicted,
+            "check": self.check,
+            "compensators": self.compensators,
+            "trials": self.trials,
+            "positions": [p.to_dict() for p in self.positions],
+        }
 
 
 # =============================================================================
@@ -821,6 +919,8 @@ def _as_measured(nominal: LensData, probe: _Probe) -> LensData:
 
 
 _Numbers = Union[Sequence[float], np.ndarray]
+#: The metric of a build, its compensators, and why it has no value.
+_Built = tuple[float, list[float], str]
 
 
 @dataclass
@@ -881,30 +981,22 @@ class _Run:
             / (2 * step)
             for e in np.eye(len(z))
         ]
-        return np.stack(columns, axis=1)
+        return np.stack(columns, axis=1) if columns else np.zeros((0, 0))
 
     def refocus(self, d: _Numbers) -> np.ndarray:
         """The compensators at the least RMS wavefront of a build, within
         their limits: Gauss-Newton steps, which converge at once because the
         wavefront is all but linear in them. The first step takes the slopes
         of the nominal lens, which are nearly the build's."""
-        z = np.zeros(len(self.compensators))
-        if not self.compensators:
-            return z
-        limits = [c.limit for c in self.compensators]
         if self.slopes is None:
-            self.slopes = self._focus_slopes(np.zeros(len(self.tolerances)), z)
-        G = self.slopes
-        for k in range(12):
-            r = self.residuals(d, z)
-            if k:
-                G = self._focus_slopes(d, z)
-            new = _solve(r - np.einsum("ij,j->i", G, z), G, limits)
-            moved, z = _norm(G @ (new - z)), new
-            # a step leaves an error of the order of its square
-            if k and moved < 1e-4 * max(1.0, _norm(r)):
-                break
-        return z
+            still = np.zeros(len(self.tolerances)), np.zeros(len(self.compensators))
+            self.slopes = self._focus_slopes(*still)
+        return _least_squares(
+            lambda z: self.residuals(d, z),
+            lambda z: self._focus_slopes(d, z),
+            self.slopes,
+            [c.limit for c in self.compensators],
+        )
 
     def values(self, state: LensState) -> tuple[float, list[float]]:
         """(metric, its value at each field)."""
@@ -913,20 +1005,30 @@ class _Run:
         weights = _weights_of(state, used)
         return float(self.metric.combine(np.array(at), weights)), at
 
-    def build(self, d: _Numbers) -> tuple[float, list[float], str]:
+    def build(self, d: _Numbers) -> _Built:
         """(metric, compensators, why it has no value) of one random build."""
         try:
             if self.metric.is_rms_wavefront:
                 return self._wavefront_build(d)
             z = self.refocus(d)
-            value, _ = self.values(self.state(d, z))
+        except ValueError as e:
+            return math.nan, [], str(e)
+        return self.measure(d, z)
+
+    def measure(self, d: _Numbers, z: np.ndarray) -> _Built:
+        """:meth:`build` with its compensators known."""
+        try:
+            if self.metric.is_rms_wavefront:
+                value = _norm(self.residuals(d, z))
+            else:
+                value, _ = self.values(self.state(d, z))
         except ValueError as e:
             return math.nan, [], str(e)
         if not math.isfinite(value):
             return math.nan, [], "The metric is not a finite number"
         return value, z.tolist(), ""
 
-    def _wavefront_build(self, d) -> tuple[float, list[float], str]:
+    def _wavefront_build(self, d) -> _Built:
         """:meth:`build` for the RMS wavefront: its compensators by a search."""
         from scipy.optimize import minimize, minimize_scalar
 
@@ -974,13 +1076,43 @@ def _norm(r: np.ndarray) -> float:
     return math.sqrt(np.einsum("i,i->", r, r))
 
 
+def _least_squares(
+    residuals: Callable[[np.ndarray], np.ndarray],
+    slopes: Callable[[np.ndarray], np.ndarray],
+    first: np.ndarray,
+    limits: Sequence[Optional[float]],
+) -> np.ndarray:
+    """The z within +-limits with the least sum of squares of ``residuals``,
+    which are nearly linear in it. The first step takes the slopes ``first``."""
+    z, G = np.zeros(len(limits)), first
+    if not limits:
+        return z
+    for k in range(12):
+        r = residuals(z)
+        if k:
+            G = slopes(z)
+        new = _solve(r - np.einsum("ij,j->i", G, z), G, limits)
+        moved, z = _norm(G @ (new - z)), new
+        # a step leaves an error of the order of its square
+        if k and moved < 1e-4 * max(1.0, _norm(r)):
+            break
+    return z
+
+
 def _solve(r: np.ndarray, G: np.ndarray, limits: Sequence[Optional[float]]):
-    """The z within +-limits with the least |r + G z|: that of the small
-    problem |b - A z| with A'A = G'G, by sums that no threads share."""
-    values, V = np.linalg.eigh(np.einsum("ij,ik->jk", G, G))
+    """The z within +-limits with the least |r + G z|, by sums that no
+    threads share."""
+    H = np.einsum("ij,ik->jk", G, G)
+    return _solve_normal(H, np.einsum("ij,i->j", G, r), limits)
+
+
+def _solve_normal(H: np.ndarray, g: np.ndarray, limits: Sequence[Optional[float]]):
+    """:func:`_solve` from H = G'G and g = G'r: the z of the small problem
+    |b - A z| with A'A = H."""
+    values, V = np.linalg.eigh(H)
     keep = values > 1e-14 * values.max()
     root, V = np.sqrt(values[keep]), V[:, keep]
-    b = -(V.T @ np.einsum("ij,i->j", G, r)) / root
+    b = -(V.T @ g) / root
     z = V @ (b / root)
     most = np.array([np.inf if v is None else v for v in limits])
     if np.any(np.abs(z) > most):
@@ -1001,7 +1133,7 @@ _WORK: list = []
 _ONE_THREAD = ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
 
 
-def _begin_work(function: Callable, run: _Run) -> None:
+def _begin_work(function: Callable, run: Any) -> None:
     _fasttrace.use_one_thread()  # the workers share the cores
     _WORK[:] = [function, run]
 
@@ -1012,7 +1144,7 @@ def _work(item):
 
 
 def _for_each(
-    function: Callable, run: _Run, items: Iterable, workers: Optional[int]
+    function: Callable, run: Any, items: Iterable, workers: Optional[int]
 ) -> Iterator:
     """
     ``function(run, item)`` of each item, in order, in ``workers`` processes.
@@ -1066,8 +1198,197 @@ def _for_each(
         yield function(run, item)
 
 
-def _traced_build(run: _Run, d) -> tuple[float, list[float], str]:
-    return run.build(d)
+class _Focus:
+    """
+    Which adjustments the compensators of a run on several positions are. One
+    that is set once is the same number everywhere, one set at each position
+    a number for each. ``columns[p]`` says which of all numbers are those of
+    the compensators at position p.
+    """
+
+    def __init__(self, compensators: Sequence[Compensator], weights: Sequence[float]):
+        count = len(weights)
+        #: whether positions share one: else each is focused by itself
+        self.shared = count > 1 and any(not c.per_position for c in compensators)
+        self.columns = [np.zeros(len(compensators), dtype=int) for _ in weights]
+        self.limits: list[Optional[float]] = []
+        #: (compensator, position; None: all of them) of each number
+        self.used_at: list[tuple[int, Optional[int]]] = []
+        for j, c in enumerate(compensators):
+            once = self.shared and not c.per_position
+            for p in range(count):
+                if p == 0 or not once:
+                    self.limits.append(c.limit)
+                    self.used_at.append((j, None if once else p))
+                self.columns[p][j] = len(self.limits) - 1
+        total = sum(weights)
+        #: of each position in the sum of squares they are set by
+        self.weights = [w / total if total else 1.0 / count for w in weights]
+        #: about which wavefronts are taken as linear in them
+        self.start = np.zeros(len(self.limits))
+
+    def settle(self, H: np.ndarray, g: np.ndarray) -> np.ndarray:
+        """All numbers of each build, from G'G and (one row a build) G'r,
+        with the residuals r at ``start``."""
+        values, V = np.linalg.eigh(H)
+        keep = values > 1e-14 * values.max()
+        V = V[:, keep]
+        g = g - self.start @ H  # as if at 0, from where the limits count
+        Z = -((g @ V) / values[keep]) @ V.T
+        most = np.array([np.inf if v is None else v for v in self.limits])
+        if len(most) == 1:
+            return np.clip(Z, -most, most)
+        for i in np.flatnonzero(np.any(np.abs(Z) > most, axis=1)):
+            Z[i] = _solve_normal(H, g[i], self.limits)
+        return Z
+
+
+@contextmanager
+def _named(name: str):
+    """Says of an error at which zoom position it is."""
+    try:
+        yield
+    except PupilBlocked:
+        raise
+    except ValueError as e:
+        if name:
+            raise ValueError(f"{name}: {e}") from e
+        raise
+
+
+@dataclass
+class _Builds:
+    """What it takes to trace any build exactly at every position."""
+
+    runs: list[_Run]
+    names: list[str]  # of the positions ("" when there is one)
+    focus: _Focus
+    measured: list[int]  # the runs that the metric is taken of
+    slopes: Optional[np.ndarray] = None  # of the nominal lens, by refocus
+
+    def _residuals(self, d: _Numbers, z: np.ndarray) -> np.ndarray:
+        """Those of all positions, whose sum of squares the focus reduces."""
+        parts = []
+        for run, name, columns, w in self._positions():
+            with _named(name):
+                parts.append(math.sqrt(w) * run.residuals(d, z[columns]))
+        return np.concatenate(parts)
+
+    def _slopes(self, d: _Numbers, z: np.ndarray) -> np.ndarray:
+        parts = []
+        for run, name, columns, w in self._positions():
+            with _named(name):
+                G = run._focus_slopes(d, z[columns])
+            part = np.zeros((len(G), len(z)))
+            part[:, columns] = math.sqrt(w) * G
+            parts.append(part)
+        return np.concatenate(parts)
+
+    def _positions(self):
+        return zip(self.runs, self.names, self.focus.columns, self.focus.weights)
+
+    def refocus(self, d: _Numbers) -> list[np.ndarray]:
+        """The compensators of a build at each position."""
+        if not self.focus.shared:
+            return [run.refocus(d) for run in self.runs]
+        z = self.refocus_together(d)
+        return [z[columns] for columns in self.focus.columns]
+
+    def refocus_together(self, d: _Numbers) -> np.ndarray:
+        """All numbers of the compensators that are best over all positions."""
+        if self.slopes is None:
+            still = np.zeros(len(self.runs[0].tolerances))
+            self.slopes = self._slopes(still, np.zeros(len(self.focus.limits)))
+        return _least_squares(
+            lambda z: self._residuals(d, z),
+            lambda z: self._slopes(d, z),
+            self.slopes,
+            self.focus.limits,
+        )
+
+    def build(self, d: _Numbers) -> list[_Built]:
+        """One random build at each position that is measured. A lens that
+        cannot be focused at one, where it has one focus, has no value at
+        any."""
+        if self.focus.shared:
+            try:
+                Z = self.refocus(d)
+            except ValueError as e:
+                return [(math.nan, [], str(e))] * len(self.measured)
+            built = [self.runs[p].measure(d, Z[p]) for p in self.measured]
+        else:
+            built = [self.runs[p].build(d) for p in self.measured]
+        return [
+            (v, z, f"{self.names[p]}: {why}" if why and self.names[p] else why)
+            for p, (v, z, why) in zip(self.measured, built)
+        ]
+
+
+def _traced_build(builds: _Builds, d) -> list[_Built]:
+    return builds.build(d)
+
+
+def _begin(
+    lens: LensData,
+    tolerances: Sequence[Tolerance],
+    compensators: Sequence[Compensator],
+    metric: ToleranceMetric,
+    rings: int,
+    configuration: int,
+    configurations: Union[Literal["all"], Sequence[int], None],
+) -> tuple[_Builds, list[int]]:
+    """The runs of the positions toleranced, on pupils that the nominal lens
+    passes, and the numbers of these positions."""
+    count = lens.num_configurations
+    if configurations is None:
+        numbers, lenses = [configuration], [lens]
+    else:
+        numbers = (
+            list(range(count)) if configurations == "all" else sorted(configurations)
+        )
+        if not numbers or len(set(numbers)) < len(numbers):
+            raise ValueError("Give each configuration to tolerance once")
+        for k in numbers:
+            if not 0 <= k < count:
+                raise ValueError(
+                    f"Configuration {k} does not exist (the lens has {count})"
+                )
+        lenses = [configured(lens, k) if count > 1 else lens for k in numbers]
+    _check_metric(metric, lens, None if configurations is None else numbers)
+    names = [""]
+    if len(numbers) > 1:
+        names = [lens.configuration_names[k] or str(k + 1) for k in numbers]
+    nominals, probes = [], []
+    for one, name in zip(lenses, names):
+        nominal = freeze(one)
+        probe = _Probe(nominal, rings, rim=metric.kind in MTF_PROPERTIES)
+        with _named(name):
+            _fitted_residuals("", nominal, probe)
+        nominals.append(nominal)
+        probes.append(probe)
+    apertures = _clear_apertures(lens, list(zip(lenses, probes)))
+    semi_diameters = [s.semi_diameter for s in resolve(lens).surfaces]
+    runs = [
+        _Run(
+            nominal,
+            list(tolerances),
+            list(compensators),
+            metric,
+            probe,
+            apertures,
+            semi_diameters,
+            k,
+        )
+        for nominal, probe, k in zip(nominals, probes, numbers)
+    ]
+    weights = lens.configuration_weights or [1.0] * count
+    focus = _Focus(compensators, [weights[k] if len(runs) > 1 else 1 for k in numbers])
+    measured = [
+        p
+        for p, k in enumerate(numbers)
+        if configurations is None or metric.configuration in (None, k)
+    ]
+    return _Builds(runs, names, focus, measured), numbers
 
 
 # =============================================================================
@@ -1082,18 +1403,24 @@ def _quadratic(plus, minus, zero, limits) -> tuple[np.ndarray, np.ndarray]:
     return (plus - minus) / (2 * L), (plus + minus - 2 * zero) / (2 * L**2)
 
 
-def _sample(run: _Run, item) -> list[np.ndarray]:
-    """The numbers of every response for one (errors, compensators, name)."""
-    d, z, label = item
+def _sample(builds: _Builds, item) -> Union[list[np.ndarray], PupilBlocked]:
+    """The numbers of every response for one (position, errors, compensators,
+    name), or why they do not follow the errors."""
+    p, d, z, label = item
+    run = builds.runs[p]
     try:
-        state = run.state(d, z)
-        return [p.sample(state) for p in run.parts]
-    except PupilBlocked:
-        raise
-    except ValueError as e:
-        if not label:
-            raise ValueError(f"The nominal lens: {e}") from e
-        raise ValueError(f"{label}: {e} (use a smaller limit)") from e
+        with _named(builds.names[p]):
+            try:
+                state = run.state(d, z)
+                return [part.sample(state) for part in run.parts]
+            except PupilBlocked:
+                raise
+            except ValueError as e:
+                if not label:
+                    raise ValueError(f"The nominal lens: {e}") from e
+                raise ValueError(f"{label}: {e} (use a smaller limit)") from e
+    except PupilBlocked as e:
+        return e
 
 
 @dataclass
@@ -1114,19 +1441,16 @@ class _Model:
     A: list[np.ndarray]
     B: list[np.ndarray]
     G: list[np.ndarray]
-    compensated: Callable[[np.ndarray], np.ndarray]  # D -> compensators
     z0: np.ndarray
     ZA: np.ndarray
     ZB: np.ndarray
 
-    def fields(self, D: np.ndarray, Z: Optional[np.ndarray] = None) -> np.ndarray:
-        """(builds, fields) of the metric for rows of errors, with their
-        compensators where they are known."""
+    def fields(self, D: np.ndarray, Z: np.ndarray) -> np.ndarray:
+        """(builds, fields) of the metric for rows of errors and of their
+        compensators."""
         D2 = D * D
         moves, slopes = [D, D2], [self.A, self.B]
         if self.G:
-            if Z is None:
-                Z = self.compensated(D)
             moves.append(Z - (self.z0 + D @ self.ZA + D2 @ self.ZB))
             slopes.append(self.G)
         moved = np.concatenate(moves, axis=1)
@@ -1146,61 +1470,159 @@ class _Model:
                 out[:, k] = np.concatenate(blocks)
         return out
 
-    def values(self, D: np.ndarray) -> np.ndarray:
-        return self.metric.combine(self.fields(D), self.weights)
+    def values(self, D: np.ndarray, Z: np.ndarray) -> np.ndarray:
+        return self.metric.combine(self.fields(D, Z), self.weights)
 
 
-def _fit_model(
-    run: _Run,
-    compensated: Callable[[np.ndarray], np.ndarray],
-    at_limits: list[np.ndarray],
-    z0: np.ndarray,
-    pv_waves: Sequence[float],
+def _fit_models(
+    builds: _Builds,
+    at_limits: Sequence[Sequence[np.ndarray]],
+    z0: Sequence[np.ndarray],
+    pv_waves: Sequence[Sequence[float]],
     step: float,
     workers: Optional[int],
-) -> _Model:
-    """Trace the metric's responses at every limit (``at_limits``: the
-    compensators at +limit and -limit of each tolerance) and fit them."""
-    K, n = len(run.tolerances), len(run.compensators)
-    limits = [t.limit for t in run.tolerances]
-    cases: list[tuple] = [(np.zeros(K), z0, "")]
-    for k, (t, Z) in enumerate(zip(run.tolerances, at_limits)):
-        for sign, z in zip((1.0, -1.0), Z):
-            d = np.zeros(K)
-            d[k] = sign * t.limit
-            cases.append((d, z, f"{t.label} at {d[k]:g}"))
-    bounded = any(c.limit is not None for c in run.compensators)
-    if bounded:
-        for e in np.eye(n):
-            for sign in (step, -step):
-                cases.append((np.zeros(K), z0 + sign * e, "a compensator"))
-    nominal = run.state(*cases[0][:2])
-    attempts: tuple = (pv_waves, None)
-    for sizes in attempts:
-        try:
-            run.parts = responses(run.metric, nominal, sizes)
-            rows = list(_for_each(_sample, run, cases, workers))
-            break
-        except PupilBlocked:
-            if sizes is None:
-                raise
-    parts = run.parts
-    zero, A, B, G = [], [], [], []
-    for i in range(len(parts)):
-        S = np.stack([r[i] for r in rows])
-        at = S[1 : 2 * K + 1]
-        a, b = _quadratic(at[::2], at[1::2], S[0], limits)
-        zero.append(S[0])
-        A.append(a)
-        B.append(b)
+) -> list[_Model]:
+    """Trace the metric's responses at every limit of each measured position
+    and fit them. By position, ``at_limits`` has the compensators at +limit
+    and -limit of each tolerance, ``z0`` those of the nominal lens, and
+    ``pv_waves`` how large the wavefronts of its fields get."""
+    first = builds.runs[0]
+    K, n = len(first.tolerances), len(first.compensators)
+    limits = [t.limit for t in first.tolerances]
+    bounded = any(c.limit is not None for c in first.compensators)
+    cases: list[list[tuple]] = []
+    for p, Zp, zp in zip(builds.measured, at_limits, z0):
+        cases.append([(p, np.zeros(K), zp, "")])
+        for k, (t, Z) in enumerate(zip(first.tolerances, Zp)):
+            for sign, z in zip((1.0, -1.0), Z):
+                d = np.zeros(K)
+                d[k] = sign * t.limit
+                cases[-1].append((p, d, z, f"{t.label} at {d[k]:g}"))
         if bounded:
-            moved = S[2 * K + 1 :]
-            G.append((moved[::2] - moved[1::2]) / (2 * step))
-    Z = np.array(at_limits).reshape(K, 2, n)
-    ZA, ZB = _quadratic(Z[:, 0], Z[:, 1], z0, limits)
-    used = run.metric.fields_of(nominal)
-    weights = _weights_of(nominal, used)
-    return _Model(run.metric, parts, weights, zero, A, B, G, compensated, z0, ZA, ZB)
+            for e in np.eye(n):
+                for sign in (step, -step):
+                    cases[-1].append((p, np.zeros(K), zp + sign * e, "a compensator"))
+    runs = [builds.runs[p] for p in builds.measured]
+    nominal = [run.state(*c[0][1:3]) for run, c in zip(runs, cases)]
+    rows: list[list] = [[] for _ in runs]
+    smooth = [True] * len(runs)  # else the values themselves are fitted
+    todo = list(range(len(runs)))
+    while todo:
+        for i in todo:
+            rows[i] = []
+            with _named(builds.names[builds.measured[i]]):
+                try:
+                    runs[i].parts = responses(
+                        first.metric, nominal[i], pv_waves[i] if smooth[i] else None
+                    )
+                except PupilBlocked:
+                    if not smooth[i]:
+                        raise
+                    smooth[i] = False
+                    runs[i].parts = responses(first.metric, nominal[i], None)
+        blocked = set()
+        items = [(i, case) for i in todo for case in cases[i]]
+        traced = _for_each(_sample, builds, [case for _, case in items], workers)
+        for (i, _), sample in zip(items, traced):
+            if isinstance(sample, PupilBlocked):
+                if not smooth[i]:
+                    raise sample
+                blocked.add(i)
+                if len(blocked) == len(todo):
+                    break
+            else:
+                rows[i].append(sample)
+        for i in blocked:
+            smooth[i] = False
+        todo = sorted(blocked)
+    models = []
+    for run, state, samples, Zp, zp in zip(runs, nominal, rows, at_limits, z0):
+        zero, A, B, G = [], [], [], []
+        for i in range(len(run.parts)):
+            S = np.stack([r[i] for r in samples])
+            at = S[1 : 2 * K + 1]
+            a, b = _quadratic(at[::2], at[1::2], S[0], limits)
+            zero.append(S[0])
+            A.append(a)
+            B.append(b)
+            if bounded:
+                moved = S[2 * K + 1 :]
+                G.append((moved[::2] - moved[1::2]) / (2 * step))
+        Z = np.array(Zp).reshape(K, 2, n)
+        ZA, ZB = _quadratic(Z[:, 0], Z[:, 1], zp, limits)
+        weights = _weights_of(state, run.metric.fields_of(state))
+        models.append(_Model(run.metric, run.parts, weights, zero, A, B, G, zp, ZA, ZB))
+    return models
+
+
+@dataclass
+class _Wavefronts:
+    """The wavefront residuals of one position in any build: quadratic in
+    each error, as traced at the limits, and linear in the compensators,
+    about where these are in ``start``."""
+
+    r0: np.ndarray
+    A: np.ndarray
+    B: np.ndarray
+    G: np.ndarray
+    at_limits: list[np.ndarray]  # rows at +limit and -limit of each tolerance
+    start: np.ndarray
+
+    @classmethod
+    def traced(cls, run: _Run, step: float, start: np.ndarray) -> "_Wavefronts":
+        nominal, moved = run.nominal, []
+        if start.any():
+            moved = [(c, float(v)) for c, v in zip(run.compensators, start)]
+            nominal = apply(nominal, [], moved)
+        cases = _compensator_cases(run.nominal, run.compensators, step, start)
+        n = len(cases)
+        cases += _limit_cases(run.nominal, run.tolerances, run.apertures, moved)
+        r0, *rest = _traced(nominal, cases, run.probe)
+        m = r0.size
+        G = np.zeros((m, len(run.compensators)))
+        for k, (rp, rm) in enumerate(zip(rest[:n:2], rest[1:n:2])):
+            G[:, k] = (rp - rm) / (2 * step)
+        A = np.zeros((len(run.tolerances), m))
+        B = np.zeros((len(run.tolerances), m))
+        pairs = list(zip(rest[n::2], rest[n + 1 :: 2]))
+        for k, (t, (rp, rm)) in enumerate(zip(run.tolerances, pairs)):
+            A[k] = (rp - rm) / (2 * t.limit)
+            B[k] = (rp + rm - 2 * r0) / (2 * t.limit**2)
+        return cls(r0, A, B, G, [np.stack(pair) for pair in pairs], start)
+
+    def builds(self, D: np.ndarray) -> np.ndarray:
+        """The residuals for rows of errors, the compensators at ``start``."""
+        return self.r0 + D @ self.A + (D * D) @ self.B
+
+    def alone(self, k: int, d: float) -> np.ndarray:
+        """:meth:`builds` with one error only."""
+        return (self.r0 + self.A[k] * d + self.B[k] * d * d)[None, :]
+
+
+def _compensated(
+    waves: Sequence[_Wavefronts],
+    focus: _Focus,
+    limits: Sequence[Optional[float]],
+    rows: Callable[[_Wavefronts], np.ndarray],
+) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """At each position the residuals of some builds (``rows`` of the
+    position) with their compensators where they are best, and these."""
+    if not focus.shared:
+        for w in waves:
+            yield _compensate(rows(w), w.G, limits)
+        return
+    # one position's rows at a time: they are the bulk of the memory
+    n = len(focus.limits)
+    H = np.zeros((n, n))
+    g: Any = 0.0
+    for w, columns, weight in zip(waves, focus.columns, focus.weights):
+        G = np.zeros((w.r0.size, n))
+        G[:, columns] = w.G
+        H += weight * (G.T @ G)
+        g = g + weight * (rows(w) @ G)
+    Z = focus.settle(H, g)
+    for w, columns in zip(waves, focus.columns):
+        yield rows(w) + (Z[:, columns] - w.start) @ w.G.T, Z[:, columns]
 
 
 #: Builds traced to check an estimate.
@@ -1210,12 +1632,9 @@ CHECK_BUILDS = 20
 _POOR = 0.25
 
 
-def _check_estimate(
-    run: _Run, D: np.ndarray, estimated: np.ndarray, workers: Optional[int]
-) -> dict:
+def _compare(built: Sequence[_Built], estimated: np.ndarray) -> dict:
     """The estimate for some of the builds against the same ones traced and
     refocused exactly."""
-    built = list(_for_each(_traced_build, run, D, workers))
     exact = np.array([v for v, _, _ in built])
     good = np.isfinite(exact)
     out: dict[str, Any] = {
@@ -1240,13 +1659,40 @@ def _check_estimate(
     return out
 
 
+def _whole_lens(
+    metric: ToleranceMetric, values: np.ndarray, nominal: Sequence[float]
+) -> tuple[np.ndarray, float]:
+    """(value of each build, of the nominal lens) for the lens as a whole
+    from those at each position (builds, positions): see
+    :class:`ZoomToleranceAnalysis`. NaN where a position has no value."""
+    if metric.better == "nominal":
+        return np.abs(values - np.array(nominal)).max(axis=1), 0.0
+    worst = np.min if metric.better == "larger" else np.max
+    return worst(values, axis=1), float(worst(nominal))
+
+
+def _whole_builds(
+    metric: ToleranceMetric, built: Sequence[list[_Built]], nominal: Sequence[float]
+) -> list[_Built]:
+    """:func:`_whole_lens` of builds traced exactly, with the reason of the
+    first position without a value."""
+    exact = np.array([[v for v, _, _ in b] for b in built]).reshape(-1, len(nominal))
+    values, _ = _whole_lens(metric, exact, nominal)
+    return [
+        (float(v), [], next((why for _, _, why in b if why), ""))
+        for v, b in zip(values, built)
+    ]
+
+
 def _reasons(built: Sequence[tuple]) -> list[dict]:
     """Why builds have no value, the most frequent reason first."""
     counts = Counter(why for v, _, why in built if not math.isfinite(v))
     return [{"reason": why, "builds": n} for why, n in counts.most_common(5)]
 
 
-def _statistics(metric: ToleranceMetric, values: np.ndarray, nominal: float) -> dict:
+def _statistics(
+    metric: ToleranceMetric, values: np.ndarray, nominal: float, passed: np.ndarray
+) -> dict:
     """Mean, spread, percentiles and yield of estimated builds."""
     probability = np.linspace(0.0, 1.0, 51)
     larger = metric.better == "larger"
@@ -1263,19 +1709,31 @@ def _statistics(metric: ToleranceMetric, values: np.ndarray, nominal: float) -> 
     if metric.is_rms_wavefront:
         out["cumulative"]["rms"] = at
     if metric.has_limits:
-        out["yield"] = float(np.mean(metric.passes(values)))
+        out["yield"] = float(np.mean(passed))
     return out
 
 
-def _check_metric(metric: ToleranceMetric, lens: LensData) -> None:
+def _check_metric(
+    metric: ToleranceMetric, lens: LensData, positions: Optional[list[int]]
+) -> None:
     if metric.configuration is not None:
-        raise ValueError(
-            "The tolerance metric takes no configuration: the one toleranced is it"
-        )
+        if positions is None:
+            raise ValueError(
+                "The tolerance metric takes no configuration: the one toleranced is it"
+            )
+        if metric.configuration not in positions:
+            raise ValueError(
+                f"The metric's configuration {metric.configuration + 1} is not "
+                "toleranced"
+            )
     check_surface(metric, lens.surfaces)
     names = [t.name for t in lens.python_targets]
     if metric.kind == "python" and metric.function not in names:
         raise ValueError(f'The lens has no Python target "{metric.function}"')
+
+
+#: The zoom positions to tolerance, by their numbers from 0.
+Configurations = Union[Literal["all"], Sequence[int], None]
 
 
 def analyze(
@@ -1290,7 +1748,8 @@ def analyze(
     check: Optional[int] = None,
     workers: Optional[int] = 1,
     configuration: int = 0,
-) -> ToleranceAnalysis:
+    configurations: Configurations = None,
+) -> Union[ToleranceAnalysis, ZoomToleranceAnalysis]:
     """
     Sensitivity table and predicted performance distribution.
 
@@ -1298,210 +1757,314 @@ def analyze(
     whole field). ``check`` random builds are traced exactly to say how good
     the estimate is: by default 20, and none for the RMS wavefront without
     limits. ``workers`` is the number of processes that trace the metric and
-    these builds (None: more than one if it takes long), and
-    ``configuration`` the number Python targets are told.
+    these builds (None: more than one if it takes long).
+
+    ``configurations`` are the zoom positions of the lens that have the same
+    errors, "all" or their numbers from 0. Several give a
+    :class:`ZoomToleranceAnalysis`, one a :class:`ToleranceAnalysis` of that
+    position. None is the lens as its surface table shows it, and
+    ``configuration`` the number that Python targets are then told.
     """
     metric = metric or RMS_WAVEFRONT
     compensators = list(compensators if compensators is not None else [Compensator()])
-    _check_metric(metric, lens)
-    nominal = freeze(lens)
-    probe = _Probe(nominal, rings, rim=metric.kind in MTF_PROPERTIES)
-    _fitted_residuals("", nominal, probe)
-    fidx = _field_index(probe)
-    fw = np.array([f[2] for f in probe.fields])
-    apertures = _clear_apertures(lens, probe)
-    cases = _compensator_cases(nominal, compensators, compensator_step)
-    n = len(cases)
-    cases += _limit_cases(nominal, tolerances, apertures)
-    r0, *rest = _traced(nominal, cases, probe)
-    m = r0.size
-    G = np.zeros((m, len(compensators)))
-    for k, (rp, rm) in enumerate(zip(rest[:n:2], rest[1:n:2])):
-        G[:, k] = (rp - rm) / (2 * compensator_step)
+    builds, numbers = _begin(
+        lens, tolerances, compensators, metric, rings, configuration, configurations
+    )
+    focus, waves = builds.focus, []
+    if focus.shared:
+        # Not each position is then at its own best focus, where a small error
+        # of the focus would not matter: start from the exact one.
+        focus.start = builds.refocus_together(np.zeros(len(tolerances)))
+        builds.slopes = None  # the pupils may still change
+    for run, name, columns in zip(builds.runs, builds.names, focus.columns):
+        with _named(name):
+            waves.append(
+                _Wavefronts.traced(run, compensator_step, focus.start[columns])
+            )
+        run.finish()
     limits = [c.limit for c in compensators]
-    A = np.zeros((len(tolerances), m))
-    B = np.zeros((len(tolerances), m))
-    traced = list(zip(rest[n::2], rest[n + 1 :: 2]))
-    for k, (t, (rp, rm)) in enumerate(zip(tolerances, traced)):
-        A[k] = (rp - rm) / (2 * t.limit)
-        B[k] = (rp + rm - 2 * r0) / (2 * t.limit**2)
-    (r0c,), Z0 = _compensate(r0[None, :], G, limits)
-    base = float(np.linalg.norm(r0c))
-    at_limits = [_compensate(np.stack(pair), G, limits) for pair in traced]
-    # Monte Carlo on the model
+
+    def focused(rows: Callable[[_Wavefronts], np.ndarray]):
+        return _compensated(waves, focus, limits, rows)
+
+    still = list(focused(lambda w: w.r0[None, :]))
+
+    def at_limits(k: int) -> list:
+        return list(focused(lambda w: w.at_limits[k]))
+
+    ends = [at_limits(k) for k in range(len(tolerances))]
+    # Monte Carlo on the model: the same errors at every position
     rng = np.random.default_rng(seed)
     D = (
         np.stack([_draw(t, rng, trials) for t in tolerances], axis=1)
         if tolerances
         else np.zeros((trials, 0))
     )
-    R = r0 + D @ A + (D * D) @ B
-    Rc, Z = _compensate(R, G, limits)
-    per_field = _rms_per_field(Rc, fidx, fw)
-    nominal_field_rms = _rms_per_field(r0c[None, :], fidx, fw)[0].tolist()
-    run = _Run(
-        nominal,
-        list(tolerances),
-        compensators,
-        metric,
-        probe,
-        apertures,
-        [s.semi_diameter for s in resolve(lens).surfaces],
-        configuration,
-    )
-    run.finish()
-    model = None
-    if metric.is_rms_wavefront:
-        values, value0 = np.linalg.norm(Rc, axis=1), base
-        fields, nominal_fields = list(range(fw.size)), nominal_field_rms
-        ends = [[float(np.linalg.norm(v)) for v in comp] for comp, _ in at_limits]
-    else:
-
-        def compensated(d: np.ndarray) -> np.ndarray:
-            return _compensate(r0 + d @ A + (d * d) @ B, G, limits)[1]
-
-        del R, Rc
-        # the peak-to-valley of a wavefront is about 5 times its RMS
-        sizes = [
-            5.0 * float(np.percentile(np.nan_to_num(v), PERCENTILES[2]))
-            for v in per_field.T
-        ]
-        model = _fit_model(
-            run,
-            compensated,
-            [z for _, z in at_limits],
-            Z0[0],
-            sizes,
+    parts = []
+    for p, (Rc, Z) in enumerate(focused(lambda w: w.builds(D))):
+        if p in builds.measured:
+            part = _Part(builds.runs[p], still[p], [e[p] for e in ends])
+            parts.append(part.drawn(Rc, Z))
+        del Rc
+    models: list[_Model] = []
+    if not metric.is_rms_wavefront:
+        models = _fit_models(
+            builds,
+            [part.Z_limits for part in parts],
+            [part.Z0[0] for part in parts],
+            [part.pv_waves() for part in parts],
             compensator_step,
             workers,
         )
-        K = len(tolerances)
-        corners = np.zeros((2 * K + 1, K))
-        for k, t in enumerate(tolerances):
-            corners[2 * k + 1 : 2 * k + 3, k] = t.limit, -t.limit
-        first = model.fields(corners, np.concatenate([Z0, *(z for _, z in at_limits)]))
-        value0, *flat = metric.combine(first, model.weights).tolist()
-        ends = [flat[2 * k : 2 * k + 2] for k in range(K)]
-        state = run.state(np.zeros(K), Z0[0])
-        fields = [k for k in metric.fields_of(state) if k is not None]
-        nominal_fields = first[0].tolist() if fields else []
-        per_field = model.fields(D, Z)
-        values = metric.combine(per_field, model.weights)
-    rows = []
-    for t, (plus, minus), (_, Zt) in zip(tolerances, ends, at_limits):
-        row = {
-            "tolerance": t.label,
-            "kind": t.kind,
-            "surface": t.surface,
-            "last_surface": t.last_surface,
-            "limit": t.limit,
-            "plus": plus,
-            "minus": minus,
-            "change_plus": plus - value0,
-            "change_minus": minus - value0,
-            "loss": max(metric.loss(plus, value0), metric.loss(minus, value0)),
-            "compensation_plus": Zt[0].tolist(),
-            "compensation_minus": Zt[1].tolist(),
-        }
-        if metric.is_rms_wavefront:
-            row.update(rms_plus=plus, rms_minus=minus)
-        rows.append(row)
-    rss = math.sqrt(
-        sum(max(abs(r["change_plus"]), abs(r["change_minus"])) ** 2 for r in rows)
-    )
+        for part, model in zip(parts, models):
+            part.model(model, D)
+    values = np.stack([part.values for part in parts], axis=1)
     if check is None:
         plain = metric.is_rms_wavefront and not metric.has_limits
         check = 0 if plain or not tolerances else CHECK_BUILDS
-    checked = None
-    if check:
-        k = min(check, trials)
-        checked = _check_estimate(run, D[:k], values[:k], workers)
-    return ToleranceAnalysis(
-        nominal_rms=base,
-        nominal_field_rms=nominal_field_rms,
-        sensitivities=rows,
-        rss_increase=rss,
-        predicted=_statistics(metric, values, value0),
-        predicted_fields=[
-            {str(p): metric.percentile(per_field[:, k], p, v0) for p in PERCENTILES}
-            for k, v0 in enumerate(nominal_fields)
-        ],
-        compensators=[
-            {
-                "compensator": (
-                    c.kind if c.surface is None else f"thickness S{c.surface}"
+    checked = min(check, trials)
+    built = list(_for_each(_traced_build, builds, D[:checked], workers))
+    base = [part.value0 for part in parts]
+
+    def losses(k: int, d: float) -> list[float]:
+        row = np.zeros((1, len(tolerances)))
+        row[0, k] = d
+        at = list(focused(lambda w: w.alone(k, d)))
+        out = []
+        for i, p in enumerate(builds.measured):
+            Rc, Z = at[p]
+            v = models[i].values(row, Z)[0] if models else np.linalg.norm(Rc[0])
+            out.append(float(metric.loss(float(v), base[i])))
+        return out
+
+    def losses_at(i: int) -> _Losses:
+        return lambda k, d: [losses(k, d)[i]]
+
+    several = len(numbers) > 1
+    positions = []
+    for i, (p, part) in enumerate(zip(builds.measured, parts)):
+        positions.append(
+            part.report(
+                waves[p],
+                trials,
+                (
+                    _compare([b[i] for b in built], part.values[:checked])
+                    if check
+                    else None
                 ),
-                # the refocus of the nominal lens itself (best focus need
-                # not be the image plane), and what tolerances add to it
-                "nominal": float(Z0[0, k]),
-                "mean": float(Z[:, k].mean()),
-                "std": float(Z[:, k].std()),
-                "max_abs": float(np.max(np.abs(Z[:, k]))),
-                "max_change": float(np.max(np.abs(Z[:, k] - Z0[0, k]))),
-            }
-            for k, c in enumerate(compensators)
-        ],
-        trials=trials,
-        vignetting=list(probe.pupils),
-        reduced_fields=probe.reduced_fields,
+                losses_at(i),
+            )
+        )
+        if several:
+            positions[-1].configuration = numbers[p]
+            positions[-1].name = builds.names[p]
+    if not several:
+        return positions[0]
+    whole, nominal = _whole_lens(metric, values, base)
+    rows = []
+    for k in range(len(tolerances)):
+        worst = max(positions, key=lambda a: a.sensitivities[k]["loss"])
+        rows.append(worst.sensitivities[k] | {"configuration": worst.configuration})
+    passed = metric.passes(values).all(axis=1)
+    # a compensator set once is the same in the report of every position
+    adjusted = []
+    for j, at in focus.used_at:
+        if at is None:
+            adjusted.append(positions[0].compensators[j] | {"configuration": None})
+        elif at in builds.measured:
+            one = positions[builds.measured.index(at)]
+            adjusted.append(one.compensators[j] | {"configuration": numbers[at]})
+    return ZoomToleranceAnalysis(
         metric=metric,
-        nominal=value0,
-        fields=fields,
-        nominal_fields=nominal_fields,
-        check=checked,
-        _model=model,
-        _r0=r0,
-        _A=A,
-        _B=B,
-        _G=G,
-        _limits=limits,
+        configurations=numbers,
+        positions=positions,
+        nominal=nominal,
+        sensitivities=rows,
+        rss_increase=max(a.rss_increase for a in positions),
+        predicted=_statistics(metric, whole, nominal, passed),
+        compensators=adjusted,
+        trials=trials,
+        check=(
+            _compare(_whole_builds(metric, built, base), whole[:checked])
+            if check
+            else None
+        ),
+        _losses=losses,
         _tolerances=list(tolerances),
     )
 
 
-def inverse_limits(analysis: ToleranceAnalysis, total_increase: float) -> list[dict]:
+class _Part:
+    """The analysis of one position, as it is worked out."""
+
+    def __init__(self, run: _Run, still: tuple[np.ndarray, np.ndarray], ends: list):
+        """``still`` has the residuals and compensators of the nominal lens
+        (one row), ``ends`` those at the two limits of each tolerance."""
+        R0, self.Z0 = still
+        self.run = run
+        self._fidx = _field_index(run.probe)
+        self._weights = np.array([f[2] for f in run.probe.fields])
+        self.rms0 = float(np.linalg.norm(R0[0]))
+        self.fields_rms0 = self._per_field(R0)[0].tolist()
+        self.Z_limits = [Z for _, Z in ends]
+        # the RMS wavefront, unless a model of the metric replaces them
+        self.value0 = self.rms0
+        self.fields = list(range(self._weights.size))
+        self.nominal_fields = self.fields_rms0
+        self.ends = [[float(np.linalg.norm(r)) for r in R] for R, _ in ends]
+
+    def _per_field(self, R: np.ndarray) -> np.ndarray:
+        return _rms_per_field(R, self._fidx, self._weights)
+
+    def drawn(self, R: np.ndarray, Z: np.ndarray) -> "_Part":
+        """With the residuals and compensators of the random builds."""
+        self.Z = Z
+        self.per_field = self._per_field(R)
+        self.values = np.linalg.norm(R, axis=1)
+        return self
+
+    def pv_waves(self) -> list[float]:
+        """How large the wavefronts of each field get: the peak-to-valley of
+        a wavefront is about 5 times its RMS."""
+        return [
+            5.0 * float(np.percentile(np.nan_to_num(v), PERCENTILES[2]))
+            for v in self.per_field.T
+        ]
+
+    def model(self, model: _Model, D: np.ndarray) -> None:
+        """Takes the metric of the builds D from its model."""
+        metric, K = self.run.metric, D.shape[1]
+        corners = np.zeros((2 * K + 1, K))
+        for k, t in enumerate(self.run.tolerances):
+            corners[2 * k + 1 : 2 * k + 3, k] = t.limit, -t.limit
+        first = model.fields(corners, np.concatenate([self.Z0, *self.Z_limits]))
+        self.value0, *flat = metric.combine(first, model.weights).tolist()
+        self.ends = [flat[2 * k : 2 * k + 2] for k in range(K)]
+        state = self.run.state(np.zeros(K), self.Z0[0])
+        self.fields = [k for k in metric.fields_of(state) if k is not None]
+        self.nominal_fields = first[0].tolist() if self.fields else []
+        self.per_field = model.fields(D, self.Z)
+        self.values = metric.combine(self.per_field, model.weights)
+
+    def report(
+        self,
+        waves: _Wavefronts,
+        trials: int,
+        check: Optional[dict],
+        losses: _Losses,
+    ) -> ToleranceAnalysis:
+        metric, value0, probe = self.run.metric, self.value0, self.run.probe
+        tolerances = self.run.tolerances
+        rows = []
+        for t, (plus, minus), Zt in zip(tolerances, self.ends, self.Z_limits):
+            row = {
+                "tolerance": t.label,
+                "kind": t.kind,
+                "surface": t.surface,
+                "last_surface": t.last_surface,
+                "limit": t.limit,
+                "plus": plus,
+                "minus": minus,
+                "change_plus": plus - value0,
+                "change_minus": minus - value0,
+                "loss": max(metric.loss(plus, value0), metric.loss(minus, value0)),
+                "compensation_plus": Zt[0].tolist(),
+                "compensation_minus": Zt[1].tolist(),
+            }
+            if metric.is_rms_wavefront:
+                row.update(rms_plus=plus, rms_minus=minus)
+            rows.append(row)
+        rss = math.sqrt(
+            sum(max(abs(r["change_plus"]), abs(r["change_minus"])) ** 2 for r in rows)
+        )
+        Z, Z0 = self.Z, self.Z0
+        return ToleranceAnalysis(
+            nominal_rms=self.rms0,
+            nominal_field_rms=self.fields_rms0,
+            sensitivities=rows,
+            rss_increase=rss,
+            predicted=_statistics(
+                metric, self.values, value0, metric.passes(self.values)
+            ),
+            predicted_fields=[
+                {
+                    str(p): metric.percentile(self.per_field[:, k], p, v0)
+                    for p in PERCENTILES
+                }
+                for k, v0 in enumerate(self.nominal_fields)
+            ],
+            compensators=[
+                {
+                    "compensator": c.label,
+                    # the refocus of the nominal lens itself (best focus need
+                    # not be the image plane), and what tolerances add to it
+                    "nominal": float(Z0[0, k]),
+                    "mean": float(Z[:, k].mean()),
+                    "std": float(Z[:, k].std()),
+                    "max_abs": float(np.max(np.abs(Z[:, k]))),
+                    "max_change": float(np.max(np.abs(Z[:, k] - Z0[0, k]))),
+                }
+                for k, c in enumerate(self.run.compensators)
+            ],
+            trials=trials,
+            vignetting=list(probe.pupils),
+            reduced_fields=probe.reduced_fields,
+            metric=metric,
+            nominal=value0,
+            fields=self.fields,
+            nominal_fields=self.nominal_fields,
+            check=check,
+            _losses=losses,
+            _r0=waves.r0,
+            _A=waves.A,
+            _B=waves.B,
+            _G=waves.G,
+            _limits=[c.limit for c in self.run.compensators],
+            _tolerances=tolerances,
+        )
+
+
+def inverse_limits(
+    analysis: Union[ToleranceAnalysis, ZoomToleranceAnalysis], total_increase: float
+) -> list[dict]:
     """
     Inverse sensitivity: the limit for each tolerance at which it alone
     worsens the metric by total_increase / sqrt(K) (an equal share of an RSS
     budget over K tolerances), from the fitted model: raises an RMS, lowers
     an MTF, moves a focal length either way. Limits far beyond those analysed
     are extrapolations of the model.
+
+    Of several zoom positions the one that worsens most sets the limit
+    (``configuration``), so that the budget holds at each.
     """
     from scipy.optimize import brentq
 
     K = len(analysis._tolerances)
     share = total_increase / math.sqrt(max(K, 1))
-    (r0c,), _ = _compensate(analysis._r0[None, :], analysis._G, analysis._limits)
-    base = float(np.linalg.norm(r0c))
-    model, metric = analysis._model, analysis.metric
-
-    def change(k, d):
-        if model is not None:
-            row = np.zeros((1, K))
-            row[0, k] = d
-            return float(metric.loss(model.values(row)[0], analysis.nominal))
-        r = analysis._r0 + analysis._A[k] * d + analysis._B[k] * d * d
-        (rc,), _ = _compensate(r[None, :], analysis._G, analysis._limits)
-        return float(np.linalg.norm(rc)) - base
-
     out = []
     for k, t in enumerate(analysis._tolerances):
 
-        def worst(d):
-            return max(change(k, d), change(k, -d)) - share
+        def at(d) -> np.ndarray:
+            """The larger loss at +d and -d at each position."""
+            return np.maximum(analysis._losses(k, d), analysis._losses(k, -d))
+
+        def worst(d) -> float:
+            return float(at(d).max()) - share
 
         hi = t.limit
         while worst(hi) < 0 and hi < 1e3 * t.limit:
             hi *= 2
         lim = brentq(worst, 1e-12 * t.limit, hi) if worst(hi) >= 0 else math.inf
-        out.append(
-            {
-                "tolerance": t.label,
-                "limit": lim,
-                "analysed_limit": t.limit,
-                "extrapolated": bool(lim > t.limit * 1.5),
-            }
-        )
+        row = {
+            "tolerance": t.label,
+            "limit": lim,
+            "analysed_limit": t.limit,
+            "extrapolated": bool(lim > t.limit * 1.5),
+        }
+        if isinstance(analysis, ZoomToleranceAnalysis):
+            k_worst = int(np.argmax(at(min(lim, hi))))
+            row["configuration"] = analysis.positions[k_worst].configuration
+        out.append(row)
     return out
 
 
@@ -1532,6 +2095,7 @@ def monte_carlo(
     metric: Optional[ToleranceMetric] = None,
     workers: Optional[int] = 1,
     configuration: int = 0,
+    configurations: Configurations = None,
 ) -> dict:
     """
     Exact Monte Carlo: each trial is perturbed, traced, its compensators
@@ -1542,66 +2106,87 @@ def monte_carlo(
     counted in ``failed_trials``, with the reasons in ``failures``. It has no
     part in the mean, the spread and the percentiles, and does not pass: the
     ``yield`` is of all builds.
+
+    With several ``configurations`` every build is measured at each of them
+    (``positions``). The rest is then of the lens as a whole, as in
+    :class:`ZoomToleranceAnalysis`; a build without a value at any position
+    has none.
     """
     metric = metric or RMS_WAVEFRONT
     compensators = list(compensators if compensators is not None else [Compensator()])
-    _check_metric(metric, lens)
-    nominal = freeze(lens)
-    probe = _Probe(nominal, rings, rim=metric.kind in MTF_PROPERTIES)
-    _fitted_residuals("", nominal, probe)
-    apertures = _clear_apertures(lens, probe)
-    for t in tolerances:
-        try:
-            for label, L in _limit_cases(nominal, [t], apertures):
-                _fitted_residuals(label, L, probe)
-        except ValueError:
-            pass  # trials near a limit the lens cannot take count as failed
-    run = _Run(
-        nominal,
-        list(tolerances),
-        compensators,
-        metric,
-        probe,
-        apertures,
-        [s.semi_diameter for s in resolve(lens).surfaces],
-        configuration,
+    builds, numbers = _begin(
+        lens, tolerances, compensators, metric, rings, configuration, configurations
     )
-    run.finish()
-    value0 = math.nan
+    for run in builds.runs:
+        for t in tolerances:
+            try:
+                for label, L in _limit_cases(run.nominal, [t], run.apertures):
+                    _fitted_residuals(label, L, run.probe)
+            except ValueError:
+                pass  # trials near a limit the lens cannot take count as failed
+        run.finish()
+    nominal = [math.nan] * len(builds.measured)
     if metric.better == "nominal":  # what the percentiles are counted from
         still = np.zeros(len(tolerances))
-        value0 = run.values(run.state(still, run.refocus(still)))[0]
+        Z = builds.refocus(still)
+        for i, p in enumerate(builds.measured):
+            with _named(builds.names[p]):
+                run = builds.runs[p]
+                nominal[i] = run.values(run.state(still, Z[p]))[0]
     rng = np.random.default_rng(seed)
     D = np.stack([_draw(t, rng, trials) for t in tolerances], axis=1)
-    built = list(_for_each(_traced_build, run, D, workers))
+    built = list(_for_each(_traced_build, builds, D, workers))
+    positions = []
+    for i, p in enumerate(builds.measured):
+        one = [b[i] for b in built]
+        out = _counted(metric, one, nominal[i])
+        out["compensation"] = [z for v, z, _ in one if math.isfinite(v)]
+        out["vignetting"] = list(builds.runs[p].probe.pupils)
+        out["reduced_fields"] = builds.runs[p].probe.reduced_fields
+        if len(numbers) > 1:
+            out |= {"configuration": numbers[p], "name": builds.names[p]}
+        positions.append(out)
+    if len(numbers) == 1:
+        return positions[0]
+    passed = np.all([metric.passes([b[0] for b in at]) for at in zip(*built)], axis=0)
+    whole = _whole_builds(metric, built, nominal)
+    out = _counted(metric, whole, 0.0, int(passed.sum()))
+    return out | {"configurations": numbers, "positions": positions}
+
+
+def _counted(
+    metric: ToleranceMetric,
+    built: Sequence[_Built],
+    nominal: float,
+    passed: Optional[int] = None,
+) -> dict:
+    """The statistics of traced builds, of which ``passed`` pass."""
+    trials = len(built)
     values = [v for v, _, _ in built if math.isfinite(v)]
-    failed = trials - len(values)
     arr = np.array(values)
     out: dict[str, Any] = {
         "metric": metric.model_dump(exclude_none=True),
         "better": metric.better,
         "units": metric.units,
         "trials": len(values),
-        "failed_trials": failed,
+        "failed_trials": trials - len(values),
         "failures": _reasons(built),
         "values": values,
         "mean": float(arr.mean()) if arr.size else math.nan,
         "std": float(arr.std()) if arr.size else math.nan,
         "percentiles": (
-            {str(p): metric.percentile(arr, p, value0) for p in PERCENTILES}
+            {str(p): metric.percentile(arr, p, nominal) for p in PERCENTILES}
             if arr.size
             else {}
         ),
         "yield": None,
         "yield_range": None,
-        "compensation": [z for v, z, _ in built if math.isfinite(v)],
-        "vignetting": list(probe.pupils),
-        "reduced_fields": probe.reduced_fields,
     }
     if metric.is_rms_wavefront:
         out["rms"] = values
     if metric.has_limits:
-        passed = int(np.sum(metric.passes(arr)))
+        if passed is None:
+            passed = int(np.sum(metric.passes(arr)))
         out["yield"] = passed / trials
         out["yield_range"] = _yield_range(passed, trials)
     return out

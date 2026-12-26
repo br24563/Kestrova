@@ -335,7 +335,10 @@ class Lens:
         ``metric`` is what is measured, by default the RMS wavefront error
         over the field (waves): a merit target such as ``{"kind":
         "mtf_tangential", "frequency": 50, "over_fields": "worst", "minimum":
-        0.3}``, whose limits give the yield (optics.tolerance_metric)."""
+        0.3}``, whose limits give the yield (optics.tolerance_metric).
+        ``configurations="all"``, or a list of their numbers (from 0),
+        tolerances the positions of a zoom lens together, each with the same
+        errors; without it only what the surface table shows, the first."""
         from optics import tolerancing as tol
 
         kwargs |= self._tolerancing(tolerances, metric, kwargs.get("compensators"))
