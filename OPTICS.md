@@ -336,8 +336,22 @@ does.
   exact inverse after them (Rx(−tx) then Ry(−ty), with the origin returned
   to the axis). Element tilts pivot on the first vertex.
 
-**Performance** is the RMS wavefront error with piston and tilt removed,
-over the field table and wavelengths, on a Gaussian pupil quadrature.
+**Performance** is by default the RMS wavefront error with piston and tilt
+removed, over the field table and wavelengths, on a Gaussian pupil
+quadrature. Any merit target can be measured instead
+(`optics/tolerance_metric.py`), at one field, averaged over the field table
+by its weights (RMS values as a root mean square), or at its worst field. A
+larger MTF is better, a smaller RMS spot or wavefront. For other targets a
+limit says which way: a least value alone means more is better, a largest
+value alone means less is. Without either, any departure from the nominal
+value is a loss, and the percentiles are of its size.
+
+**Compensators** minimise the RMS wavefront over the whole field, whatever
+is measured, in the sensitivities, the estimate and the exact Monte Carlo
+alike. That is how a lens is focused on its whole image, it is defined where
+no focus improves the metric (a focal length), and an MTF at one field is not
+improved by defocusing the others. A lens focused on its MTF would do a
+little better than reported.
 
 **Fields that do not pass the whole pupil.** At the edge of the field of many
 lenses the outer rays miss a surface or reflect totally, whatever the clear
@@ -357,6 +371,44 @@ predicted distribution comes from Monte Carlo on the model.
 with five times the default tolerances, the two agree within the sampling
 noise of the exact run (mean 0.1118 vs 0.1117 waves, 84 % level 0.140 vs
 0.135).
+
+**Another metric** is not itself interpolated between the limits: within a
+tolerance range an MTF or an RMS value bends, and errors that cancel in the
+wavefront do not cancel in it. The lens is traced again at every limit,
+refocused, and the same quadratic model is fitted to numbers that follow the
+errors smoothly and give the metric exactly:
+
+- MTF: the wavefront differences between the points of the two shifted
+  pupils at the nodes of Hopkins' overlap integral, lateral colour included,
+  and the overlap areas. Where a ray at the pupil's edge fails or the
+  wavefront is too large to fit (tens of waves), the MTF itself;
+- RMS spot and RMS wavefront: the errors of the rays;
+- anything else: the value.
+
+Cross terms between tolerances are still neglected. So for every metric but
+the plain RMS wavefront, 20 of the builds are also traced and refocused
+exactly. The result gives the difference, as an RMS and as a share of the
+spread of the builds, and calls the estimate poor above a quarter of the
+spread or when one of these builds has no value. VALIDATION.md has examples:
+4 % of the spread for the worst field's MTF of a triplet.
+
+**Yield** is the share of builds within the metric's limits, from the model
+or, in `monte_carlo`, counted on traced builds with Wilson's 95 % interval.
+A traced build that has no value (a blocked ray, an error in a target)
+counts as one that fails. The mean, the spread and the percentiles are of
+the builds with a value.
+
+**Surface numbers.** Tilts and decenters insert rows into the traced lens,
+but targets, and the code of Python targets, count surfaces as in the
+prescription. What they read of a surface (radius, thickness, glass) has its
+own errors; its tilt and decenter show only in rays, spots, wavefronts and
+MTFs. Edge thicknesses are taken at the nominal lens's semi-diameters.
+
+Runs that take long use several processes, with the same results bit for
+bit. Checks: a defocused ideal lens, whose MTF and yield have a closed form;
+the MTF of lenses with nine kinds of error against Optiland, within 1e-4;
+sensitivities against the perturbed prescription evaluated directly
+(`test_tolerance_metric`, `test_reference_tolerances`).
 
 ### Configurations (zoom)
 

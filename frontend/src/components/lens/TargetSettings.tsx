@@ -31,12 +31,19 @@ export function TargetSettings({
   target,
   lens,
   onChange,
+  allFields,
 }: {
   /** Of the row, for the inputs' names: "Operand 1". */
   label: string;
   target: LensTarget;
   lens: LensData;
   onChange: (patch: Partial<LensTarget>) => void;
+  /** Ways to measure over the whole field table, offered with its fields. */
+  allFields?: {
+    options: [string, string][];
+    value: string | null;
+    onChange: (value: string | null) => void;
+  };
 }) {
   const { kind } = target;
   const isRay = RAY_PROPERTIES.includes(kind);
@@ -51,15 +58,30 @@ export function TargetSettings({
   ) => (
     <select
       aria-label={`${label} ${name}`}
-      value={target[name] == null ? "none" : String(target[name])}
-      onChange={(e) =>
-        onChange({
-          [name]:
-            e.target.value === "none" ? null : parseInt(e.target.value, 10),
-        })
+      value={
+        name === "field" && allFields?.value
+          ? allFields.value
+          : target[name] == null
+            ? "none"
+            : String(target[name])
       }
+      onChange={(e) => {
+        const { value } = e.target;
+        if (name === "field" && allFields) {
+          const all = allFields.options.some(([key]) => key === value);
+          allFields.onChange(all ? value : null);
+          if (all) return;
+        }
+        onChange({ [name]: value === "none" ? null : parseInt(value, 10) });
+      }}
       className={SELECT}
     >
+      {name === "field" &&
+        allFields?.options.map(([key, text]) => (
+          <option key={key} value={key}>
+            {text}
+          </option>
+        ))}
       <option value="none">{none}</option>
       {options.map((text, i) => (
         <option key={i} value={i}>

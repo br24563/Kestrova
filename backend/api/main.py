@@ -892,6 +892,16 @@ def lens_optimize(request: LensOptimizeRequest):
     return result
 
 
+_METRIC = Field(
+    None,
+    description=(
+        "What is measured: a merit target, the average or the worst of the "
+        "fields, and the limits a build must keep. Default: the RMS wavefront "
+        "error over the whole field"
+    ),
+)
+
+
 class LensToleranceRequest(BaseModel):
     lens: _ld.LensData
     tolerances: Optional[list[_tol.Tolerance]] = Field(
@@ -904,9 +914,21 @@ class LensToleranceRequest(BaseModel):
     rings: int = Field(6, ge=2, le=16)
     seed: Optional[int] = 0
     rss_budget: Optional[float] = Field(
-        None, gt=0, description="Waves: also return inverse-sensitivity limits"
+        None,
+        gt=0,
+        description="In the metric's units: also return inverse-sensitivity limits",
     )
     configuration: int = _CONFIGURATION
+    metric: Optional[_tol.ToleranceMetric] = _METRIC
+    check: Optional[int] = Field(
+        None,
+        ge=0,
+        le=200,
+        description=(
+            "Builds traced exactly to compare the estimate with. Default: 20, and "
+            "none for the RMS wavefront without limits"
+        ),
+    )
 
 
 class LensMonteCarloRequest(BaseModel):
@@ -917,6 +939,7 @@ class LensMonteCarloRequest(BaseModel):
     rings: int = Field(6, ge=2, le=16)
     seed: Optional[int] = 0
     configuration: int = _CONFIGURATION
+    metric: Optional[_tol.ToleranceMetric] = _METRIC
 
 
 @app.post("/api/lens/tolerance/defaults")
@@ -929,9 +952,10 @@ def lens_tolerance_defaults(request: LensRequest):
 @app.post("/api/lens/tolerance")
 def lens_tolerance(request: LensToleranceRequest):
     """
-    Fast tolerancing (Code V TOR style): sensitivity of the RMS wavefront
-    error (waves) to each tolerance at its limits with compensators, and the
-    predicted distribution over random builds.
+    Fast tolerancing (Code V TOR style): sensitivity of a metric (the RMS
+    wavefront error in waves, or any merit target) to each tolerance at its
+    limits with compensators, and the predicted distribution over random
+    builds, with the share of them within the metric's limits.
     """
     lens = _configured(request.lens, request.configuration)
     tols = request.tolerances or _tol.default_tolerances(lens)
@@ -942,6 +966,10 @@ def lens_tolerance(request: LensToleranceRequest):
         trials=request.trials,
         rings=request.rings,
         seed=request.seed,
+        metric=request.metric,
+        check=request.check,
+        workers=None,
+        configuration=request.configuration,
     )
     out = a.to_dict()
     if request.rss_budget is not None:
@@ -951,7 +979,8 @@ def lens_tolerance(request: LensToleranceRequest):
 
 @app.post("/api/lens/tolerance/monte-carlo")
 def lens_tolerance_monte_carlo(request: LensMonteCarloRequest):
-    """Exact Monte Carlo: every trial traced and its compensators re-optimized."""
+    """Exact Monte Carlo: every trial traced and its compensators re-optimized.
+    Builds that cannot be measured are counted, and do not pass."""
     lens = _configured(request.lens, request.configuration)
     tols = request.tolerances or _tol.default_tolerances(lens)
     return _tol.monte_carlo(
@@ -961,6 +990,9 @@ def lens_tolerance_monte_carlo(request: LensMonteCarloRequest):
         trials=request.trials,
         rings=request.rings,
         seed=request.seed,
+        metric=request.metric,
+        workers=None,
+        configuration=request.configuration,
     )
 
 

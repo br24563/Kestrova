@@ -1,15 +1,17 @@
 /**
  * Fast tolerancing of the lens prescription (Code V TOR style).
  *
- * Load the starting tolerance set (or edit it), run the analysis, and read
- * the sensitivity of the RMS wavefront error to each tolerance at its
- * limits (with refocus) and the predicted distribution over random builds.
- * "Check with Monte Carlo" traces and refocuses real random builds to
- * confirm the prediction; a budget gives the limit each tolerance may have.
+ * Load the starting tolerance set (or edit it), choose what to measure (the
+ * RMS wavefront error, the MTF, any other target), run the analysis, and read
+ * the sensitivity to each tolerance at its limits (with refocus), the
+ * predicted distribution over random builds and the yield. "Check with Monte
+ * Carlo" traces and refocuses real random builds to confirm the prediction; a
+ * budget gives the limit each tolerance may have.
  */
 
 import { useState } from "react";
 import type {
+  BuildFailure,
   LengthUnit,
   LensCompensator,
   LensData,
@@ -18,6 +20,7 @@ import type {
   LensToleranceResult,
   ToleranceDistribution,
   ToleranceKind,
+  ToleranceMetric,
 } from "../../types";
 import {
   fromMeters,
@@ -31,6 +34,19 @@ import {
   toleranceLens,
 } from "../../api";
 import { LinePlot } from "../analysis/LinePlot";
+import type { PlotSeries } from "../analysis/LinePlot";
+import {
+  DEFAULT_METRIC,
+  ToleranceMetricSettings,
+  metricName,
+  showMetric,
+} from "./ToleranceMetricSettings";
+import {
+  PROPERTY_LABELS,
+  fromDisplayValue,
+  toDisplayValue,
+  unitLabel,
+} from "./properties";
 
 export const TOLERANCE_LABELS: Record<ToleranceKind, string> = {
   DLF: "Radius (fringes)",
@@ -94,8 +110,18 @@ const PCT_LABELS: [string, string][] = [
   ["99.87", "99.9 %"],
 ];
 
-const w = (v: number | undefined) =>
-  v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(4);
+const percent = (v: number) => `${(100 * v).toFixed(1)} %`;
+
+/** "3 builds: the ray misses surface 2; ..." */
+function Failures({ failures }: { failures: BuildFailure[] }) {
+  return (
+    <>
+      {failures
+        .map((f) => `${f.builds} × ${f.reason.replace(/\.$/, "")}`)
+        .join("; ")}
+    </>
+  );
+}
 
 interface Props {
   lens: LensData;
@@ -110,6 +136,7 @@ export function LensTolerancePanel({
   configuration = 0,
 }: Props) {
   const [tolerances, setTolerances] = useState<LensTolerance[] | null>(null);
+  const [metric, setMetric] = useState<ToleranceMetric>(DEFAULT_METRIC);
   const [compLimit, setCompLimit] = useState("");
   const [trials, setTrials] = useState("20000");
   const [budget, setBudget] = useState("");
@@ -167,8 +194,11 @@ export function LensTolerancePanel({
       toleranceLens(lens, tolerances, compensators(), {
         trials: Number.isFinite(n) && n >= 100 ? n : 20000,
         rssBudget:
-          budget.trim() !== "" && Number.isFinite(b) && b > 0 ? b : null,
+          budget.trim() !== "" && Number.isFinite(b) && b > 0
+            ? fromDisplayValue(metric.kind, b, displayUnit)
+            : null,
         configuration,
+        metric,
       }),
     );
     if (out) {
@@ -186,6 +216,7 @@ export function LensTolerancePanel({
         compensators(),
         Number.isFinite(n) && n > 0 ? Math.min(n, 500) : 50,
         configuration,
+        result?.metric ?? metric,
       ),
     );
     if (out) setMc(out);
@@ -197,28 +228,79 @@ export function LensTolerancePanel({
     );
 
   const ranked = result
-    ? [...result.sensitivities].sort(
-        (a, b) =>
-          Math.max(Math.abs(b.change_plus), Math.abs(b.change_minus)) -
-          Math.max(Math.abs(a.change_plus), Math.abs(a.change_minus)),
-      )
+    ? [...result.sensitivities].sort((a, b) => b.loss - a.loss)
     : [];
-  const maxChange = ranked.length
-    ? Math.max(
-        ...ranked.map((r) =>
-          Math.max(Math.abs(r.change_plus), Math.abs(r.change_minus)),
-        ),
-        1e-12,
-      )
-    : 1;
+  const maxLoss = Math.max(...ranked.map((r) => r.loss), 1e-12);
+
+  // the results are of the metric they were computed for, not the one chosen
+  const measured = result?.metric ?? metric;
+  const show = (v: number | null | undefined) =>
+    showMetric(measured, v, displayUnit);
+  const change = (v: number) => (v >= 0 ? "+" : "") + show(v);
+  const measuredUnit = unitLabel(measured.kind, displayUnit);
+  const inUnits = measuredUnit && ` ${measuredUnit}`;
+  const reached = (share: string) =>
+    result?.better === "nominal"
+      ? `${share} of builds within ±`
+      : `${share} of builds ${result?.better === "larger" ? "≥" : "≤"}`;
+  const limits = [
+    measured.minimum != null && `≥ ${show(measured.minimum)}${inUnits}`,
+    measured.maximum != null && `≤ ${show(measured.maximum)}${inUnits}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const curves = (r: LensToleranceResult): PlotSeries[] => {
+    const at = (v: number) => toDisplayValue(measured.kind, v, displayUnit);
+    const out: PlotSeries[] = [
+      {
+        label: "Predicted",
+        color: "#2563eb",
+        x: r.predicted.cumulative.values.map(at),
+        y: r.predicted.cumulative.probability.map((p) => p * 100),
+      },
+    ];
+    if (mc) {
+      const sorted = [...mc.values].sort((a, b) =>
+        r.better === "larger" ? b - a : a - b,
+      );
+      const builds = mc.trials + mc.failed_trials;
+      out.push({
+        label: "Traced",
+        color: "#d97706",
+        x: sorted.map(at),
+        y: sorted.map((_, i) => (100 * (i + 1)) / builds),
+      });
+    }
+    for (const limit of [measured.minimum, measured.maximum])
+      if (limit != null)
+        out.push({
+          label: "Limit",
+          color: "#dc2626",
+          x: [at(limit), at(limit)],
+          y: [0, 100],
+          dashed: true,
+        });
+    return out;
+  };
 
   return (
     <div className="mt-4 pt-3 border-t border-gray-200 text-xs">
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <h4 className="font-semibold text-gray-700">Tolerancing</h4>
         <span className="text-[11px] text-gray-400">
-          RMS wavefront error (waves), refocused; solves and pickups frozen
+          Every build refocused for the least RMS wavefront error over the
+          field; solves and pickups frozen
         </span>
+      </div>
+
+      <div className="mb-2">
+        <ToleranceMetricSettings
+          metric={metric}
+          lens={lens}
+          displayUnit={displayUnit}
+          onChange={setMetric}
+        />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -249,9 +331,11 @@ export function LensTolerancePanel({
         </label>
         <label
           className="flex items-center gap-1 text-gray-600"
-          title="Optional: total allowed increase in RMS wavefront error, shared equally (RSS) to suggest each tolerance's limit"
+          title="Optional: how much worse the metric may get in total, shared equally (RSS) to suggest each tolerance's limit"
         >
-          Budget (waves)
+          Budget
+          {unitLabel(metric.kind, displayUnit) &&
+            ` (${unitLabel(metric.kind, displayUnit)})`}
           <input
             value={budget}
             onChange={(e) => setBudget(e.target.value)}
@@ -368,6 +452,10 @@ export function LensTolerancePanel({
 
       {result && (
         <div className="mt-3 space-y-3" data-testid="tolerance-result">
+          <p className="font-medium text-gray-700" data-testid="metric-name">
+            {metricName(measured)}
+            {measuredUnit && ` (${measuredUnit})`}
+          </p>
           {!!result.reduced_fields?.length && (
             <p className="text-amber-700" role="note">
               The lens does not pass the whole pupil at field
@@ -381,25 +469,33 @@ export function LensTolerancePanel({
               <tbody>
                 <tr>
                   <td className="pr-3 text-gray-600">Nominal</td>
-                  <td className="font-mono">{w(result.nominal_rms)}</td>
+                  <td className="font-mono">{show(result.nominal)}</td>
                 </tr>
                 {PCT_LABELS.map(([key, label]) => (
                   <tr key={key}>
-                    <td className="pr-3 text-gray-600">{label} of builds ≤</td>
+                    <td className="pr-3 text-gray-600">{reached(label)}</td>
                     <td className="font-mono" data-testid={`pct-${key}`}>
-                      {w(result.predicted.percentiles[key])}
+                      {show(result.predicted.percentiles[key])}
                     </td>
                   </tr>
                 ))}
                 <tr>
                   <td className="pr-3 text-gray-600">Mean ± std</td>
                   <td className="font-mono">
-                    {w(result.predicted.mean)} ± {w(result.predicted.std)}
+                    {show(result.predicted.mean)} ± {show(result.predicted.std)}
                   </td>
                 </tr>
+                {result.predicted.yield !== null && (
+                  <tr>
+                    <td className="pr-3 text-gray-600">Yield ({limits})</td>
+                    <td className="font-mono" data-testid="yield">
+                      {percent(result.predicted.yield)}
+                    </td>
+                  </tr>
+                )}
                 <tr>
                   <td className="pr-3 text-gray-600">RSS of changes</td>
-                  <td className="font-mono">{w(result.rss_increase)}</td>
+                  <td className="font-mono">{show(result.rss_increase)}</td>
                 </tr>
               </tbody>
             </table>
@@ -429,7 +525,7 @@ export function LensTolerancePanel({
                 <thead>
                   <tr className="text-gray-600">
                     <th className="pr-3 text-left font-medium">
-                      Check ({mc.trials} traced builds)
+                      Check ({mc.trials + mc.failed_trials} traced builds)
                     </th>
                     <th className="pr-3 text-right font-medium">Predicted</th>
                     <th className="text-right font-medium">Traced</th>
@@ -439,25 +535,77 @@ export function LensTolerancePanel({
                   <tr>
                     <td className="pr-3 text-gray-600">Mean</td>
                     <td className="pr-3 text-right font-mono">
-                      {w(result.predicted.mean)}
+                      {show(result.predicted.mean)}
                     </td>
-                    <td className="text-right font-mono">{w(mc.mean)}</td>
+                    <td className="text-right font-mono">{show(mc.mean)}</td>
                   </tr>
                   {PCT_LABELS.slice(0, 2).map(([key, label]) => (
                     <tr key={key}>
                       <td className="pr-3 text-gray-600">{label}</td>
                       <td className="pr-3 text-right font-mono">
-                        {w(result.predicted.percentiles[key])}
+                        {show(result.predicted.percentiles[key])}
                       </td>
                       <td className="text-right font-mono">
-                        {w(mc.percentiles[key])}
+                        {show(mc.percentiles[key])}
                       </td>
                     </tr>
                   ))}
+                  {mc.yield !== null && result.predicted.yield !== null && (
+                    <tr>
+                      <td className="pr-3 text-gray-600">Yield</td>
+                      <td className="pr-3 text-right font-mono">
+                        {percent(result.predicted.yield)}
+                      </td>
+                      <td className="text-right font-mono">
+                        {percent(mc.yield)}
+                        {mc.yield_range && (
+                          <div
+                            className="text-gray-500"
+                            title="95 % confidence interval of a yield counted on this many builds"
+                          >
+                            {mc.yield_range.map(percent).join(" to ")}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             )}
           </div>
+          {!!mc?.failed_trials && (
+            <p className="text-amber-700" data-testid="failed-builds">
+              {mc.failed_trials} of {mc.trials + mc.failed_trials} traced builds
+              could not be measured: they are not in the mean and percentiles
+              {mc.yield !== null && ", and count as failed in the yield"} (
+              <Failures failures={mc.failures} />
+              ).
+            </p>
+          )}
+          {result.check && (
+            <p
+              className={result.check.poor ? "text-amber-700" : "text-gray-500"}
+              data-testid="estimate-check"
+            >
+              {result.check.poor && "This estimate is poor. "}
+              {result.check.rms_difference !== null &&
+                `On ${result.check.builds - result.check.failed} builds traced exactly it is off by ${show(
+                  result.check.rms_difference,
+                )}${inUnits} (RMS), ${(
+                  100 * (result.check.relative_difference ?? 0)
+                ).toFixed(0)} % of the spread of the builds. `}
+              {result.check.failed > 0 && (
+                <>
+                  {result.check.failed} of {result.check.builds} builds could
+                  not be measured (
+                  <Failures failures={result.check.failures} />
+                  ), which the estimate does not know.{" "}
+                </>
+              )}
+              {result.check.poor &&
+                "Rely on the Monte Carlo check below, or use smaller limits."}
+            </p>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -480,16 +628,16 @@ export function LensTolerancePanel({
 
           <LinePlot
             id="tolerance-cumulative"
-            series={[
-              {
-                label: "Predicted",
-                color: "#2563eb",
-                x: result.predicted.cumulative.rms,
-                y: result.predicted.cumulative.probability.map((p) => p * 100),
-              },
-            ]}
-            xLabel="RMS wavefront error (waves)"
-            yLabel="Builds (%)"
+            series={curves(result)}
+            xLabel={
+              PROPERTY_LABELS[measured.kind] +
+              (measuredUnit && ` (${measuredUnit})`)
+            }
+            yLabel={
+              result.better === "larger"
+                ? "Builds at or above (%)"
+                : "Builds at or below (%)"
+            }
             yDomain={[0, 100]}
             height={180}
           />
@@ -512,10 +660,6 @@ export function LensTolerancePanel({
             </thead>
             <tbody>
               {ranked.map((r) => {
-                const big = Math.max(
-                  Math.abs(r.change_plus),
-                  Math.abs(r.change_minus),
-                );
                 const inverse = result.inverse_limits?.find(
                   (x) => x.tolerance === r.tolerance,
                 );
@@ -562,18 +706,18 @@ export function LensTolerancePanel({
                       )}
                     </td>
                     <td className="text-right font-mono">
-                      {r.change_plus >= 0 ? "+" : ""}
-                      {r.change_plus.toFixed(4)}
+                      {change(r.change_plus)}
                     </td>
                     <td className="text-right font-mono">
-                      {r.change_minus >= 0 ? "+" : ""}
-                      {r.change_minus.toFixed(4)}
+                      {change(r.change_minus)}
                     </td>
                     <td className="pl-2">
                       <div className="h-2 bg-gray-100 rounded">
                         <div
                           className="h-2 bg-amber-400 rounded"
-                          style={{ width: `${(100 * big) / maxChange}%` }}
+                          style={{
+                            width: `${(100 * Math.max(r.loss, 0)) / maxLoss}%`,
+                          }}
                         />
                       </div>
                     </td>

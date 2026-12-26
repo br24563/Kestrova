@@ -50,7 +50,7 @@ As of version 0.7.1 (December 2026). Details and citations are in the research r
 | Ray trace       | Exact 3D with ray aiming; compiled kernel for every surface type                                                                                                             | Compiled throughout                                                                                    | Small  |
 | Optimization    | Damped least squares with exact constraints; 31 property kinds, with rays at any surface, MTF and Zernike terms; finite-difference derivatives                               | User-defined targets                                                                                   | Large  |
 | Global search   | Sobol multi-start                                                                                                                                                            | Dedicated global searches                                                                              | Large  |
-| Tolerancing     | Wavefront-differential method, 13 types, RMS wavefront only, no cross terms, one configuration                                                                               | Cross terms, MTF and other metrics, all zoom positions, more tolerance types                           | Large  |
+| Tolerancing     | Wavefront-differential method, 13 types, RMS wavefront, MTF or any merit target, yield, no cross terms, one configuration                                                    | Cross terms, all zoom positions, more tolerance types                                                  | Large  |
 | Image analysis  | FFT and Hopkins MTF, PSF, line spread, encircled energy, through-focus, field plots, distortion grid, footprint, Seidel                                                                                        | Full-field maps, fifth order                                  | Medium |
 | Physical optics | Polarization trace, coatings, paraxial Gaussian beam, scalar PSF                                                                                                             | Huygens and vector PSF, beam propagation, fiber coupling                                               | Large  |
 | Manufacturing   | ISO 10110 drawings, STEP/IGES, report                                                                                                                                        | Test-plate fitting, cost, weight, cam curves, interferogram data                                       | Medium |
@@ -367,7 +367,9 @@ B4 is a check, made alongside.
   Left: a line spread by diffraction for images over about 300 fringes
   wide, which are drawn from rays.
 - **B3. Tolerancing.** Any B2 merit target as the performance measure
-  beside RMS wavefront, MTF first; all zoom positions in one run, with one
+  beside RMS wavefront, MTF first, with the yield: **done** (December 2026),
+  checked against Optiland and closed forms (VALIDATION.md). Left: all zoom
+  positions in one run, with one
   physical error applied to every position; cross terms between tolerances,
   checked against the exact Monte Carlo run; surface irregularity.
   Sensitivities are checked against Optiland where the perturbation and

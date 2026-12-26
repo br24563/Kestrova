@@ -237,6 +237,25 @@ Functions of the lens's own, against the built-in targets on the Geiser triplet,
 | Crossing from the ray (mm) | 96.720444101 | 96.720444101 |
 | Image distance after optimizing to it (mm) | 96.720444101 | 96.720444101 |
 
+## Tolerancing: the MTF of perturbed lenses against Optiland
+
+The same manufacturing errors applied to Optiland 0.7.0's own surfaces (radius, thickness, index, surface and element decenters and tilts), and the polychromatic MTF by a direct integral over rays it traces, tangential and sagittal, on axis and at the last field. Kestrova's values are those its sensitivity table and its exact Monte Carlo give (threshold 0.0001). The last columns are one build with all the errors, refocused in each program by its own search for the least RMS wavefront over the field (1e-05 mm).
+
+| Lens | Errors | Largest change of the MTF | Worst difference | All errors at once | Refocus (mm) | |
+| --- | --- | --- | --- | --- | --- | --- |
+| geiser-triplet | 9 | 0.55 | 1.1e-05 | 1.7e-06 | 2.9e-07 | pass |
+| petzval-kidger | 7 | 0.64 | 9.8e-06 | 7.5e-05 | 1.9e-07 | pass |
+
+How close the estimate of the statistics comes, a consistency check: 40 random builds of the Geiser triplet with its starting tolerances, each estimated from the fitted model and traced and refocused exactly.
+
+| Metric | Nominal | Mean of the builds | Spread (1 sigma) | Estimate off by (RMS) | of the spread |
+| --- | --- | --- | --- | --- | --- |
+| RMS wavefront, whole field (waves) | 0.6218 | 0.6405 | 0.015 | 4.0e-04 | 2.1 % |
+| MTF at 20 cycles/mm, worst field | 0.4352 | 0.4143 | 0.025 | 1.2e-03 | 4.4 % |
+| MTF at 50 cycles/mm, tangential, axis | 0.4094 | 0.3526 | 0.16 | 6.0e-03 | 3.9 % |
+| RMS spot, last field (mm) | 0.01997 | 0.0206 | 0.001 | 2.3e-05 | 2.4 % |
+| Focal length (mm) | 50 | 50 | 0.083 | 2.1e-04 | 0.3 % |
+
 ## Footprint, distortion grid and line spread against Optiland
 
 The same lenses in Optiland 0.7.0 at their reference wavelength. Compared: where 15 rays of every field meet every surface and the image, in the surface's coordinates (threshold 1e-06 mm); the real chief-ray points of a 5 x 5 distortion grid (the same) and the ideal ones, as a share of the full field (1e-09); and the line spread, tangential and sagittal, as a share of its peak, against the one Optiland sums from its FFT PSF (0.01, or 0.02 where some rays cannot be traced and Kestrova uses an FFT too, on another grid of rays). With one surface given a clear aperture, both programs block the same rays there.
@@ -328,6 +347,6 @@ for all 13 formulas and both private catalogs.
 ## Not validated yet
 
 - The glass catalog's dispersion against another program: both are given Kestrova's indices.
-- The two-dimensional PSF on real designs (its line spread is compared above), the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and tolerancing are checked against closed forms and Kestrova's own consistency checks (TESTING.md), not yet against another program.
+- The two-dimensional PSF on real designs (its line spread is compared above), the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and the statistics and yield of tolerancing are checked against closed forms and Kestrova's own consistency checks (TESTING.md), not yet against another program.
 - Tilted and decentered systems: the off-axis three-mirror anastigmat of US 4,265,510 needs decenter-and-return surfaces (ROADMAP.md, B1).
 - Fields of 90 degrees or more (ROADMAP.md, B1).

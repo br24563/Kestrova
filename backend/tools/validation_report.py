@@ -531,13 +531,80 @@ NOT_YET = [
     "Kestrova's indices.",
     "- The two-dimensional PSF on real designs (its line spread is compared above), "
     "the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and "
-    "tolerancing are checked against closed forms and Kestrova's own consistency "
-    "checks (TESTING.md), not yet against another program.",
+    "the statistics and yield of tolerancing are checked against closed forms and "
+    "Kestrova's own consistency checks (TESTING.md), not yet against another program.",
     "- Tilted and decentered systems: the off-axis three-mirror anastigmat of "
     "US 4,265,510 needs decenter-and-return surfaces (ROADMAP.md, B1).",
     "- Fields of 90 degrees or more (ROADMAP.md, B1).",
     "",
 ]
+
+
+def tolerances_section() -> list[str]:
+    from optics import tolerancing as tl
+    from optics.tolerance_metric import ToleranceMetric
+    from tests.corpus import all_lenses
+    from tests.test_reference_tolerances import FOCUS_MM, MTF_ABS, RESULTS, compare
+
+    version = next(iter(RESULTS.values()))["version"]
+    lines = [
+        "## Tolerancing: the MTF of perturbed lenses against Optiland",
+        "",
+        f"The same manufacturing errors applied to Optiland {version}'s own surfaces "
+        "(radius, thickness, index, surface and element decenters and tilts), and the "
+        "polychromatic MTF by a direct integral over rays it traces, tangential and "
+        "sagittal, on axis and at the last field. Kestrova's values are those its "
+        f"sensitivity table and its exact Monte Carlo give (threshold {MTF_ABS:g}). "
+        "The last columns are one build with all the errors, refocused in each program "
+        "by its own search for the least RMS wavefront over the field "
+        f"({FOCUS_MM:g} mm).",
+        "",
+        "| Lens | Errors | Largest change of the MTF | Worst difference | "
+        "All errors at once | Refocus (mm) | |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for lens_id in sorted(RESULTS):
+        r = compare(lens_id)
+        ok = max(r["mtf"], r["change"], r["all"]) <= MTF_ABS and r["focus"] <= FOCUS_MM
+        lines.append(
+            f"| {lens_id} | {len(RESULTS[lens_id]['cases']) - 2} | {r['effect']:.2f} | "
+            f"{max(r['mtf'], r['change']):.1e} | {r['all']:.1e} | {r['focus']:.1e} | "
+            f"{'pass' if ok else 'FAIL'} |"
+        )
+    lens = dict(all_lenses())["geiser-triplet"]
+    builds = 40
+    lines += [
+        "",
+        "How close the estimate of the statistics comes, a consistency check: "
+        f"{builds} random builds of the Geiser triplet with its starting tolerances, "
+        "each estimated from the fitted model and traced and refocused exactly.",
+        "",
+        "| Metric | Nominal | Mean of the builds | Spread (1 sigma) | "
+        "Estimate off by (RMS) | of the spread |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    metrics = {
+        "RMS wavefront, whole field (waves)": tl.RMS_WAVEFRONT,
+        "MTF at 20 cycles/mm, worst field": ToleranceMetric(
+            kind="mtf_average", frequency=20.0, over_fields="worst"
+        ),
+        "MTF at 50 cycles/mm, tangential, axis": ToleranceMetric(
+            kind="mtf_tangential", frequency=50.0, field=0
+        ),
+        "RMS spot, last field (mm)": ToleranceMetric(kind="spot_rms"),
+        "Focal length (mm)": ToleranceMetric(kind="efl"),
+    }
+    for name, metric in metrics.items():
+        a = tl.analyze(lens, tl.default_tolerances(lens), metric=metric, check=builds)
+        scale = 1e3 if "(mm)" in name else 1.0
+        assert a.check is not None and not a.check["failed"]
+        lines.append(
+            f"| {name} | {a.nominal * scale:.4g} | {a.predicted['mean'] * scale:.4g} | "
+            f"{a.predicted['std'] * scale:.2g} | "
+            f"{a.check['rms_difference'] * scale:.1e} | "
+            f"{100 * a.check['relative_difference']:.1f} % |"
+        )
+    return [*lines, ""]
 
 
 def main() -> None:
@@ -552,6 +619,7 @@ def main() -> None:
     ]
     lines += published_section() + reference_section() + wavefront_section()
     lines += targets_section() + python_targets_section()
+    lines += tolerances_section()
     lines += plots_section()
     lines += CLOSED_FORMS + BY_HAND + NOT_YET
     OUT.write_text("\n".join(lines), encoding="utf-8")

@@ -6,6 +6,30 @@ All notable changes to this project will be documented in this file.
 
 Project files are now **format 3**; 0.7.1 and earlier do not open them.
 
+### Added (tolerancing any metric)
+
+- Tolerancing measures any merit target, not only the RMS wavefront: the MTF
+  at a frequency first, and spots, focal length, distortion, rays, Zernike
+  terms and Python targets. A field property is taken at one field, or as
+  the average or the worst of the field table. The RMS wavefront over the
+  whole field stays the default, with the same results as before.
+- **Yield:** give the least or largest value a build may have, and the
+  analysis estimates the share of builds that pass. The exact Monte Carlo
+  counts it, with its 95 % confidence interval.
+- The estimate for another metric is compared with 20 builds traced exactly,
+  and the result says how far off it is, and when it is poor.
+- Builds that cannot be measured (a ray misses a surface, a target has no
+  value) are counted with the reason, and do not pass.
+- Every build is refocused for the least RMS wavefront over the field
+  whatever is measured. Surfaces keep the prescription's numbers in targets
+  and in Python code when an element is tilted or decentred.
+- MTFs of lenses with manufacturing errors agree with Optiland within 1e-4
+  (VALIDATION.md). Measuring an MTF takes a few times as long as the RMS
+  wavefront.
+- The tolerance table is ranked by how much worse each tolerance makes the
+  metric. A tolerance that only improves it no longer ranks high.
+- Scripts: `lens.tolerance(metric=...)` and `lens.monte_carlo(...)`.
+
 ### Added (merit targets in Python)
 
 - Merit operands and constraints can use a function you write:

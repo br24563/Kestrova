@@ -20,8 +20,8 @@ Name them as such, never as validation. They are:
 - the corpus's regression layer (below): frozen snapshots of the
   engine's own results, kept in their own file;
 - FFT MTF against Hopkins MTF;
-- the tolerancing's wavefront-differential prediction against its exact
-  Monte Carlo run.
+- the tolerancing's prediction, of the RMS wavefront or another metric,
+  against its exact Monte Carlo run.
 
 Independent validation across many designs is Phase A of
 [ROADMAP.md](./ROADMAP.md).
@@ -134,6 +134,7 @@ python -m tools.reference_inputs                   # Kestrova's env
 .venv-references/Scripts/python tools/reference_wavefront.py
 .venv-references/Scripts/python tools/reference_targets.py
 .venv-references/Scripts/python tools/reference_plots.py
+.venv-references/Scripts/python tools/reference_tolerances.py
 ```
 
 `test_reference_wavefront.py` compares Kestrova with Optiland at every
@@ -150,6 +151,10 @@ polychromatic MTF.
 `test_reference_plots.py` compares the footprints on every surface, the
 distortion grids and the line spreads of the same lenses with Optiland's
 (`tests/references/plots`).
+
+`test_reference_tolerances.py` compares the MTF of two lenses with
+manufacturing errors, one at a time and all at once with the focus free.
+`tools/reference_tolerances.py` applies them to Optiland's own surfaces.
 
 (see `tools/reference_programs.py` for setting up `.venv-references`).
 A test fails when the committed inputs no longer match what Kestrova
@@ -182,6 +187,7 @@ with `--targets` its cost with ray, Zernike and MTF targets in the merit.
 | Illumination | Exact off-axis irradiance of a disk | `test_scientific_validation`, `test_illumination` |
 | Optimization | Constraints met exactly; a two-group zoom reaching the focal lengths of the closed form; global search returning both independently bracketed optima of an achromat's bending | `test_lens_optimize`, `test_merit`, `test_configurations`, `test_global_lens` |
 | Tolerancing | The predicted distribution against exact Monte Carlo builds, also where the lens passes only part of the pupil | `test_tolerancing`, `test_tolerancing_vignetting` |
+| Tolerancing other metrics | The MTF, sensitivity, yield and inverse limit of a defocused ideal lens in closed form; the MTF of perturbed lenses against Optiland (1e-4); the perturbed prescription, refocused by another search and evaluated directly; a focal length's derivative; builds that must fail counted from their errors; serial and parallel runs identical | `test_tolerance_metric`, `test_reference_tolerances` |
 | Polarization and coatings | Fresnel equations, the quarter-wave AR layer, ideal mirror phases | `test_polarization_trace`, `test_coatings` |
 | Environment and ghosts | The Edlén / Birch-Downs air index, a singlet's thermal focal shift, a plate's ghost focus 2t/n before the image | `test_environment_ghost_beam` |
 | Gaussian beams | S. A. Self's thin-lens waist formulas | `test_environment_ghost_beam` |

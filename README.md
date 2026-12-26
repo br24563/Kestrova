@@ -114,9 +114,9 @@ to start from.
   the air index and housing expansion.
 - **Stray light:** double-reflection ghosts traced exactly with the
   coating reflectances.
-- **Tolerancing:** sensitivities and the predicted RMS wavefront
-  distribution with compensators, checked against exact Monte Carlo;
-  also inverse sensitivity.
+- **Tolerancing:** sensitivities, the predicted distribution and the yield
+  of the RMS wavefront, the MTF or any merit target, with compensators,
+  checked against exact Monte Carlo; also inverse sensitivity.
 
 ### Output
 
@@ -176,7 +176,7 @@ Values a catalog does not give are left empty.
 │   │   ├── raytrace.py      # sequential engine: paraxial + exact rays
 │   │   ├── lens_data.py     # the surface-by-surface prescription
 │   │   ├── lens_optimize.py, merit.py, global_lens.py, glass_expert.py
-│   │   ├── tolerancing.py   # fast tolerancing
+│   │   ├── tolerancing.py, tolerance_metric.py   # fast tolerancing
 │   │   ├── fields.py, mtf_analysis.py, image_quality.py
 │   │   ├── polarization_trace.py, environment.py, ghost_trace.py
 │   │   ├── reference_lenses.py
