@@ -17,7 +17,7 @@ import math
 import sys
 import os
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal, Optional, Union
 
 from fastapi import FastAPI, HTTPException, UploadFile, File, Request
 from fastapi.responses import FileResponse
@@ -902,6 +902,15 @@ _METRIC = Field(
 )
 
 
+_CONFIGURATIONS = Field(
+    None,
+    description=(
+        'Configurations toleranced together, each with the same errors: "all", or '
+        "their numbers (0-based). Default: `configuration` alone"
+    ),
+)
+
+
 class LensToleranceRequest(BaseModel):
     lens: _ld.LensData
     tolerances: Optional[list[_tol.Tolerance]] = Field(
@@ -919,6 +928,7 @@ class LensToleranceRequest(BaseModel):
         description="In the metric's units: also return inverse-sensitivity limits",
     )
     configuration: int = _CONFIGURATION
+    configurations: Union[Literal["all"], list[int], None] = _CONFIGURATIONS
     metric: Optional[_tol.ToleranceMetric] = _METRIC
     check: Optional[int] = Field(
         None,
@@ -939,7 +949,25 @@ class LensMonteCarloRequest(BaseModel):
     rings: int = Field(6, ge=2, le=16)
     seed: Optional[int] = 0
     configuration: int = _CONFIGURATION
+    configurations: Union[Literal["all"], list[int], None] = _CONFIGURATIONS
     metric: Optional[_tol.ToleranceMetric] = _METRIC
+
+
+def _toleranced(request: LensToleranceRequest | LensMonteCarloRequest) -> dict:
+    """The tolerances and configurations of a request."""
+    positions = request.configurations
+    if positions is None:
+        positions = [request.configuration]
+    tolerances = request.tolerances
+    if not tolerances:
+        # the elements are the same in every configuration
+        first = positions[0] if positions and positions != "all" else 0
+        tolerances = _tol.default_tolerances(_configured(request.lens, first))
+    return {
+        "tolerances": tolerances,
+        "compensators": request.compensators,
+        "configurations": positions,
+    }
 
 
 @app.post("/api/lens/tolerance/defaults")
@@ -956,20 +984,20 @@ def lens_tolerance(request: LensToleranceRequest):
     wavefront error in waves, or any merit target) to each tolerance at its
     limits with compensators, and the predicted distribution over random
     builds, with the share of them within the metric's limits.
+
+    With several `configurations` one build has the same errors in each; the
+    result has the analysis of each (`positions`) and of the lens as a whole,
+    which is as good as its worst configuration and passes only if all do.
     """
-    lens = _configured(request.lens, request.configuration)
-    tols = request.tolerances or _tol.default_tolerances(lens)
     a = _tol.analyze(
-        lens,
-        tols,
-        request.compensators,
+        request.lens,
+        **_toleranced(request),
         trials=request.trials,
         rings=request.rings,
         seed=request.seed,
         metric=request.metric,
         check=request.check,
         workers=None,
-        configuration=request.configuration,
     )
     out = a.to_dict()
     if request.rss_budget is not None:
@@ -981,18 +1009,14 @@ def lens_tolerance(request: LensToleranceRequest):
 def lens_tolerance_monte_carlo(request: LensMonteCarloRequest):
     """Exact Monte Carlo: every trial traced and its compensators re-optimized.
     Builds that cannot be measured are counted, and do not pass."""
-    lens = _configured(request.lens, request.configuration)
-    tols = request.tolerances or _tol.default_tolerances(lens)
     return _tol.monte_carlo(
-        lens,
-        tols,
-        request.compensators,
+        request.lens,
+        **_toleranced(request),
         trials=request.trials,
         rings=request.rings,
         seed=request.seed,
         metric=request.metric,
         workers=None,
-        configuration=request.configuration,
     )
 
 

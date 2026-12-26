@@ -6,6 +6,38 @@ All notable changes to this project will be documented in this file.
 
 Project files are now **format 3**; 0.7.1 and earlier do not open them.
 
+### Added (tolerancing all zoom positions)
+
+- A zoom lens is toleranced at all its positions, or at some, in one run. A
+  build has one set of errors: the same wrong radius, index, thickness, tilt
+  or decentre at every position, added to a zoom spacing's own value there.
+- The result has each position (nominal, estimate, yield, worst tolerances)
+  and the lens as a whole, which is as good as its worst position. A build
+  passes only if it does at every position, so the overall yield is counted
+  on the builds and is not the product of the separate yields. The table of
+  tolerances and the inverse limits name the position that suffers most.
+- **Focus:** set once for all positions, the default, or at each position.
+  Once is how a lens is built that holds its focus as it zooms, and the
+  cautious choice; at each position suits a lens with autofocus.
+- A metric can be measured at one position only while the focus is still set
+  for all of them.
+- API: `configurations` (`"all"` or a list) for both tolerancing requests and
+  `per_position` for a compensator. Scripts: `lens.tolerance(
+  configurations="all")`. The editor tolerances all positions unless told
+  otherwise.
+- At one position of a zoom lens, fringes are now counted over the surface's
+  whole clear aperture, the one that covers every position. It was that of
+  the position alone, so results of zoom lenses with automatic apertures and
+  radius tolerances change; other lenses give the same numbers as before.
+- The MTF of a five-times zoom with errors agrees with Optiland within 1e-4
+  at three positions, focused at each and once for all (VALIDATION.md). Where
+  one error takes most of the MTF, traced builds still do, and the quick
+  estimate is off by up to 3e-4.
+- Time goes with the number of positions. That zoom, with 133 tolerances at
+  all three positions and 20 builds traced as a check, takes about 50 s on a
+  laptop for the RMS wavefront, 100 s for the MTF at one field and 160 s for
+  the MTF at the worst field.
+
 ### Added (tolerancing any metric)
 
 - Tolerancing measures any merit target, not only the RMS wavefront: the MTF

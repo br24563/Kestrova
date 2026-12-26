@@ -396,12 +396,13 @@ catalog glass map. It may also be a glass of the user's imported catalogs
 Fast tolerancing in the manner of Code V's TOR.
 
 `{ "lens", "tolerances": [...], "compensators": [...], "trials": 20000,
-"rings": 6, "seed": 0, "rss_budget": 0.05, "metric": {...}, "check": null }`
+"rings": 6, "seed": 0, "rss_budget": 0.05, "metric": {...}, "check": null,
+"configuration": 0, "configurations": null }`
 
 `metric` is what is measured. Default: the RMS wavefront error over the
 whole field, `{"kind": "wavefront_rms", "over_fields": "average"}`. It takes
 the settings of a merit target (`kind`, `field`, `frequency`, `surface`, ...),
-except `configuration`, and:
+with `configuration` only to measure one of several configurations, and:
 
 - `over_fields`: `"average"` (by the field weights; RMS values as a root mean
   square) or `"worst"`, instead of `field`;
@@ -430,7 +431,9 @@ Each tolerance takes a `limit` (±) and a `distribution`: `uniform`,
 
 Compensators: `{"kind": "back_focus"}` (the default) or `{"kind":
 "thickness", "surface": i}`, with an optional `limit`. They minimise the RMS
-wavefront error over the field, whatever the metric.
+wavefront error over the field, whatever the metric. Over several
+configurations each is set once for all, or with `"per_position": true` anew
+at each.
 
 Returns, in the metric's SI `units` (`"waves"`, `"m"`, `"rad"` or `""`):
 
@@ -464,6 +467,27 @@ Returns, in the metric's SI `units` (`"waves"`, `"m"`, `"rad"` or `""`):
 For the default metric the names from before stay too: `nominal_rms`,
 `nominal_field_rms`, `rms_plus`, `rms_minus`, `cumulative.rms`.
 
+**Several configurations.** `configurations` is `"all"` or a list of numbers
+(0-based): each build then has the same errors in all of them. Without it only
+`configuration` is toleranced. With more than one the result is of the lens as
+a whole, which is as good as its worst configuration:
+
+- `configurations`, and `positions`: for each one measured, the result above
+  with its `configuration` and `name`;
+- `nominal`, `predicted`, `check`: of the value at the worst configuration of
+  each build; when `better` is `"nominal"`, of the largest departure from
+  the nominal value of any configuration (`nominal` is then 0). The `yield`
+  is the share of builds that pass in every configuration;
+- `sensitivities`: for each tolerance the row of the `configuration` where its
+  `loss` is largest. `rss_increase` is the largest of the configurations.
+  `inverse_limits` keep the budget in every configuration, and name the one
+  that sets the limit;
+- `compensators`: with the `configuration` where each is set (null: once for
+  all).
+
+`fields`, `nominal_fields`, `predicted_fields`, `vignetting` and
+`reduced_fields` are only in `positions`.
+
 Solves and pickups are frozen before tolerancing. A Python target that is
 not approved gets a 403.
 
@@ -475,7 +499,9 @@ Returns `values` (for the default metric also as `rms`), `mean`, `std` and
 `percentiles` of the `trials` builds that have a value, how many have none
 (`failed_trials`, with their `failures`), the `yield` of all builds, those
 included, with its 95 % interval `yield_range`, the `compensation` applied,
-and `vignetting` and `reduced_fields` as above.
+and `vignetting` and `reduced_fields` as above. Of several `configurations`
+these are of the lens as a whole, and each one's are in `positions`; a build
+that has no value in one configuration has none as a whole.
 
 #### POST /api/lens/tolerance/defaults
 

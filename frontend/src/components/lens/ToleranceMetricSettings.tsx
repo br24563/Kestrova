@@ -73,6 +73,7 @@ export function ToleranceMetricSettings({
   const setKind = (next: LensConstraintKind) =>
     onChange((m) => ({
       ...settingsFor(next, m, lens),
+      configuration: m.configuration,
       over_fields: FIELD_PROPERTIES.includes(next) ? m.over_fields : null,
     }));
 

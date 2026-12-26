@@ -561,6 +561,163 @@ describe("LensTolerancePanel", () => {
     );
   });
 
+  /** Three zoom positions, of which the last is worst. */
+  const zoomLens = (): LensData => ({
+    ...makeLens(),
+    configuration_names: ["wide", "middle", "tele"],
+    zoom: [{ surface: 2, parameter: "thickness", values: [0.09, 0.08, 0.07] }],
+  });
+  const zoomResult = (): LensToleranceResult => {
+    const one = mtfResult();
+    const at = (k: number, nominal: number, passes: number) => ({
+      ...one,
+      configuration: k,
+      name: ["wide", "middle", "tele"][k],
+      nominal,
+      predicted: { ...one.predicted, yield: passes },
+      reduced_fields: k === 2 ? [3] : [],
+      compensators: [],
+    });
+    return {
+      ...one,
+      nominal: 0.35,
+      predicted: { ...one.predicted, yield: 0.805 },
+      configurations: [0, 1, 2],
+      sensitivities: one.sensitivities.map((r, k) => ({
+        ...r,
+        configuration: k ? 2 : 1,
+      })),
+      compensators: [
+        {
+          compensator: "back_focus",
+          configuration: null,
+          mean: 0,
+          std: 1e-5,
+          max_abs: 2e-5,
+        },
+      ],
+      positions: [at(0, 0.45, 0.95), at(1, 0.4, 0.912), at(2, 0.35, 0.82)],
+    };
+  };
+
+  it("tolerances all zoom positions with one focus, unless told otherwise", async () => {
+    const fetchMock = mockFetch(zoomResult());
+    render(
+      <LensTolerancePanel
+        lens={zoomLens()}
+        displayUnit="mm"
+        configuration={1}
+      />,
+    );
+    const sent = (k: number) =>
+      JSON.parse(String(fetchMock.mock.calls[k][1]?.body));
+    const analyse = () =>
+      fireEvent.click(screen.getByText("Analyse with default tolerances"));
+    const done = () =>
+      waitFor(() =>
+        expect(
+          screen.getByText("Analyse with default tolerances"),
+        ).toBeTruthy(),
+      );
+    analyse();
+    await waitFor(() => screen.getByTestId("tolerance-result"));
+    expect(sent(0).configurations).toBe("all");
+    expect(sent(0).compensators).toEqual([
+      { kind: "back_focus", limit: null, per_position: false },
+    ]);
+
+    fireEvent.change(screen.getByLabelText("Focus is set"), {
+      target: { value: "each" },
+    });
+    fireEvent.change(screen.getByLabelText("Metric position"), {
+      target: { value: "2" },
+    });
+    fireEvent.change(screen.getByLabelText("Metric property"), {
+      target: { value: "efl" },
+    });
+    await done();
+    analyse();
+    await done();
+    expect(sent(1).compensators[0].per_position).toBe(true);
+    expect(sent(1).metric.configuration).toBe(2);
+
+    fireEvent.change(screen.getByLabelText("Positions toleranced"), {
+      target: { value: "one" },
+    });
+    expect(screen.queryByLabelText("Focus is set")).toBeNull();
+    expect(screen.queryByLabelText("Metric position")).toBeNull();
+    analyse();
+    await done();
+    expect(sent(2).configurations).toBeNull();
+    expect(sent(2).configuration).toBe(1);
+    expect(sent(2).metric.configuration).toBeNull();
+    expect(sent(2).compensators).toEqual([{ kind: "back_focus", limit: null }]);
+  });
+
+  it("shows the lens as a whole and each position", async () => {
+    const fetchMock = mockFetch(zoomResult());
+    render(<LensTolerancePanel lens={zoomLens()} displayUnit="mm" />);
+    fireEvent.click(screen.getByText("Analyse with default tolerances"));
+    await waitFor(() => screen.getByTestId("tolerance-result"));
+    expect(screen.getByTestId("yield").textContent).toBe("80.5 %");
+    expect(screen.getByRole("note").textContent).toContain("field 3 (tele)");
+    expect(screen.getByTestId("refocus").textContent).toContain(
+      "once for all positions",
+    );
+    const table = screen.getByLabelText("Results by position");
+    expect(table.textContent).toContain("All positions0.3500");
+    expect(table.textContent).toContain("80.5 %");
+    expect(table.textContent).toContain("wide0.4500");
+    const offenders = () =>
+      screen.getByLabelText("Sensitivities").querySelectorAll("tbody tr");
+    expect(offenders()[0].textContent).toContain("DLT S1");
+    expect(offenders()[0].textContent).toContain("tele");
+    expect(offenders()[1].textContent).toContain("middle");
+
+    fireEvent.click(screen.getByRole("button", { name: "wide" }));
+    expect(screen.getByTestId("yield").textContent).toBe("95.0 %");
+    expect(offenders()[0].textContent).not.toContain("tele");
+
+    const counted = {
+      trials: 9,
+      failed_trials: 1,
+      failures: [{ reason: "tele: The ray misses surface 2", builds: 1 }],
+      values: [0.4, 0.35],
+      mean: 0.38,
+      std: 0.04,
+      percentiles: { "50.0": 0.39, "84.13": 0.35 },
+      yield: 0.7,
+      yield_range: [0.4, 0.9],
+    };
+    const mc = mockFetch({
+      ...counted,
+      positions: [0, 1, 2].map((k) => ({
+        ...counted,
+        configuration: k,
+        yield: 0.9 - k / 10,
+      })),
+    });
+    fireEvent.click(screen.getByText("Check with Monte Carlo"));
+    await waitFor(() => screen.getByTestId("monte-carlo-result"));
+    expect(
+      JSON.parse(String(mc.mock.calls[mc.mock.calls.length - 1][1]?.body)),
+    ).toMatchObject({
+      configurations: "all",
+      compensators: [{ per_position: false }],
+    });
+    expect(screen.getByTestId("monte-carlo-result").textContent).toContain(
+      "90.0 %",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "All positions" }));
+    expect(screen.getByTestId("monte-carlo-result").textContent).toContain(
+      "70.0 %",
+    );
+    expect(screen.getByTestId("failed-builds").textContent).toContain(
+      "tele: The ray misses surface 2",
+    );
+    expect(fetchMock).toBeTruthy();
+  });
+
   it("loads the default tolerances into an editable table", async () => {
     mockFetch({
       tolerances: [

@@ -5,7 +5,8 @@ tools/reference_tolerances.py changes, shifts and turns Optiland's own
 surfaces and integrates the MTF over rays Optiland (MIT) traces. Here the
 same errors are tolerances, and the MTF is what tolerancing reports at their
 limits; with all errors at once and the focus free it is one build of the
-exact Monte Carlo.
+exact Monte Carlo. A zoom lens is toleranced at all its positions in one run,
+and that build focused in both ways: at each position, and once for all.
 """
 
 import json
@@ -17,7 +18,7 @@ import pytest
 
 from optics import tolerancing as tl
 from optics.tolerance_metric import ToleranceMetric
-from tests.corpus import all_lenses
+from tests.corpus import all_lenses, build_lens, corpus_entries
 from tools.compact_json import input_digest
 from tools.reference_inputs import OUT as INPUTS
 
@@ -25,11 +26,17 @@ HERE = Path(__file__).resolve().parent / "references" / "tolerances"
 RESULTS = {
     p.stem: json.loads(p.read_text(encoding="utf-8")) for p in HERE.glob("*.json")
 }
-LENSES = {k: v for k, v in all_lenses() if k in RESULTS}
+LENSES = {k: v for k, v in all_lenses() if k in RESULTS} | {
+    e["id"]: build_lens(e) for e in corpus_entries() if e["id"] in RESULTS
+}
 KINDS = ("mtf_tangential", "mtf_sagittal")
 
 #: Of an MTF, and of its change by an error.
 MTF_ABS = 1e-4
+#: Of the estimate where one error takes most of the MTF: what
+#: optics/tolerance_metric.py asks of its fit to the overlap integral. The
+#: value traced exactly has to keep MTF_ABS there too.
+ESTIMATE_ABS = 3e-3
 #: Of where the image is refocused (mm).
 FOCUS_MM = 1e-5
 
@@ -40,54 +47,115 @@ def tolerance(error) -> tl.Tolerance:
     return tl.Tolerance(kind=kind, surface=first, limit=abs(value), **span)
 
 
+def one_build(errors, lens, tolerances, metric, focus) -> list[dict]:
+    """The build with these errors at each position, traced exactly."""
+    values = {t.label: e[3] for t, e in zip(tolerances, errors, strict=True)}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tl, "_draw", lambda t, rng, n: np.full(n, values[t.label]))
+        build = tl.monte_carlo(
+            lens, tolerances, focus, trials=1, metric=metric, configurations="all"
+        )
+    return build.get("positions", [build])
+
+
 @lru_cache(maxsize=None)
 def compare(lens_id: str) -> dict:
-    """The largest differences from Optiland: "mtf", the "change" of the MTF
-    by one error, "all" errors with the focus free, and "focus" (mm); and the
-    largest "effect" of one error, for scale."""
+    """The largest differences from Optiland, over the positions of a zoom
+    lens: "mtf", the "change" of the MTF by one error, "all" errors with the
+    focus free, and "focus" (mm); for a zoom lens also "all once" and "focus
+    once", with one focus for all positions, and for an error that takes most of
+    the MTF "large" (traced exactly) and "large estimate" (the sensitivity
+    table); and the largest "effect" of one error, for scale."""
     data, lens = RESULTS[lens_id], LENSES[lens_id]
-    nominal, *single, together = data["cases"]
-    errors = [case["errors"][0] for case in single]
+    # the cases of each position
+    theirs = [p["cases"] for p in data.get("positions", [data])]
+    zoom = "positions" in data
+    errors = [c["errors"][0] for c in theirs[0] if len(c["errors"]) == 1]
     tolerances = [tolerance(e) for e in errors]
-    out = dict.fromkeys(("mtf", "change", "all", "focus", "effect"), 0.0)
+    ways = {"": tl.Compensator(per_position=True)}
+    if zoom:
+        ways[" once"] = tl.Compensator()
+    out = dict.fromkeys(("mtf", "change", "effect"), 0.0)
+    out |= {f"{name}{way}": 0.0 for way in ways for name in ("all", "focus")}
+    large = [c["errors"][0] for c in data["positions"][0]["large"]] if zoom else []
+    if large:
+        out |= {"large": 0.0, "large estimate": 0.0}
 
     def worse(name, difference):
         out[name] = max(out[name], abs(float(difference)))
 
-    for i, (field, *_) in enumerate(nominal["mtf"]):
+    for i, (field, *_) in enumerate(theirs[0][0]["mtf"]):
         for j, kind in enumerate(KINDS, start=1):
             metric = ToleranceMetric(
                 kind=kind, field=field, frequency=data["frequency"]
             )
-            a = tl.analyze(lens, tolerances, [], trials=100, metric=metric, check=0)
-            zero = nominal["mtf"][i][j]
-            worse("mtf", a.nominal - zero)
-            for error, row, case in zip(errors, a.sensitivities, single, strict=True):
+            a = tl.analyze(
+                lens,
+                tolerances,
+                [],
+                trials=100,
+                metric=metric,
+                check=0,
+                configurations="all",
+            )
+            ours = a.positions if zoom else [a]
+            for one, cases in zip(ours, theirs, strict=True):
+                nominal, *single = cases[: 1 + len(errors)]
+                zero = nominal["mtf"][i][j]
+                worse("mtf", one.nominal - zero)
+                rows = one.sensitivities
+                for error, row, case in zip(errors, rows, single, strict=True):
+                    assert case["errors"] == [error]
+                    side = "plus" if error[3] > 0 else "minus"
+                    value = case["mtf"][i][j]
+                    worse("mtf", row[side] - value)
+                    worse("change", row[f"change_{side}"] - (value - zero))
+                    worse("effect", value - zero)
+            for n, (way, focus) in enumerate(ways.items(), start=1 + len(errors)):
+                built = one_build(errors, lens, tolerances, metric, [focus])
+                for one, cases in zip(built, theirs, strict=True):
+                    together = cases[n]
+                    worse(f"all{way}", one["values"][0] - together["mtf"][i][j])
+                    moved = one["compensation"][0][0] * 1e3
+                    worse(f"focus{way}", moved - together["image_mm"])
+            for n, error in enumerate(large):
+                alone = [tolerance(error)]
                 side = "plus" if error[3] > 0 else "minus"
-                theirs = case["mtf"][i][j]
-                worse("mtf", row[side] - theirs)
-                worse("change", row[f"change_{side}"] - (theirs - zero))
-                worse("effect", theirs - zero)
-            values = {t.label: e[3] for t, e in zip(tolerances, errors)}
-            with pytest.MonkeyPatch.context() as patch:
-                patch.setattr(
-                    tl, "_draw", lambda t, rng, n: np.full(n, values[t.label])
+                estimate = tl.analyze(
+                    lens,
+                    alone,
+                    [],
+                    trials=100,
+                    metric=metric,
+                    check=0,
+                    configurations="all",
                 )
-                build = tl.monte_carlo(lens, tolerances, trials=1, metric=metric)
-            worse("all", build["values"][0] - together["mtf"][i][j])
-            worse("focus", build["compensation"][0][0] * 1e3 - together["image_mm"])
+                built = one_build([error], lens, alone, metric, [])
+                for k, position in enumerate(data["positions"]):
+                    assert position["large"][n]["errors"] == [error]
+                    value = position["large"][n]["mtf"][i][j]
+                    worse("large", built[k]["values"][0] - value)
+                    row = estimate.positions[k].sensitivities[0]
+                    worse("large estimate", row[side] - value)
     return out
 
 
 def test_the_lenses_have_results():
-    assert set(RESULTS) == {"geiser-triplet", "petzval-kidger"} == set(LENSES)
+    assert set(RESULTS) == {"geiser-triplet", "petzval-kidger", "us8154801-ex1"}
+    assert set(LENSES) == set(RESULTS)
 
 
 @pytest.mark.parametrize("lens_id", sorted(RESULTS))
 def test_results_were_computed_from_the_current_files(lens_id):
     design = json.loads((INPUTS / "design.json").read_text(encoding="utf-8"))
-    zmx = (INPUTS / "design" / f"{lens_id}.zmx").read_text(encoding="utf-8")
-    assert RESULTS[lens_id]["input_sha256"] == input_digest(zmx, design[lens_id])
+
+    def digest(name):
+        zmx = (INPUTS / "design" / f"{name}.zmx").read_text(encoding="utf-8")
+        return input_digest(zmx, design[name])
+
+    names = LENSES[lens_id].configuration_names
+    expected = [digest(f"{lens_id}-{name}") for name in names] or digest(lens_id)
+    assert RESULTS[lens_id]["input_sha256"] == expected
 
 
 @pytest.mark.parametrize("lens_id", sorted(RESULTS))
@@ -96,4 +164,12 @@ def test_perturbed_lenses_agree(lens_id):
     print(lens_id, worst)
     assert worst["effect"] > 0.05  # the errors matter
     assert worst["mtf"] <= MTF_ABS and worst["change"] <= MTF_ABS
-    assert worst["all"] <= MTF_ABS and worst["focus"] <= FOCUS_MM
+    for name, difference in worst.items():
+        if name.startswith("all"):
+            assert difference <= MTF_ABS, name
+        elif name.startswith("focus"):
+            assert difference <= FOCUS_MM, name
+        elif name == "large":
+            assert difference <= MTF_ABS
+        elif name == "large estimate":
+            assert difference <= ESTIMATE_ABS

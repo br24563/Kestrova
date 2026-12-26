@@ -169,6 +169,24 @@ network. So:
 - **Inverse sensitivity:** tolerance limits that fit a **Budget**, in the
   units of what is measured.
 
+**Zoom lenses** are toleranced at all positions together (**Positions**), as
+one lens with one set of errors:
+
+- **Focus is set** once for all positions: it is adjusted when the lens is
+  built and stays as it zooms. Choose **at each position** for a lens that is
+  focused again whenever it has zoomed, for example by autofocus.
+- A build passes only if it does at every position, so the yield of all
+  positions is at most that of the worst one.
+- **Measured at** takes what is measured at one position only. The others
+  still count for a focus that they share.
+- The table under the result lists the lens as a whole and each position.
+  Click one to see its sensitivities, distribution and yield. For all
+  positions the list of tolerances says at which position each does most
+  harm.
+
+Every position takes as long as a run on it alone; choose **Only the one
+shown** to try things quickly.
+
 A Python target has to be approved first, as in the merit function. An MTF
 takes 5 to 20 times as long as the RMS wavefront: from half a minute for a
 triplet to a few minutes for a long lens at its worst field.

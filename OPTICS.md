@@ -404,11 +404,48 @@ prescription. What they read of a surface (radius, thickness, glass) has its
 own errors; its tilt and decenter show only in rays, spots, wavefronts and
 MTFs. Edge thicknesses are taken at the nominal lens's semi-diameters.
 
+**Zoom positions** are toleranced together, all or some of them
+(`configurations`), as one lens:
+
+- An error is the same at every position: the same number of fringes over the
+  surface's one clear aperture (that of the whole lens), the same change of
+  an index, a thickness, a tilt or a decenter. The error of a space that zooms
+  adds to its own length at each position. Solves and pickups are frozen at
+  each position's own values.
+- A compensator is by default **set once**: one amount for all positions,
+  which minimises the mean square of the composite wavefront over them, by
+  the weights of the configurations. A zoom lens is meant to hold its focus as
+  it zooms, its back focus is adjusted when it is built, and the choice never
+  promises more than the lens can do. With `per_position` it is set again at
+  each position, as by an autofocus; each position then has exactly the
+  results it has alone. One kind can be combined with the other.
+- Each random build is drawn once and measured at every position. What the
+  positions have in common stays in the statistics: the yield is the share of
+  builds that pass at all of them, not the product of the separate yields. A
+  build without a value at any position fails.
+- As a whole the lens is as good as its worst position. Of a metric without a
+  direction (a focal length without a limit) positions have different nominal
+  values, so what counts is the largest departure from them.
+- Each tolerance is listed with the position where it does most harm, and the
+  inverse limits keep the budget at every position.
+
+Where the focus is set once the positions are not at their own best focus, and
+a small error of the focus would show in the result. The fast method therefore
+starts from the exact common focus of the nominal lens. (For one position, and
+for a focus at each, it starts from the prescription, as it always has: where
+the nominal lens needs a large refocus, `check` can then call the estimate
+poor.)
+
 Runs that take long use several processes, with the same results bit for
 bit. Checks: a defocused ideal lens, whose MTF and yield have a closed form;
 the MTF of lenses with nine kinds of error against Optiland, within 1e-4;
 sensitivities against the perturbed prescription evaluated directly
-(`test_tolerance_metric`, `test_reference_tolerances`).
+(`test_tolerance_metric`, `test_reference_tolerances`). For zoom positions
+(`test_tolerancing_zoom`): two ideal lenses whose separation is in error,
+where the focus error is the square of the second lens's magnification times
+the error, and one correlated error makes the joint yield that of the worst
+position; each position against a run on it alone, bit for bit; and a
+five-times zoom against Optiland.
 
 ### Configurations (zoom)
 
@@ -426,8 +463,9 @@ solve refocuses each zoom position).
 
 The optimizer minimises the weighted sum of every configuration's merit.
 Zoom rows flagged variable give one variable per configuration;
-constraints hold in one configuration or in all of them. Tolerancing runs
-on one configuration at a time. Code V files carry the whole zoom table
+constraints hold in one configuration or in all of them. Tolerancing gives
+all configurations, or some, the same errors in one run
+([Tolerancing](#tolerancing)). Code V files carry the whole zoom table
 (`ZOO` rows); Zemax files carry configuration 1 only.
 
 Checked in `tests/test_configurations.py` against closed forms: a two-lens

@@ -20,6 +20,13 @@ surfaces from 0, value in m or rad) and the polychromatic MTF, tangential and
 sagittal, at some fields. The last case has all errors at once, and its image
 is then moved to where the mean square of the wavefront, piston and tilt
 removed, is least over fields and wavelengths, by a search in Optiland.
+
+Of a zoom lens every position gets the same errors, those of a space that
+zooms added to its own length there. <id>.json then has the cases of each
+position, and the last case twice: with the image moved at each position by
+itself, and by one shift, the best for all of them together. Under "large"
+are errors, one at a time, that take most of the MTF: there the estimate of
+tolerancing is less exact, and the test says how much.
 """
 
 from __future__ import annotations
@@ -28,6 +35,7 @@ import json
 import sys
 import warnings
 from importlib.metadata import version
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -76,6 +84,23 @@ LENSES = {
             ("DLY", 4, 6, 8e-5),
             ("BTX", 0, 2, 1.5e-3),
         ],
+    },
+    "us8154801-ex1": {
+        "positions": ["wide", "middle", "tele"],
+        "frequency": 60.0,
+        "weights": [1.0, 1.0, 1.0],
+        "nd": 1.883,  # surface 4 (from 0)
+        "errors": [
+            ("DLR", 3, 3, 1.5e-5),
+            ("DLT", 4, 4, 2e-5),  # these two spaces zoom
+            ("DLT", 12, 12, 1e-5),
+            ("DLN", 5, 5, 1e-3),
+            ("DSY", 11, 11, 3e-6),
+            ("DLY", 13, 15, 5e-6),
+            ("BTX", 18, 19, 3e-3),
+        ],
+        # leaves 0.07 of the MTF of 0.82 on axis at tele
+        "large": [("DLR", 3, 3, 5e-5)],
     },
 }
 
@@ -127,8 +152,10 @@ def add_error(lens, nd: float, kind: str, first: int, last: int, v):
             move(s, R @ arm - arm, *angles)
 
 
-def results(lens_id: str, design: dict) -> dict:
-    todo = LENSES[lens_id]
+def position(lens_id: str, design: dict, todo: dict) -> SimpleNamespace:
+    """A lens, or one position of a zoom: the lens with any errors
+    (``build``), its MTFs (``measured``), and the mean square of its wavefront
+    with the image moved (``mean_square``)."""
     waves, nu = design["wavelengths_um"], todo["frequency"]
     weights = np.array(todo["weights"]) / sum(todo["weights"])
     nominal = load(lens_id, design)
@@ -187,39 +214,95 @@ def results(lens_id: str, design: dict) -> dict:
         lens.set_aperture("float_by_stop_size", 2 * semi)
         return lens
 
-    def refocus(lens) -> float:
-        """Moves the image; how far, in mm."""
-        node, gauss = np.polynomial.legendre.leggauss(10)
-        r = np.repeat(np.sqrt((node + 1) / 2), 20)
-        a = np.tile(2 * np.pi * (np.arange(20) + 0.5) / 20, 10)
-        x, y = r * np.cos(a), r * np.sin(a)
-        root = np.sqrt(np.repeat(gauss, 20) / 40)
-        plane = np.stack([np.ones_like(x), x, y], axis=1) * root[:, None]
-        at = vertex(lens.image_surface)[2]
+    node, gauss = np.polynomial.legendre.leggauss(10)
+    r = np.repeat(np.sqrt((node + 1) / 2), 20)
+    a = np.tile(2 * np.pi * (np.arange(20) + 0.5) / 20, 10)
+    x, y = r * np.cos(a), r * np.sin(a)
+    root = np.sqrt(np.repeat(gauss, 20) / 40)
+    plane = np.stack([np.ones_like(x), x, y], axis=1) * root[:, None]
 
-        def mean_square(z):
-            lens.image_surface.geometry.cs.z = np.array(at + z)
-            total = 0.0
-            for k in range(len(ys)):
-                for w, share in zip(waves, weights):
-                    W = wavefront(lens, k, x, y, w)[0] * root
-                    left = W - plane @ np.linalg.lstsq(plane, W, rcond=None)[0]
-                    total += share * float(left @ left)
-            return total
+    def mean_square(lens, at: float, z: float) -> float:
+        """With the image moved to z (mm) from ``at``, where it stays."""
+        lens.image_surface.geometry.cs.z = np.array(at + z)
+        total = 0.0
+        for k in range(len(ys)):
+            for w, share in zip(waves, weights):
+                W = wavefront(lens, k, x, y, w)[0] * root
+                left = W - plane @ np.linalg.lstsq(plane, W, rcond=None)[0]
+                total += share * float(left @ left)
+        return total
 
-        best = minimize_scalar(
-            mean_square, bounds=(-0.5, 0.5), method="bounded", options={"xatol": 1e-6}
+    return SimpleNamespace(
+        nominal=nominal, build=build, measured=measured, mean_square=mean_square
+    )
+
+
+def refocus(positions: list, lenses: list) -> float:
+    """Moves the image of all lenses by one shift; how far, in mm."""
+    at = [vertex(lens.image_surface)[2] for lens in lenses]
+
+    def merit(z):
+        return sum(
+            p.mean_square(lens, start, z)
+            for p, lens, start in zip(positions, lenses, at)
         )
-        mean_square(best.x)
-        return float(best.x)
 
-    cases = [{"errors": [], "mtf": measured(nominal)}]
-    for error in todo["errors"]:
-        cases.append({"errors": [error], "mtf": measured(build([error]))})
-    lens = build(todo["errors"])
-    moved = refocus(lens)
-    cases.append({"errors": todo["errors"], "image_mm": moved, "mtf": measured(lens)})
-    return {"frequency": nu, "cases": cases}
+    best = minimize_scalar(
+        merit, bounds=(-0.5, 0.5), method="bounded", options={"xatol": 1e-6}
+    )
+    merit(best.x)
+    return float(best.x)
+
+
+def cases_of(p: SimpleNamespace, errors: list) -> list[dict]:
+    """The lens as designed, with each error, and with all, refocused."""
+    cases = [{"errors": [], "mtf": p.measured(p.nominal)}]
+    for error in errors:
+        cases.append({"errors": [error], "mtf": p.measured(p.build([error]))})
+    lens = p.build(errors)
+    moved = refocus([p], [lens])
+    cases.append({"errors": errors, "image_mm": moved, "mtf": p.measured(lens)})
+    return cases
+
+
+def results(lens_id: str, designs: dict) -> dict:
+    todo = LENSES[lens_id]
+    errors, frequency = todo["errors"], {"frequency": todo["frequency"]}
+    if "positions" not in todo:
+        p = position(lens_id, designs[lens_id], todo)
+        return {**frequency, "cases": cases_of(p, errors)}
+    ids = [f"{lens_id}-{name}" for name in todo["positions"]]
+    positions = [position(i, designs[i], todo) for i in ids]
+    out = [
+        {
+            "name": name,
+            "cases": cases_of(p, errors),
+            "large": [
+                {"errors": [e], "mtf": p.measured(p.build([e]))}
+                for e in todo.get("large", [])
+            ],
+        }
+        for name, p in zip(todo["positions"], positions)
+    ]
+    lenses = [p.build(errors) for p in positions]
+    moved = refocus(positions, lenses)
+    for one, p, lens in zip(out, positions, lenses):
+        one["cases"].append(
+            {
+                "errors": errors,
+                "image_mm": moved,
+                "mtf": p.measured(lens),
+                "image": "one shift for all positions",
+            }
+        )
+    return {**frequency, "positions": out}
+
+
+def digest(lens_id: str, designs: dict) -> str:
+    return input_digest(
+        (INPUTS / "design" / f"{lens_id}.zmx").read_text(encoding="utf-8"),
+        designs[lens_id],
+    )
 
 
 def main() -> None:
@@ -227,15 +310,17 @@ def main() -> None:
     designs = json.loads((INPUTS / "design.json").read_text(encoding="utf-8"))
     OUT.mkdir(parents=True, exist_ok=True)
     for lens_id in sys.argv[1:] or LENSES:
+        names = LENSES[lens_id].get("positions")
         data = {
             "lens": lens_id,
             "program": "optiland",
             "version": version("optiland"),
-            "input_sha256": input_digest(
-                (INPUTS / "design" / f"{lens_id}.zmx").read_text(encoding="utf-8"),
-                designs[lens_id],
+            "input_sha256": (
+                [digest(f"{lens_id}-{name}", designs) for name in names]
+                if names
+                else digest(lens_id, designs)
             ),
-            **results(lens_id, designs[lens_id]),
+            **results(lens_id, designs),
         }
         (OUT / f"{lens_id}.json").write_text(
             dumps(data, 1) + "\n", encoding="utf-8", newline="\n"

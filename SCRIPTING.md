@@ -54,8 +54,8 @@ print(lens.efl * 1e3, "mm, F/", lens.f_number)
 | `ks.approve_python_target(code)` | Let exactly this code run on this computer, with all your rights. Read it first. |
 | `lens.optimize(max_iterations=100)` | Damped least squares over the variables and constraints. Updates the lens. |
 | `lens.global_search(starts=16)` | Multi-start global search. Returns the distinct solutions as Lens objects. |
-| `lens.tolerance(tolerances=None, trials=20000, metric=None)` | Sensitivity and Monte Carlo analysis (uses `lens.default_tolerances()` when none are given). `metric` is what is measured, e.g. `{"kind": "mtf_average", "frequency": 50, "over_fields": "worst", "minimum": 0.3}`; default the RMS wavefront. |
-| `lens.monte_carlo(tolerances=None, trials=100, metric=None)` | The metric of random builds, each traced and refocused exactly, and the yield. |
+| `lens.tolerance(tolerances=None, trials=20000, metric=None)` | Sensitivity and Monte Carlo analysis (uses `lens.default_tolerances()` when none are given). `metric` is what is measured, e.g. `{"kind": "mtf_average", "frequency": 50, "over_fields": "worst", "minimum": 0.3}`; default the RMS wavefront. `configurations="all"` gives all positions of a zoom lens the same errors, with one focus or, with `compensators=[{"per_position": True}]`, a focus at each. |
+| `lens.monte_carlo(tolerances=None, trials=100, metric=None)` | The metric of random builds, each traced and refocused exactly, and the yield. Takes the same options. |
 | `lens.environment(temperatures, pressure, mount_cte)` | Focus, EFL and wavefront at each temperature. |
 | `lens.ghosts(field)`, `lens.polarization(field)`, `lens.beam(waist)` | Ghosts, polarization transmittance, Gaussian beam. |
 | `lens.configuration(k)` | Configuration `k` of a zoom lens. |
