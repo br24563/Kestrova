@@ -239,12 +239,16 @@ Functions of the lens's own, against the built-in targets on the Geiser triplet,
 
 ## Tolerancing: the MTF of perturbed lenses against Optiland
 
-The same manufacturing errors applied to Optiland 0.7.0's own surfaces (radius, thickness, index, surface and element decenters and tilts), and the polychromatic MTF by a direct integral over rays it traces, tangential and sagittal, on axis and at the last field. Kestrova's values are those its sensitivity table and its exact Monte Carlo give (threshold 0.0001). The last columns are one build with all the errors, refocused in each program by its own search for the least RMS wavefront over the field (1e-05 mm).
+The same manufacturing errors applied to Optiland 0.7.0's own surfaces (radius, thickness, index, surface and element decenters and tilts), and the polychromatic MTF by a direct integral over rays it traces, tangential and sagittal, on axis and at the last field. Kestrova's values are those its sensitivity table and its exact Monte Carlo give (threshold 0.0001). The last columns are one build with all the errors, refocused in each program by its own search for the least RMS wavefront over the field (1e-05 mm). A zoom lens has the same errors at all its positions, in one run; its second row is that build with one focus for all positions.
 
 | Lens | Errors | Largest change of the MTF | Worst difference | All errors at once | Refocus (mm) | |
 | --- | --- | --- | --- | --- | --- | --- |
 | geiser-triplet | 9 | 0.55 | 1.1e-05 | 1.7e-06 | 2.9e-07 | pass |
 | petzval-kidger | 7 | 0.64 | 9.8e-06 | 7.5e-05 | 1.9e-07 | pass |
+| us8154801-ex1, 3 positions | 7 | 0.17 | 5.4e-05 | 3.0e-07 | 3.4e-08 | pass |
+| us8154801-ex1, one focus for all | 7 |  |  | 1.5e-07 | 1.6e-08 | pass |
+
+An error large enough to take most of the MTF of us8154801-ex1 at one position: the traced build differs by 5.6e-09 (threshold 0.0001), and the sensitivity table, an estimate there, by 3.3e-04 (threshold 0.003, what the fit of its overlap integral is held to): pass.
 
 How close the estimate of the statistics comes, a consistency check: 40 random builds of the Geiser triplet with its starting tolerances, each estimated from the fitted model and traced and refocused exactly.
 
