@@ -561,6 +561,29 @@ describe("LensTolerancePanel", () => {
     );
   });
 
+  it("names the tolerances whose joint effect is not in the estimate", async () => {
+    const whole = mtfResult();
+    const all = whole.sensitivities.map((r) => r.tolerance);
+    const note = async (without: string[] | undefined) => {
+      mockFetch({ ...whole, without_cross_terms: without });
+      const { unmount } = render(
+        <LensTolerancePanel lens={makeLens()} displayUnit="mm" />,
+      );
+      fireEvent.click(screen.getByText("Analyse with default tolerances"));
+      await waitFor(() => screen.getByTestId("tolerance-result"));
+      const text = screen.queryByTestId("without-cross-terms")?.textContent;
+      unmount();
+      return text;
+    };
+    expect(all.length).toBeGreaterThan(1);
+    expect(await note([])).toBeUndefined();
+    expect(await note(undefined)).toBeUndefined(); // an older result
+    expect(await note(all.slice(0, 1))).toContain(
+      `leaves out how ${all[0]} acts together with the others.`,
+    );
+    expect(await note(all)).toContain("how the tolerances act together.");
+  });
+
   /** Three zoom positions, of which the last is worst. */
   const zoomLens = (): LensData => ({
     ...makeLens(),

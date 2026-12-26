@@ -364,13 +364,60 @@ the back of an element is moved 1 µm away, so that the element can tilt.
 
 **The fast method** traces each tolerance at ±limit and each compensator by
 central differences. This gives a model of the wavefront residual vector
-that is quadratic in each tolerance (cross terms neglected) and linear in
-the compensators. Compensators are fitted by bounded least squares. The
+to second order in the tolerances and the compensators, with the products of
+every two of them. Compensators are fitted by bounded least squares. The
 predicted distribution comes from Monte Carlo on the model.
 `tolerancing.monte_carlo` is the exact reference. On a cemented achromat
 with five times the default tolerances, the two agree within the sampling
 noise of the exact run (mean 0.1118 vs 0.1117 waves, 84 % level 0.140 vs
 0.135).
+
+**Cross terms.** Two errors together do more, or less, than the sum of each
+alone: a tilt undoes a decenter, two spaces defocus twice. There are
+thousands of pairs on a zoom lens, but none has to be traced, or picked:
+
+- The cross term of the errors j and k is how much j changes the derivative of
+  the wavefront by k. By Fermat's principle that derivative follows from the
+  rays of a lens as it is: a surface moved by **m** adds
+  (n **u** − n′ **u**′) · **m** to the path of a ray that meets it with the
+  directions **u** and **u**′, and a change dn of the index adds dn times the
+  length in the glass. So the rays of the lens with the error j, at each of
+  its limits, give the terms of j with all others.
+- The same sum g is the generating function of the ray's displacement: seen
+  from object space an error moves it by −∂g/∂p and turns it by ∂g/∂q. That
+  gives what the error does at the ends: at the chief ray's image point and
+  the exit pupil, which carry the reference sphere, and at the stop, whose
+  points name the rays. The derivatives are differences between neighbouring
+  rays.
+- With K tolerances and n compensators this takes 2 (K + n) lenses more. The
+  terms of an error and a compensator, and of two compensators, come with it.
+
+Pairs traced directly agree within about 1 % (`test_tolerance_pairs`). As a
+check, the derivative of the lens without errors is compared with the traced
+one for every tolerance. Where they differ by more than a tenth (behind an
+ideal lens off axis, or at 89° in a fisheye, where rays graze the first
+surface) the products of that tolerance are left out, and the result names it
+(`without_cross_terms`).
+
+What remains are products of three errors and more. They count where the
+errors are large for the lens, and there the estimate can still be poor. Over
+25 lenses with their default tolerances, 100 builds each, estimated and traced
+exactly (December 2026):
+
+| | RMS wavefront, before | with cross terms | MTF, before | with cross terms |
+|---|---|---|---|---|
+| One build, RMS error over the spread, median | 2.1 % | 0.08 % | 3.8 % | 0.5 % |
+| Lenses where that is below 5 % | 16 | 19 | 14 | 18 |
+| Lenses where it is above 25 % (poor) | 6 | 2 | 6 | 4 |
+| Error of the mean over the spread, median | 0.15 % | 0.004 % | 0.9 % | 0.05 % |
+| Error of the spread, median | 0.3 % | 0.02 % | 0.7 % | 0.04 % |
+| Largest errors of a yield of 80 % | 35, 11, 5 % | 8, 2, 1 % | 77, 20, 12 % | 72, 20, 7 % |
+
+These compare the same builds, so the noise of drawing them, 10 % of the
+spread for the mean of 100, is not in them. The MTF is the mean of the two
+directions averaged over the field, at the frequency where it is nearest 0.5.
+The lenses where nothing helps have default tolerances larger than an air
+space, or wavefronts of tens of waves, for which an MTF is fitted itself.
 
 **Another metric** is not itself interpolated between the limits: within a
 tolerance range an MTF or an RMS value bends, and errors that cancel in the
@@ -378,15 +425,22 @@ wavefront do not cancel in it. The lens is traced again at every limit,
 refocused, and the same quadratic model is fitted to numbers that follow the
 errors smoothly and give the metric exactly:
 
-- MTF: the wavefront differences between the points of the two shifted
-  pupils at the nodes of Hopkins' overlap integral, lateral colour included,
-  and the overlap areas. Where a ray at the pupil's edge fails or the
-  wavefront is too large to fit (tens of waves), the MTF itself;
+- MTF: the wavefront as a polynomial, the lateral colour, and the shift of the
+  two pupils of Hopkins' overlap integral, which is worked out for each build
+  with its own shift. Where a ray at the pupil's edge fails or the wavefront is
+  too large to fit (tens of waves), the MTF itself, without cross terms;
 - RMS spot and RMS wavefront: the errors of the rays;
 - anything else: the value.
 
-Cross terms between tolerances are still neglected. So for every metric but
-the plain RMS wavefront, 20 of the builds are also traced and refocused
+The first two get their cross terms from those of the wavefront. For a value
+such as a focal length 8 random builds are traced, each with its mirror
+image: the mean of the two holds products of two errors and no single ones.
+Where they add more than 5 % of the spread, further builds with one error's
+sign turned tell which errors take part, down to 2 % of the spread, and the
+lens is traced with every pair of those. The products are kept if they
+explain at least half of what was missing.
+
+For every metric but the plain RMS wavefront, 20 of the builds are also traced and refocused
 exactly. The result gives the difference, as an RMS and as a share of the
 spread of the builds, and calls the estimate poor above a quarter of the
 spread or when one of these builds has no value. VALIDATION.md has examples:

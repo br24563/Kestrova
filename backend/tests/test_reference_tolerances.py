@@ -33,10 +33,11 @@ KINDS = ("mtf_tangential", "mtf_sagittal")
 
 #: Of an MTF, and of its change by an error.
 MTF_ABS = 1e-4
-#: Of the estimate where one error takes most of the MTF: what
-#: optics/tolerance_metric.py asks of its fit to the overlap integral. The
-#: value traced exactly has to keep MTF_ABS there too.
-ESTIMATE_ABS = 3e-3
+#: Of the estimate for a build with all errors, each at its limit: products of
+#: three errors, which it leaves out, are what is missing.
+ALL_ABS = {"geiser-triplet": 2e-4, "petzval-kidger": 2e-4, "us8154801-ex1": 2e-3}
+#: How much better than without cross terms the estimate is for two errors.
+PAIR_WITHOUT = 10.0
 #: Of where the image is refocused (mm).
 FOCUS_MM = 1e-5
 
@@ -58,6 +59,25 @@ def one_build(errors, lens, tolerances, metric, focus) -> list[dict]:
     return build.get("positions", [build])
 
 
+def estimate_of_build(errors, lens, metric, focus, **options) -> list[float]:
+    """What the estimate gives for the build with these errors, by position."""
+    tolerances = [tolerance(e) for e in errors]
+    values = {t.label: e[3] for t, e in zip(tolerances, errors, strict=True)}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tl, "_draw", lambda t, rng, n: np.full(n, values[t.label]))
+        a = tl.analyze(
+            lens,
+            tolerances,
+            focus,
+            trials=100,
+            metric=metric,
+            check=0,
+            configurations="all",
+            **options,
+        )
+    return [p.predicted["mean"] for p in getattr(a, "positions", [a])]
+
+
 @lru_cache(maxsize=None)
 def compare(lens_id: str) -> dict:
     """The largest differences from Optiland, over the positions of a zoom
@@ -65,7 +85,10 @@ def compare(lens_id: str) -> dict:
     focus free, and "focus" (mm); for a zoom lens also "all once" and "focus
     once", with one focus for all positions, and for an error that takes most of
     the MTF "large" (traced exactly) and "large estimate" (the sensitivity
-    table); and the largest "effect" of one error, for scale."""
+    table); of the statistical estimate for a build with two errors "pair
+    estimate", and with all, refocused, "all estimate" (with one focus for all
+    positions), each also "without" cross terms; and the largest "effect" of one
+    error, for scale."""
     data, lens = RESULTS[lens_id], LENSES[lens_id]
     # the cases of each position
     theirs = [p["cases"] for p in data.get("positions", [data])]
@@ -80,6 +103,18 @@ def compare(lens_id: str) -> dict:
     large = [c["errors"][0] for c in data["positions"][0]["large"]] if zoom else []
     if large:
         out |= {"large": 0.0, "large estimate": 0.0}
+    places = data.get("positions", [data])
+    pairs = [c["errors"] for c in places[0]["pairs"]]
+    # as (what it is called, its errors, the compensators, their values)
+    builds = [
+        ("pair estimate", two, [], [p["pairs"][n]["mtf"] for p in places])
+        for n, two in enumerate(pairs)
+    ]
+    builds.append(
+        ("all estimate", errors, [tl.Compensator()], [c[-1]["mtf"] for c in theirs])
+    )
+    for name, *_ in builds:
+        out |= {name: 0.0, f"{name} without": 0.0}
 
     def worse(name, difference):
         out[name] = max(out[name], abs(float(difference)))
@@ -97,6 +132,7 @@ def compare(lens_id: str) -> dict:
                 metric=metric,
                 check=0,
                 configurations="all",
+                cross_terms=False,  # the table is of one error at a time
             )
             ours = a.positions if zoom else [a]
             for one, cases in zip(ours, theirs, strict=True):
@@ -118,6 +154,11 @@ def compare(lens_id: str) -> dict:
                     worse(f"all{way}", one["values"][0] - together["mtf"][i][j])
                     moved = one["compensation"][0][0] * 1e3
                     worse(f"focus{way}", moved - together["image_mm"])
+            for name, some, moving, exact in builds:
+                for way, options in (("", {}), (" without", {"cross_terms": False})):
+                    found = estimate_of_build(some, lens, metric, moving, **options)
+                    for value, mtf in zip(found, exact, strict=True):
+                        worse(f"{name}{way}", value - mtf[i][j])
             for n, error in enumerate(large):
                 alone = [tolerance(error)]
                 side = "plus" if error[3] > 0 else "minus"
@@ -164,12 +205,18 @@ def test_perturbed_lenses_agree(lens_id):
     print(lens_id, worst)
     assert worst["effect"] > 0.05  # the errors matter
     assert worst["mtf"] <= MTF_ABS and worst["change"] <= MTF_ABS
+    # what the products of two errors give, and what is missing without
+    assert worst["pair estimate"] <= MTF_ABS
+    assert worst["all estimate"] <= ALL_ABS[lens_id]
+    assert worst["pair estimate without"] > PAIR_WITHOUT * worst["pair estimate"]
+    assert worst["all estimate without"] > 1e-3
     for name, difference in worst.items():
-        if name.startswith("all"):
+        if "estimate" in name:
+            if name.startswith("large"):
+                assert difference <= MTF_ABS
+        elif name.startswith("all"):
             assert difference <= MTF_ABS, name
         elif name.startswith("focus"):
             assert difference <= FOCUS_MM, name
         elif name == "large":
             assert difference <= MTF_ABS
-        elif name == "large estimate":
-            assert difference <= ESTIMATE_ABS

@@ -187,12 +187,13 @@ class TestMetric:
 # =============================================================================
 
 
-#: The doublet with its starting tolerances, by the version before.
+#: The doublet with its starting tolerances, from the exact best focus of the
+#: nominal lens (from a focus of 0, as before, all agree to 1e-5).
 FROZEN = {
-    "nominal": 0.08191075874204096,
-    "mean": 0.08339362673822526,
-    "std": 0.003925440529628831,
-    "rss": 0.008744645785088795,
+    "nominal": 0.08191075875826567,
+    "mean": 0.08339366748662164,
+    "std": 0.003925424592777868,
+    "rss": 0.008744611844099984,
 }
 
 
@@ -207,13 +208,20 @@ class TestDefault:
         assert x == tl.monte_carlo(lens, TOLERANCES, trials=3, metric=RMS_WAVEFRONT)
 
     def test_values_from_before(self):
-        """Of version 47fb29c, with the starting tolerances."""
+        """With the starting tolerances."""
         lens = doublet()
-        a = tl.analyze(lens, tl.default_tolerances(lens))
+        a = tl.analyze(lens, tl.default_tolerances(lens), cross_terms=False)
         assert a.nominal_rms == pytest.approx(FROZEN["nominal"], rel=1e-9)
         assert a.predicted["mean"] == pytest.approx(FROZEN["mean"], rel=1e-9)
         assert a.predicted["std"] == pytest.approx(FROZEN["std"], rel=1e-9)
         assert a.rss_increase == pytest.approx(FROZEN["rss"], rel=1e-9)
+
+    def test_cross_terms_hardly_change_a_slow_doublet(self):
+        lens = doublet()
+        a = tl.analyze(lens, tl.default_tolerances(lens))
+        assert a.nominal_rms == pytest.approx(FROZEN["nominal"], rel=1e-9)
+        assert a.predicted["mean"] == pytest.approx(FROZEN["mean"], rel=1e-5)
+        assert a.predicted["std"] == pytest.approx(FROZEN["std"], rel=1e-3)
 
     def test_the_same_through_the_path_of_the_other_metrics(self):
         """The RMS wavefront of the one field of a lens is the whole RMS."""
@@ -678,15 +686,30 @@ class TestEstimate:
             assert low - 0.05 < a.predicted["yield"] < high + 0.05
 
     def test_says_when_it_is_poor(self):
-        """Two errors that matter only together: the estimate has no cross
-        terms, so it sees neither."""
+        """Three errors that matter only together: the estimate has the
+        products of two errors, so it sees none of it. (Of two errors it sees
+        all: tests/test_tolerance_pairs.py.)"""
+        lens, metric = with_python(
+            "def target(lens):\n"
+            "    a, b = lens.get(1, 'thickness'), lens.get(2, 'thickness')\n"
+            "    c = lens.get(0, 'thickness')\n"
+            "    return 1e12 * (a - 6e-3) * (b - 2.5e-3) * (c - C0)\n".replace(
+                "C0", repr(doublet().surfaces[0].thickness)
+            )
+        )
+        three = [tl.Tolerance(kind="DLT", surface=i, limit=1e-4) for i in (0, 1, 2)]
+        a = tl.analyze(lens, three, [], trials=1000, metric=metric)
+        assert a.predicted["std"] < 1e-9
+        assert a.check["poor"] and a.check["relative_difference"] > 0.9
+        # as it was of two without cross terms
         lens, metric = with_python(
             "def target(lens):\n"
             "    a, b = lens.get(1, 'thickness'), lens.get(2, 'thickness')\n"
             "    return 1e8 * (a - 6e-3) * (b - 2.5e-3)\n"
         )
-        both = [tl.Tolerance(kind="DLT", surface=i, limit=1e-4) for i in (1, 2)]
-        a = tl.analyze(lens, both, [], trials=1000, metric=metric)
+        a = tl.analyze(
+            lens, three[1:], [], trials=1000, metric=metric, cross_terms=False
+        )
         assert a.predicted["std"] < 1e-9
         assert a.check["poor"] and a.check["relative_difference"] > 0.9
 
