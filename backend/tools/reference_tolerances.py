@@ -25,8 +25,9 @@ Of a zoom lens every position gets the same errors, those of a space that
 zooms added to its own length there. <id>.json then has the cases of each
 position, and the last case twice: with the image moved at each position by
 itself, and by one shift, the best for all of them together. Under "large"
-are errors, one at a time, that take most of the MTF: there the estimate of
-tolerancing is less exact, and the test says how much.
+are errors, one at a time, that take most of the MTF. Under "pairs" the lens
+has two of the errors at once, which add up or cancel: the check of the cross
+terms of the estimate.
 """
 
 from __future__ import annotations
@@ -70,6 +71,8 @@ LENSES = {
             ("BTX", 2, 3, 1.5e-3),
             ("BTY", 0, 1, 2e-3),
         ],
+        # numbers of errors: two of focus, two of coma, and one of each
+        "pairs": [(0, 1), (3, 7), (6, 7), (2, 6)],
     },
     "petzval-kidger": {
         "frequency": 40.0,
@@ -84,6 +87,7 @@ LENSES = {
             ("DLY", 4, 6, 8e-5),
             ("BTX", 0, 2, 1.5e-3),
         ],
+        "pairs": [(0, 2), (5, 6), (3, 4)],
     },
     "us8154801-ex1": {
         "positions": ["wide", "middle", "tele"],
@@ -101,6 +105,7 @@ LENSES = {
         ],
         # leaves 0.07 of the MTF of 0.82 on axis at tele
         "large": [("DLR", 3, 3, 5e-5)],
+        "pairs": [(0, 2), (4, 5)],
     },
 }
 
@@ -265,12 +270,18 @@ def cases_of(p: SimpleNamespace, errors: list) -> list[dict]:
     return cases
 
 
+def pairs_of(p: SimpleNamespace, todo: dict) -> list[dict]:
+    """The lens with two of its errors, the image where it was."""
+    pairs = [[todo["errors"][k] for k in pair] for pair in todo["pairs"]]
+    return [{"errors": two, "mtf": p.measured(p.build(two))} for two in pairs]
+
+
 def results(lens_id: str, designs: dict) -> dict:
     todo = LENSES[lens_id]
     errors, frequency = todo["errors"], {"frequency": todo["frequency"]}
     if "positions" not in todo:
         p = position(lens_id, designs[lens_id], todo)
-        return {**frequency, "cases": cases_of(p, errors)}
+        return {**frequency, "cases": cases_of(p, errors), "pairs": pairs_of(p, todo)}
     ids = [f"{lens_id}-{name}" for name in todo["positions"]]
     positions = [position(i, designs[i], todo) for i in ids]
     out = [
@@ -281,6 +292,7 @@ def results(lens_id: str, designs: dict) -> dict:
                 {"errors": [e], "mtf": p.measured(p.build([e]))}
                 for e in todo.get("large", [])
             ],
+            "pairs": pairs_of(p, todo),
         }
         for name, p in zip(todo["positions"], positions)
     ]

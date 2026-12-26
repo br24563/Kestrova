@@ -30,7 +30,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 from functools import lru_cache, partial
-from typing import Callable, Optional, Sequence, Union
+from typing import Callable, Iterator, Optional, Sequence, Union
 
 import numpy as np
 from numpy.polynomial.chebyshev import chebvander
@@ -727,22 +727,26 @@ class PupilBlocked(ValueError):
 class OverlapSampling:
     """
     The polychromatic MTF of one field at one frequency as a function of a
-    fixed number of phases, for many states of nearly the same lens.
+    fixed number of quantities that follow a small change of the lens
+    smoothly, where the MTF itself does not, for many states of nearly the
+    same lens.
 
     The OTF is a sum over quadrature points j of the overlaps of the sheared
     pupils, of weight_j exp(2 pi i phase_j): phase_j, in waves, is the
     difference of the wavefront between two pupil points, lateral colour
-    included. The phases follow a small change of the lens smoothly, as the
-    wavefront does, where the MTF itself does not.
+    included. The quantities are the parts of the wavefront polynomial, which
+    is orthonormal at the points it is fitted at, the lateral colour, and the
+    shift of the pupils. The points, the weights and the phases of each state
+    are those of its own shift: a lens that gets faster shifts its pupils
+    less.
     """
 
     frequency: float  # cycles/m
     orders: tuple  # of the fit to each wavelength's wavefront
     nodes: int  # quadrature points per axis
     orientations: tuple  # 0 tangential, 1 sagittal
-    #: weights of the points by orientation and wavelength, each adding to 1;
-    #: the wavelengths' own weights not in
-    weights: np.ndarray
+    #: about which shifts the phases are expanded, by orientation and wavelength
+    shifts: np.ndarray
 
     @classmethod
     def of(
@@ -776,28 +780,28 @@ class OverlapSampling:
 
         def plan(nodes: float) -> "OverlapSampling":
             even = 2 * math.ceil(min(nodes, 96.0) / 2.0)
-            return cls(frequency, tuple(orders), even, orientations, np.zeros(0))
+            around = np.ones((len(orientations), len(orders)))
+            return cls(frequency, tuple(orders), even, orientations, around)
 
         # What the points must resolve is the difference across the shift of
         # the pupil, a fraction of the wavefront at a low frequency.
-        phases = plan(24)._sample(system, f)[0]
+        first = plan(24)
+        row = first.sample(system, f)
+        first = replace(first, shifts=first._parts(row[None])[2][0])
         largest = max(pv_waves, own)
-        across = float(np.ptp(phases, axis=-1).max()) * (largest / own if own else 1.0)
+        across = max(
+            float(np.ptp(phases)) for *_, phases in first._phases(row[None])
+        ) * (largest / own if own else 1.0)
         # as many points as the fit has orders: it needed them for its rim
         chosen = plan(max(12, *orders) + min(8.0 * largest, 5.0 * across))
-        return replace(chosen, weights=chosen._sample(system, f)[1])
+        return replace(chosen, shifts=first.shifts)
 
     def sample(self, system: OpticalSystem, f) -> np.ndarray:
-        """The phases of a lens's field ``f`` (a resolved field of
-        ``system``) and the overlaps' areas, as one row of numbers."""
-        phases, _, areas = self._sample(system, f)
-        return np.concatenate([phases.ravel(), areas.ravel()])
-
-    def _sample(self, system: OpticalSystem, f) -> tuple:
-        n = self.nodes**2
+        """The quantities for a lens's field ``f`` (a resolved field of
+        ``system``), as one row of numbers."""
         shape = (len(self.orientations), len(self.orders))
-        phases, weights = np.zeros((*shape, n)), np.zeros((*shape, n))
-        areas = np.zeros(shape)
+        waves: list[list] = [[] for _ in self.orientations]
+        colour, moved = np.zeros(shape), np.zeros(shape)
         landing = None
         for j, (wl, order) in enumerate(zip(system.wavelengths, self.orders)):
             pupil = _Pupil(system, wl, f.hx, f.hy, f.vignetting)
@@ -807,33 +811,22 @@ class OverlapSampling:
             shifts = [pupil.shift(angle) for angle in angles]
             # traced with u along the first shift, so that one needs no turning
             e = shifts[0][0]
-            u, v, _, _ = _fit_design(order)
+            u, v, Q, _ = _fit_design(order)
             W, ok = pupil.waves(u * e[0] + v * e[1], u * e[1] - v * e[0])
             if not ok.all():
                 raise PupilBlocked(f"Rays of field {f.index + 1} fail")
-            fit = _Fit(order, _fit_coefficients(order, W), 0.0, 0.0)
             for k, (angle, (direction, per_cutoff)) in enumerate(zip(angles, shifts)):
-                shift = per_cutoff * self.frequency / pupil.cutoff / 2.0
-                if shift >= 1.0:  # beyond this wavelength's cutoff
-                    continue
-                if k == 0:
-                    C = np.zeros((order + 1, order + 1))
-                    C[_fit_terms(order)] = fit.coefficients
-                else:
-                    C = fit.along(
-                        np.array([direction @ e, direction @ np.array([e[1], -e[0]])])
-                    )
-                dW, H, wu, w = _overlap_phases(C, np.array([shift]), self.nodes)
-                weight = np.broadcast_to(
-                    (H[0] * wu[0])[:, None, None] * w[:, None], dW[0].shape
-                )
-                area = float(weight.sum())
+                moved[k, j] = per_cutoff * self.frequency / pupil.cutoff / 2.0
+                turned = W
+                if k:
+                    a, b = direction @ e, direction @ np.array([e[1], -e[0]])
+                    basis = _basis(u * a + v * b, u * b - v * a, order)
+                    turned = np.einsum("ij,j->i", basis, _fit_coefficients(order, W))
+                waves[k].append(np.einsum("ij,j->i", Q, turned))
                 along = np.array([math.sin(angle), math.cos(angle)])
-                colour = self.frequency * float((pupil.landing - landing) @ along)
-                phases[k, j] = dW[0].ravel() + colour
-                weights[k, j] = weight.ravel() / area
-                areas[k, j] = area / math.pi
-        return phases, weights, areas
+                colour[k, j] = self.frequency * float((pupil.landing - landing) @ along)
+        parts = [part for of in waves for part in of]
+        return np.concatenate([*parts, colour.ravel(), moved.ravel()])
 
     def changes(
         self,
@@ -847,55 +840,107 @@ class OverlapSampling:
         What small changes of the wavefront add to the numbers :meth:`sample`
         gives of the field ``f`` of ``system``, one row each. ``waves``
         (changes, wavelengths, coefficients) are sums of ``polynomials`` (px,
-        py) of up to the second of :data:`_FIT_ORDERS`, in waves, and
-        ``landings`` (changes, wavelengths, x and y) move the chief ray's image
-        point.
+        py), in waves, and ``landings`` (changes, wavelengths, x and y) move
+        the chief ray's image point. The shifts are taken to stay.
         """
-        n, order = self.nodes**2, _FIT_ORDERS[1]
-        shape = (len(self.orientations), len(self.orders))
-        out = np.zeros((len(waves), *shape, n))
-        u, v, _, _ = _fit_design(order)
+        n = len(waves)
         cx, cy, ax, ay = pp.vignetted_pupil(f.vignetting)
-        for j, wl in enumerate(system.wavelengths):
-            pupil = _Pupil(system, wl, f.hx, f.hy, f.vignetting)
-            for k, orientation in enumerate(self.orientations):
-                angle = f.azimuth + orientation * math.pi / 2
-                e, per_cutoff = pupil.shift(angle)
-                shift = per_cutoff * self.frequency / pupil.cutoff / 2.0
-                if shift >= 1.0:
-                    continue
-                # v across the shift on the same side as in _sample
+        pupils = [
+            _Pupil(system, wl, f.hx, f.hy, f.vignetting) for wl in system.wavelengths
+        ]
+        parts, colour = [], []
+        for k, orientation in enumerate(self.orientations):
+            angle = f.azimuth + orientation * math.pi / 2
+            along = np.array([math.sin(angle), math.cos(angle)])
+            for j, (pupil, order) in enumerate(zip(pupils, self.orders)):
+                e, _ = pupil.shift(angle)
+                u, v, Q, _ = _fit_design(order)
+                # v across the shift on the same side as in sample
                 side = 1.0 if k == 0 else -1.0
                 x = u * e[0] + side * v * e[1]
                 y = u * e[1] - side * v * e[0]
                 values = polynomials(cx + ax * x, cy + ay * y)
-                along = np.array([math.sin(angle), math.cos(angle)])
-                columns = []
-                for one in values.T:
-                    C = np.zeros((order + 1, order + 1))
-                    C[_fit_terms(order)] = _fit_coefficients(order, one)
-                    dW = _overlap_phases(C, np.array([shift]), self.nodes)[0]
-                    columns.append(dW[0].ravel())
-                out[:, k, j] = waves[:, j] @ np.stack(columns)
-                colour = (landings[:, j] - landings[:, 0]) @ along
-                out[:, k, j] += self.frequency * colour[:, None]
-        areas = np.zeros((len(waves), shape[0] * shape[1]))
-        flat = out.reshape(len(waves), shape[0] * shape[1] * n)
-        return np.concatenate([flat, areas], axis=1)
+                parts.append(waves[:, j] @ np.einsum("ij,jc->ci", Q, values))
+                moved = (landings[:, j] - landings[:, 0]) @ along
+                colour.append(self.frequency * moved[:, None])
+        return np.concatenate([*parts, *colour, np.zeros((n, len(parts)))], axis=1)
+
+    def _parts(self, rows: np.ndarray) -> tuple:
+        """The wavefronts' parts (a block of columns for each orientation and
+        wavelength), the lateral colour and the shifts (rows, orientations,
+        wavelengths)."""
+        shape = (len(rows), *self.shifts.shape)
+        many = self.shifts.size
+        sizes = [len(_fit_terms(order)[0]) for order in self.orders]
+        ends = np.cumsum(sizes * len(self.orientations))
+        blocks = np.split(rows[:, : ends[-1]], ends[:-1], axis=1)
+        colour = rows[:, ends[-1] : ends[-1] + many].reshape(shape)
+        return blocks, colour, np.clip(rows[:, -many:], 0.0, 1.0).reshape(shape)
+
+    def _phases(self, rows: np.ndarray) -> Iterator[tuple]:
+        """(orientation, wavelength, their shifts by row, phases by row, u and
+        v and the sign of u) for one after the other."""
+        blocks, colour, shifts = self._parts(rows)
+        for (a, k), block in zip(np.ndindex(self.shifts.shape), blocks):
+            at, tables = _phase_tables(
+                self.orders[k], float(self.shifts[a, k]), self.nodes
+            )
+            s = shifts[:, a, k]
+            phases = np.repeat(colour[:, a, k, None], tables.shape[2], axis=1)
+            for i, table in enumerate(tables):
+                others = np.delete(at, i)
+                by = np.prod((s[:, None] - others) / (at[i] - others), axis=1)
+                if by.any():
+                    phases += (by[:, None] * block) @ table
+            half = self.nodes // 2
+            yield a, k, s, phases.reshape(len(rows), half, self.nodes, 2)
 
     def mtf(self, rows: np.ndarray, wavelength_weights: Sequence[float]) -> np.ndarray:
         """(n, orientations): the MTF of n rows of numbers as :meth:`sample`
         gives them."""
-        a, k = len(self.orientations), len(self.orders)
-        # single precision from the fraction of a wave on: 1e-7 of a wave,
-        # at a tenth of the time
-        phases = rows[:, : -a * k].reshape(len(rows), a, k, -1)
-        angle = (2 * np.pi * (phases - np.rint(phases))).astype(np.float32)
-        w = self.weights.astype(np.float32)
-        otf = np.einsum("nakj,akj->nak", np.cos(angle), w).astype(complex)
-        otf += 1j * np.einsum("nakj,akj->nak", np.sin(angle), w)
-        areas = np.clip(rows[:, -a * k :].reshape(len(rows), a, k), 0.0, 1.0)
-        return np.abs((otf * areas) @ np.asarray(wavelength_weights))
+        otf = np.zeros((len(rows), len(self.orientations)), dtype=complex)
+        half = self.nodes // 2
+        w = _gauss_rule(self.nodes)[1].astype(np.float32)
+        for a, k, s, phases in self._phases(rows):
+            u, wu = (x[:, half:] for x in _half_overlaps(s, self.nodes))
+            H = np.sqrt(np.clip(1.0 - (u + s[:, None]) ** 2, 0.0, None))
+            # single precision from the fraction of a wave on: 1e-7 of a wave,
+            # at a tenth of the time
+            angle = (2 * np.pi * (phases - np.rint(phases))).astype(np.float32)
+            of = wavelength_weights[k] / math.pi * H * wu
+            for part, unit in ((np.cos(angle), 1.0), (np.sin(angle), 1j)):
+                by_line = np.einsum("nuvs,v->nu", part, w)
+                otf[:, a] += unit * np.einsum("nu,nu->n", by_line, of)
+        return np.abs(otf)
+
+
+#: How far apart the shifts are, as a share of the shift, between which the
+#: phases of an :class:`OverlapSampling` are interpolated.
+_APART = 0.01
+
+
+@lru_cache(maxsize=24)
+def _phase_tables(order: int, shift: float, nodes: int) -> tuple:
+    """Three shifts about ``shift`` (none beyond the cutoff), and at each the
+    phases of the polynomials that are orthonormal at the points of
+    :func:`_fit_design`, in rows, as :func:`_overlap_phases` orders them."""
+    i, j = _fit_terms(order)
+    _, _, _, R = _fit_design(order)
+    into = solve_triangular(R, np.eye(len(R)))
+    x = _gauss_rule(nodes)[0]
+    step = _APART * max(shift, _APART)
+    at = min(shift + step, 1.0) - step * np.arange(3)
+    tables = []
+    for s in at:
+        u = _half_overlaps(np.array([s]), nodes)[0][0]
+        half = len(u) // 2
+        H = np.sqrt(np.clip(1.0 - (np.abs(u[half:]) + s) ** 2, 0.0, None))
+        line = chebvander(u + s, order) - chebvander(u - s, order)
+        by_u = np.stack([line[half:], line[:half]], axis=-1)[:, i]
+        by_v = chebvander(H[:, None] * x, order)[:, :, j]
+        table = np.einsum("uts,uvt->tuvs", by_u, by_v).reshape(len(i), -1)
+        tables.append(into.T @ table)
+    return at, np.array(tables)
 
 
 def _method_used(results: list) -> str:
