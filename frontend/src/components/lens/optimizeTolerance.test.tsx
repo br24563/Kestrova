@@ -282,9 +282,12 @@ describe("LensTolerancePanel", () => {
 
   it("runs the analysis and shows the prediction and sensitivities", async () => {
     const result: LensToleranceResult = {
+      metric: { kind: "wavefront_rms", over_fields: "average" },
+      better: "smaller",
       units: "waves",
-      nominal_rms: 0.08,
-      nominal_field_rms: [0.07, 0.08, 0.09],
+      nominal: 0.08,
+      fields: [0, 1, 2],
+      nominal_fields: [0.07, 0.08, 0.09],
       sensitivities: [
         {
           tolerance: "DLT S1",
@@ -292,10 +295,11 @@ describe("LensTolerancePanel", () => {
           surface: 1,
           last_surface: null,
           limit: 5e-5,
-          rms_plus: 0.081,
-          rms_minus: 0.0805,
+          plus: 0.081,
+          minus: 0.0805,
           change_plus: 0.001,
           change_minus: 0.0005,
+          loss: 0.001,
         },
         {
           tolerance: "DLN S1",
@@ -303,10 +307,11 @@ describe("LensTolerancePanel", () => {
           surface: 1,
           last_surface: null,
           limit: 5e-4,
-          rms_plus: 0.09,
-          rms_minus: 0.085,
+          plus: 0.09,
+          minus: 0.085,
           change_plus: 0.01,
           change_minus: 0.005,
+          loss: 0.01,
         },
       ],
       rss_increase: 0.01,
@@ -319,8 +324,10 @@ describe("LensTolerancePanel", () => {
           "97.72": 0.093,
           "99.87": 0.098,
         },
-        cumulative: { probability: [0, 0.5, 1], rms: [0.079, 0.082, 0.1] },
+        cumulative: { probability: [0, 0.5, 1], values: [0.079, 0.082, 0.1] },
+        yield: null,
       },
+      check: null,
       predicted_fields: [],
       compensators: [
         { compensator: "back_focus", mean: 0, std: 1e-4, max_abs: 4e-4 },
@@ -335,6 +342,18 @@ describe("LensTolerancePanel", () => {
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     expect(body.tolerances).toBeNull(); // the backend's default set
     expect(body.compensators).toEqual([{ kind: "back_focus", limit: null }]);
+    expect(body.metric).toEqual({
+      kind: "wavefront_rms",
+      over_fields: "average",
+    });
+    expect(screen.getByTestId("metric-name").textContent).toBe(
+      "RMS wavefront, whole field (waves)",
+    );
+    expect(screen.getByTestId("tolerance-result").textContent).toContain(
+      "84 % of builds ≤",
+    );
+    expect(screen.queryByTestId("yield")).toBeNull();
+    expect(screen.queryByTestId("estimate-check")).toBeNull();
     expect(screen.getByTestId("pct-84.13").textContent).toBe("0.0870");
     expect(screen.getByRole("note").textContent).toContain("fields 2, 3:");
     // ranked by impact: the index tolerance first
@@ -346,7 +365,10 @@ describe("LensTolerancePanel", () => {
     mockFetch({
       trials: 50,
       failed_trials: 0,
-      rms: [],
+      failures: [],
+      values: [0.08, 0.09],
+      yield: null,
+      yield_range: null,
       mean: 0.0832,
       std: 0.003,
       percentiles: { "50.0": 0.082, "84.13": 0.0868 },
@@ -355,6 +377,187 @@ describe("LensTolerancePanel", () => {
     await waitFor(() => screen.getByTestId("monte-carlo-result"));
     expect(screen.getByTestId("monte-carlo-result").textContent).toContain(
       "0.0832",
+    );
+  });
+
+  /** An analysis of the worst field's MTF, of which more is better. */
+  const mtfResult = (): LensToleranceResult => ({
+    metric: {
+      kind: "mtf_average",
+      frequency: 40,
+      over_fields: "worst",
+      minimum: 0.3,
+    },
+    better: "larger",
+    units: "",
+    nominal: 0.45,
+    fields: [0, 1, 2],
+    nominal_fields: [0.6, 0.5, 0.45],
+    sensitivities: [
+      // the index error changes it more, but for the better
+      ["DLN S1", "DLN", 0.08, 0.05, -0.05],
+      ["DLT S1", "DLT", -0.02, -0.03, 0.03],
+    ].map(([tolerance, kind, plus, minus, loss]) => ({
+      tolerance: tolerance as string,
+      kind: kind as "DLN",
+      surface: 1,
+      last_surface: null,
+      limit: 5e-5,
+      plus: 0.45 + (plus as number),
+      minus: 0.45 + (minus as number),
+      change_plus: plus as number,
+      change_minus: minus as number,
+      loss: loss as number,
+    })),
+    rss_increase: 0.09,
+    predicted: {
+      mean: 0.41,
+      std: 0.04,
+      percentiles: { "50.0": 0.42, "84.13": 0.37 },
+      cumulative: { probability: [0, 0.5, 1], values: [0.5, 0.42, 0.2] },
+      yield: 0.912,
+    },
+    predicted_fields: [],
+    check: {
+      builds: 20,
+      failed: 0,
+      failures: [],
+      mean_difference: 0.001,
+      rms_difference: 0.0021,
+      relative_difference: 0.052,
+      poor: false,
+    },
+    compensators: [],
+    trials: 20000,
+  });
+
+  it("measures an MTF at the worst field, with a yield", async () => {
+    const fetchMock = mockFetch(mtfResult());
+    render(<LensTolerancePanel lens={makeLens()} displayUnit="mm" />);
+    fireEvent.change(screen.getByLabelText("Metric property"), {
+      target: { value: "mtf_average" },
+    });
+    // more is better: only a least value makes sense
+    expect(screen.queryByLabelText("Metric maximum")).toBeNull();
+    const frequency = screen.getByLabelText("Metric frequency");
+    fireEvent.change(frequency, { target: { value: "40" } });
+    fireEvent.blur(frequency);
+    fireEvent.change(screen.getByLabelText("Metric field"), {
+      target: { value: "worst" },
+    });
+    const minimum = screen.getByLabelText("Metric minimum");
+    fireEvent.change(minimum, { target: { value: "0.3" } });
+    fireEvent.blur(minimum);
+    fireEvent.click(screen.getByText("Analyse with default tolerances"));
+    await waitFor(() => screen.getByTestId("tolerance-result"));
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.metric).toMatchObject({
+      kind: "mtf_average",
+      frequency: 40,
+      field: null,
+      over_fields: "worst",
+      minimum: 0.3,
+    });
+
+    const shown = screen.getByTestId("tolerance-result").textContent;
+    expect(shown).toContain("MTF, average (40 cycles/mm), worst field");
+    expect(shown).toContain("84 % of builds ≥");
+    expect(shown).toContain("Yield (≥ 0.3000)");
+    expect(shown).toContain("Builds at or above (%)");
+    expect(screen.getByTestId("yield").textContent).toBe("91.2 %");
+    const check = screen.getByTestId("estimate-check").textContent;
+    expect(check).toContain("20 builds traced exactly it is off by 0.0021");
+    expect(check).toContain("5 % of the spread");
+    expect(check).not.toContain("poor");
+    // ranked by what is lost, not by the size of the change
+    const rows = screen
+      .getByLabelText("Sensitivities")
+      .querySelectorAll("tbody tr");
+    expect(rows[0].textContent).toContain("DLT S1");
+    expect(rows[0].textContent).toContain("-0.0300");
+    expect(rows[1].textContent).toContain("+0.0800");
+  });
+
+  it("goes back to one field, and clears limits of another property", () => {
+    render(<LensTolerancePanel lens={makeLens()} displayUnit="mm" />);
+    const field = () =>
+      screen.getByLabelText("Metric field") as HTMLSelectElement;
+    expect(field().value).toBe("average");
+    fireEvent.change(field(), { target: { value: "1" } });
+    expect(field().value).toBe("1");
+    const maximum = () =>
+      screen.getByLabelText("Metric maximum") as HTMLInputElement;
+    fireEvent.change(maximum(), { target: { value: "0.1" } });
+    fireEvent.blur(maximum());
+    expect(maximum().value).toBe("0.1");
+    fireEvent.change(screen.getByLabelText("Metric property"), {
+      target: { value: "efl" },
+    });
+    expect(screen.queryByLabelText("Metric field")).toBeNull();
+    expect(maximum().value).toBe("");
+  });
+
+  it("sends limits and budget of a length in metres", async () => {
+    const fetchMock = mockFetch(mtfResult());
+    render(<LensTolerancePanel lens={makeLens()} displayUnit="mm" />);
+    fireEvent.change(screen.getByLabelText("Metric property"), {
+      target: { value: "spot_rms" },
+    });
+    const maximum = screen.getByLabelText("Metric maximum");
+    fireEvent.change(maximum, { target: { value: "0.02" } });
+    fireEvent.blur(maximum);
+    fireEvent.change(screen.getByLabelText("Budget (mm)"), {
+      target: { value: "0.005" },
+    });
+    fireEvent.click(screen.getByText("Analyse with default tolerances"));
+    await waitFor(() => screen.getByTestId("tolerance-result"));
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.metric.maximum).toBeCloseTo(2e-5, 12);
+    expect(body.rss_budget).toBeCloseTo(5e-6, 12);
+  });
+
+  it("says when the estimate is poor and which builds failed", async () => {
+    const failures = [{ reason: "The ray misses surface 2", builds: 3 }];
+    const result = mtfResult();
+    result.check = {
+      ...result.check!,
+      failed: 3,
+      failures,
+      relative_difference: 0.6,
+      poor: true,
+    };
+    mockFetch(result);
+    render(<LensTolerancePanel lens={makeLens()} displayUnit="mm" />);
+    fireEvent.click(screen.getByText("Analyse with default tolerances"));
+    await waitFor(() => screen.getByTestId("tolerance-result"));
+    const check = screen.getByTestId("estimate-check").textContent;
+    expect(check).toContain("This estimate is poor.");
+    expect(check).toContain("On 17 builds");
+    expect(check).toContain("3 of 20 builds could not be measured");
+    expect(check).toContain("3 × The ray misses surface 2");
+
+    const fetchMock = mockFetch({
+      trials: 47,
+      failed_trials: 3,
+      failures,
+      values: [0.4, 0.35],
+      mean: 0.38,
+      std: 0.04,
+      percentiles: { "50.0": 0.39, "84.13": 0.35 },
+      yield: 0.88,
+      yield_range: [0.762, 0.944],
+    });
+    fireEvent.click(screen.getByText("Check with Monte Carlo"));
+    await waitFor(() => screen.getByTestId("monte-carlo-result"));
+    // of the metric that was analysed
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.metric).toEqual(result.metric);
+    const traced = screen.getByTestId("monte-carlo-result").textContent;
+    expect(traced).toContain("Check (50 traced builds)");
+    expect(traced).toContain("88.0 %");
+    expect(traced).toContain("76.2 % to 94.4 %");
+    expect(screen.getByTestId("failed-builds").textContent).toContain(
+      "3 of 50 traced builds could not be measured",
     );
   });
 

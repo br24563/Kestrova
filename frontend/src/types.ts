@@ -762,33 +762,78 @@ export interface LensCompensator {
   limit?: number | null; // m
 }
 
+/**
+ * What tolerancing measures (mirrors optics/tolerance_metric.py): a target at
+ * one field, or its average or worst value over the field table, and the
+ * limits (SI units) a build must keep to pass.
+ */
+export interface ToleranceMetric extends LensTarget {
+  over_fields?: "average" | "worst" | null;
+  minimum?: number | null;
+  maximum?: number | null;
+}
+
+/** Without a direction ("nominal") every departure from the nominal value
+ * is a loss. */
+export type BetterDirection = "larger" | "smaller" | "nominal";
+
+/** Why builds have no value. */
+export interface BuildFailure {
+  reason: string;
+  builds: number;
+}
+
 export interface ToleranceSensitivity {
   tolerance: string;
   kind: ToleranceKind;
   surface: number;
   last_surface: number | null;
   limit: number;
-  rms_plus: number; // waves
-  rms_minus: number;
+  plus: number; // the metric at +limit
+  minus: number;
   change_plus: number;
   change_minus: number;
+  /** How much worse the metric gets at the worse limit (< 0: better). */
+  loss: number;
 }
 
-/** Percentiles keyed "50.0", "84.13", "97.72", "99.87" (waves). */
+/** What a share of the builds reaches, keyed "50.0", "84.13", "97.72",
+ * "99.87": a value they do at least as well as, or without a direction their
+ * largest departure from the nominal value. */
 export type TolerancePercentiles = Record<string, number>;
 
 export interface LensToleranceResult {
-  units: "waves";
-  nominal_rms: number;
-  nominal_field_rms: number[];
+  metric: ToleranceMetric;
+  better: BetterDirection;
+  /** SI unit of the metric's values; "" for a number. */
+  units: string;
+  nominal: number;
+  /** Entries of the field table measured (from 0), and the values there. */
+  fields: number[];
+  nominal_fields: number[];
   sensitivities: ToleranceSensitivity[];
   rss_increase: number;
   predicted: {
     mean: number;
     std: number;
     percentiles: TolerancePercentiles;
-    cumulative: { probability: number[]; rms: number[] };
+    /** Values that a share of the builds reaches: from the best one, or
+     * without a direction from the smallest. */
+    cumulative: { probability: number[]; values: number[] };
+    /** Share of builds within the metric's limits (null: it has none). */
+    yield: number | null;
   };
+  /** The estimate against builds traced exactly (null: not compared). */
+  check: {
+    builds: number;
+    failed: number;
+    failures: BuildFailure[];
+    mean_difference: number | null;
+    rms_difference: number | null;
+    /** The RMS difference as a share of the spread of the builds. */
+    relative_difference: number | null;
+    poor: boolean;
+  } | null;
   predicted_fields: TolerancePercentiles[];
   compensators: {
     compensator: string;
@@ -812,9 +857,14 @@ export interface LensToleranceResult {
 }
 
 export interface LensMonteCarloResult {
+  /** Builds with a value, and without: those do not pass. */
   trials: number;
   failed_trials: number;
-  rms: number[];
+  failures: BuildFailure[];
+  values: number[];
+  /** Of all builds, with its 95 % confidence interval. */
+  yield: number | null;
+  yield_range: [number, number] | null;
   mean: number;
   std: number;
   percentiles: TolerancePercentiles;

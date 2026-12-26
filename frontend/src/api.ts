@@ -30,6 +30,7 @@ import type {
   LensCompensator,
   LensToleranceResult,
   LensMonteCarloResult,
+  ToleranceMetric,
 } from "./types";
 
 // Persistence types
@@ -715,7 +716,8 @@ export async function lensToleranceDefaults(
   );
 }
 
-/** Fast tolerancing: sensitivities and the predicted RMS wavefront distribution. */
+/** Fast tolerancing: sensitivities and the predicted distribution of a metric
+ * (default: the RMS wavefront error over the field). */
 export async function toleranceLens(
   lens: LensData,
   tolerances: LensTolerance[] | null,
@@ -724,6 +726,7 @@ export async function toleranceLens(
     trials?: number;
     rssBudget?: number | null;
     configuration?: number;
+    metric?: ToleranceMetric | null;
   } = {},
 ): Promise<LensToleranceResult> {
   return postJson(
@@ -735,6 +738,7 @@ export async function toleranceLens(
       trials: options.trials ?? 20000,
       rss_budget: options.rssBudget ?? null,
       configuration: options.configuration ?? 0,
+      metric: options.metric ?? null,
     },
     "run tolerance analysis",
   );
@@ -747,10 +751,11 @@ export async function monteCarloLens(
   compensators: LensCompensator[] | null,
   trials: number = 50,
   configuration: number = 0,
+  metric: ToleranceMetric | null = null,
 ): Promise<LensMonteCarloResult> {
   return postJson(
     "/lens/tolerance/monte-carlo",
-    { lens, tolerances, compensators, trials, configuration },
+    { lens, tolerances, compensators, trials, configuration, metric },
     "run Monte Carlo tolerance check",
   );
 }
