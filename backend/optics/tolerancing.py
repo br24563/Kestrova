@@ -718,21 +718,24 @@ def _draw(t: Tolerance, rng: np.random.Generator, n: int) -> np.ndarray:
     return out
 
 
-def _compensate(R, G, limits):
-    """Rows of R compensated by least squares over G's columns within
-    limits; returns (compensated rows, compensator values)."""
+def _compensate(R, G, limits, start=None):
+    """Rows of R, which have the compensators at ``start`` (default 0),
+    compensated by least squares over G's columns within limits; returns
+    (compensated rows, compensator values)."""
     if G.shape[1] == 0:
         return R, np.zeros((R.shape[0], 0))
+    start = np.zeros(G.shape[1]) if start is None else start
     pinv = np.linalg.pinv(G)
-    Z = -(R @ pinv.T)
+    Z = start - R @ pinv.T
     lim = np.array([np.inf if v is None else v for v in limits])
     over = np.any(np.abs(Z) > lim, axis=1)
     if over.any():
         from scipy.optimize import lsq_linear
 
         for i in np.flatnonzero(over):
-            Z[i] = lsq_linear(G, -R[i], bounds=(-lim, lim)).x
-    return R + Z @ G.T, Z
+            r = R[i] - G @ start
+            Z[i] = lsq_linear(G, -r, bounds=(-lim, lim)).x
+    return R + (Z - start) @ G.T, Z
 
 
 def sensitivity_residuals(
@@ -753,19 +756,23 @@ def sensitivity_residuals(
     probe = _Probe(nominal, rings)
     _fitted_residuals("", nominal, probe)
     step = 1e-5
-    cases = _compensator_cases(nominal, compensators, step)
+    run = _Run(nominal, [], compensators, RMS_WAVEFRONT, probe, [], [])
+    start = run.refocus([])
+    moved = [(c, float(v)) for c, v in zip(compensators, start)]
+    cases = _compensator_cases(nominal, compensators, step, start)
     n = len(cases)
-    cases += _limit_cases(nominal, tolerances, _clear_apertures(lens, [(lens, probe)]))
-    r0, *traced = _traced(nominal, cases, probe)
+    apertures = _clear_apertures(lens, [(lens, probe)])
+    cases += _limit_cases(nominal, tolerances, apertures, moved)
+    r0, *traced = _traced(apply(nominal, [], moved), cases, probe)
     G = np.zeros((r0.size, len(compensators)))
     for k, (rp, rm) in enumerate(zip(traced[:n:2], traced[1:n:2])):
         G[:, k] = (rp - rm) / (2 * step)
     limits = [c.limit for c in compensators]
-    (r0c,), _ = _compensate(r0[None, :], G, limits)
+    (r0c,), _ = _compensate(r0[None, :], G, limits, start)
     ms0 = float(np.sum(r0c**2))
     out = []
     for rp, rm in zip(traced[n::2], traced[n + 1 :: 2]):
-        comp, _ = _compensate(np.stack([rp, rm]), G, limits)
+        comp, _ = _compensate(np.stack([rp, rm]), G, limits, start)
         d = 0.5 * float(np.sum(comp[0] ** 2) + np.sum(comp[1] ** 2)) - ms0
         out.append(math.sqrt(max(d, 0.0)))
     return np.array(out)
@@ -803,6 +810,7 @@ class ToleranceAnalysis:
     _A: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0))
     _B: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0))
     _G: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0))
+    _start: np.ndarray = field(repr=False, default_factory=lambda: np.zeros(0))
     _limits: list = field(repr=False, default_factory=list)
     _tolerances: list = field(repr=False, default_factory=list)
 
@@ -1271,6 +1279,22 @@ class _Builds:
             self.focus.limits,
         )
 
+    def best_focus(self) -> np.ndarray:
+        """All numbers of the compensators of the nominal lens."""
+        still = np.zeros(len(self.runs[0].tolerances))
+        if self.focus.shared:
+            start = self.refocus_together(still)
+        else:
+            start = np.zeros(len(self.focus.limits))
+            for run, name, columns, _ in self._positions():
+                with _named(name):
+                    start[columns] = run.refocus(still)
+        # what these were found with changes if the pupils still do
+        self.slopes = None
+        for run in self.runs:
+            run.slopes = None
+        return start
+
     def build(self, d: _Numbers) -> list[_Built]:
         """One random build at each position that is measured. A lens that
         cannot be focused at one, where it has one focus, has no value at
@@ -1574,7 +1598,7 @@ def _compensated(
     position) with their compensators where they are best, and these."""
     if not focus.shared:
         for w in waves:
-            yield _compensate(rows(w), w.G, limits)
+            yield _compensate(rows(w), w.G, limits, w.start)
         return
     # one position's rows at a time: they are the bulk of the memory
     n = len(focus.limits)
@@ -1736,11 +1760,10 @@ def analyze(
         lens, tolerances, compensators, metric, rings, configuration, configurations
     )
     focus, waves = builds.focus, []
-    if focus.shared:
-        # Not each position is then at its own best focus, where a small error
-        # of the focus would not matter: start from the exact one.
-        focus.start = builds.refocus_together(np.zeros(len(tolerances)))
-        builds.slopes = None  # the pupils may still change
+    # The wavefront is taken as linear in the compensators, which holds near
+    # the exact best focus of the nominal lens and not where it needs a large
+    # refocus: start from there.
+    focus.start = builds.best_focus()
     for run, name, columns in zip(builds.runs, builds.names, focus.columns):
         with _named(name):
             waves.append(
@@ -1984,6 +2007,7 @@ class _Part:
             _A=waves.A,
             _B=waves.B,
             _G=waves.G,
+            _start=waves.start,
             _limits=[c.limit for c in self.run.compensators],
             _tolerances=tolerances,
         )

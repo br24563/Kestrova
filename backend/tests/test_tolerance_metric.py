@@ -187,12 +187,13 @@ class TestMetric:
 # =============================================================================
 
 
-#: The doublet with its starting tolerances, by the version before.
+#: The doublet with its starting tolerances, from the exact best focus of the
+#: nominal lens (from a focus of 0, as before, all agree to 1e-5).
 FROZEN = {
-    "nominal": 0.08191075874204096,
-    "mean": 0.08339362673822526,
-    "std": 0.003925440529628831,
-    "rss": 0.008744645785088795,
+    "nominal": 0.08191075875826567,
+    "mean": 0.08339366748662164,
+    "std": 0.003925424592777868,
+    "rss": 0.008744611844099984,
 }
 
 
@@ -207,7 +208,7 @@ class TestDefault:
         assert x == tl.monte_carlo(lens, TOLERANCES, trials=3, metric=RMS_WAVEFRONT)
 
     def test_values_from_before(self):
-        """Of version 47fb29c, with the starting tolerances."""
+        """With the starting tolerances."""
         lens = doublet()
         a = tl.analyze(lens, tl.default_tolerances(lens))
         assert a.nominal_rms == pytest.approx(FROZEN["nominal"], rel=1e-9)
