@@ -7,6 +7,11 @@
  * predicted distribution over random builds and the yield. "Check with Monte
  * Carlo" traces and refocuses real random builds to confirm the prediction; a
  * budget gives the limit each tolerance may have.
+ *
+ * A zoom lens is toleranced at all its positions together, as one lens with
+ * one set of errors, or at the one shown. The results are then of the lens as
+ * a whole, which is as good as its worst position, or of a position chosen in
+ * the table of positions.
  */
 
 import { useState } from "react";
@@ -126,8 +131,16 @@ function Failures({ failures }: { failures: BuildFailure[] }) {
 interface Props {
   lens: LensData;
   displayUnit: LengthUnit;
-  /** Configuration toleranced (0-based) for a multi-configuration lens. */
+  /** Configuration shown (0-based) of a multi-configuration lens. */
   configuration?: number;
+}
+
+/** What an analysis was run with, for its Monte Carlo check. */
+interface Settings {
+  compensators: LensCompensator[];
+  metric: ToleranceMetric;
+  configuration: number;
+  configurations: "all" | null;
 }
 
 export function LensTolerancePanel({
@@ -137,27 +150,45 @@ export function LensTolerancePanel({
 }: Props) {
   const [tolerances, setTolerances] = useState<LensTolerance[] | null>(null);
   const [metric, setMetric] = useState<ToleranceMetric>(DEFAULT_METRIC);
+  const names = lens.configuration_names ?? [];
+  const [together, setTogether] = useState(true);
+  const all = together && names.length > 1;
+  const [refocused, setRefocused] = useState<"once" | "each">("once");
   const [compLimit, setCompLimit] = useState("");
   const [trials, setTrials] = useState("20000");
   const [budget, setBudget] = useState("");
   const [mcTrials, setMcTrials] = useState("50");
-  const [result, setResult] = useState<LensToleranceResult | null>(null);
-  const [mc, setMc] = useState<LensMonteCarloResult | null>(null);
+  // of the lens, or as a whole over its zoom positions
+  const [whole, setWhole] = useState<LensToleranceResult | null>(null);
+  const [wholeMc, setWholeMc] = useState<LensMonteCarloResult | null>(null);
+  const [ran, setRan] = useState<Settings | null>(null);
+  /** The zoom position whose results are shown (null: the lens as a whole). */
+  const [viewed, setViewed] = useState<number | null>(null);
   const [busy, setBusy] = useState<"defaults" | "run" | "mc" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const unit = LENGTH_UNIT_LABELS[displayUnit];
 
-  const compensators = (): LensCompensator[] => {
+  const settings = (): Settings => {
     const v = Number(compLimit);
-    return [
-      {
-        kind: "back_focus",
-        limit:
-          compLimit.trim() !== "" && Number.isFinite(v) && v > 0
-            ? toMeters(v, displayUnit)
-            : null,
-      },
-    ];
+    const focus: LensCompensator = {
+      kind: "back_focus",
+      limit:
+        compLimit.trim() !== "" && Number.isFinite(v) && v > 0
+          ? toMeters(v, displayUnit)
+          : null,
+    };
+    if (all) focus.per_position = refocused === "each";
+    const at = metric.configuration;
+    return {
+      compensators: [focus],
+      // a metric can be of one position only while others are toleranced too
+      metric:
+        at == null || (all && at < names.length)
+          ? metric
+          : { ...metric, configuration: null },
+      configuration,
+      configurations: all ? "all" : null,
+    };
   };
 
   const run = async <T,>(
@@ -182,50 +213,72 @@ export function LensTolerancePanel({
     );
     if (out) {
       setTolerances(out.tolerances);
-      setResult(null);
-      setMc(null);
+      setWhole(null);
+      setWholeMc(null);
     }
   };
 
   const analyse = async () => {
     const n = parseInt(trials, 10);
     const b = Number(budget);
+    const chosen = settings();
     const out = await run("run", () =>
-      toleranceLens(lens, tolerances, compensators(), {
+      toleranceLens(lens, tolerances, chosen.compensators, {
         trials: Number.isFinite(n) && n >= 100 ? n : 20000,
         rssBudget:
           budget.trim() !== "" && Number.isFinite(b) && b > 0
             ? fromDisplayValue(metric.kind, b, displayUnit)
             : null,
         configuration,
-        metric,
+        configurations: chosen.configurations,
+        metric: chosen.metric,
       }),
     );
     if (out) {
-      setResult(out);
-      setMc(null);
+      setWhole(out);
+      setWholeMc(null);
+      setRan(chosen);
+      setViewed(null);
     }
   };
 
   const monteCarlo = async () => {
     const n = parseInt(mcTrials, 10);
+    // the check is of what was analysed, whatever has been changed since
+    const same = ran ?? settings();
     const out = await run("mc", () =>
       monteCarloLens(
         lens,
         tolerances,
-        compensators(),
+        same.compensators,
         Number.isFinite(n) && n > 0 ? Math.min(n, 500) : 50,
-        configuration,
-        result?.metric ?? metric,
+        same.configuration,
+        whole?.metric ?? same.metric,
+        same.configurations,
       ),
     );
-    if (out) setMc(out);
+    if (out) setWholeMc(out);
   };
 
   const setTol = (k: number, patch: Partial<LensTolerance>) =>
     setTolerances(
       (tolerances ?? []).map((t, i) => (i === k ? { ...t, ...patch } : t)),
     );
+
+  const positions = whole?.positions ?? [];
+  const nameOf = (k: number) =>
+    positions.find((p) => p.configuration === k)?.name ??
+    names[k] ??
+    String(k + 1);
+  const isViewed = (p: { configuration?: number }) =>
+    p.configuration === viewed;
+  const result = positions.find(isViewed) ?? whole;
+  const mc =
+    viewed === null ? wholeMc : (wholeMc?.positions?.find(isViewed) ?? null);
+  // values of different positions that have no direction do not compare: the
+  // lens as a whole then has the largest departure from nominal
+  const departures =
+    positions.length > 0 && viewed === null && whole?.better === "nominal";
 
   const ranked = result
     ? [...result.sensitivities].sort((a, b) => b.loss - a.loss)
@@ -241,7 +294,9 @@ export function LensTolerancePanel({
   const inUnits = measuredUnit && ` ${measuredUnit}`;
   const reached = (share: string) =>
     result?.better === "nominal"
-      ? `${share} of builds within ±`
+      ? departures
+        ? `${share} of builds within ± of nominal`
+        : `${share} of builds within ±`
       : `${share} of builds ${result?.better === "larger" ? "≥" : "≤"}`;
   const limits = [
     measured.minimum != null && `≥ ${show(measured.minimum)}${inUnits}`,
@@ -273,7 +328,7 @@ export function LensTolerancePanel({
       });
     }
     for (const limit of [measured.minimum, measured.maximum])
-      if (limit != null)
+      if (limit != null && !departures)
         out.push({
           label: "Limit",
           color: "#dc2626",
@@ -293,6 +348,76 @@ export function LensTolerancePanel({
           field; solves and pickups frozen
         </span>
       </div>
+
+      {names.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2 mb-2 text-gray-600">
+          <label
+            className="flex items-center gap-1"
+            title="All positions: every build has the same errors at each, and passes only if it does at all of them"
+          >
+            Positions
+            <select
+              aria-label="Positions toleranced"
+              value={together ? "all" : "one"}
+              onChange={(e) => setTogether(e.target.value === "all")}
+              className="py-0.5 border border-gray-200 rounded bg-white"
+            >
+              <option value="all">All {names.length}, as one lens</option>
+              <option value="one">
+                Only the one shown ({names[configuration]})
+              </option>
+            </select>
+          </label>
+          {all && (
+            <>
+              <label
+                className="flex items-center gap-1"
+                title="Once: the focus is adjusted when the lens is built and stays as it zooms. At each: the lens is focused again at every position, by an autofocus or by hand"
+              >
+                Focus is set
+                <select
+                  aria-label="Focus is set"
+                  value={refocused}
+                  onChange={(e) =>
+                    setRefocused(e.target.value as "once" | "each")
+                  }
+                  className="py-0.5 border border-gray-200 rounded bg-white"
+                >
+                  <option value="once">once for all positions</option>
+                  <option value="each">at each position</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-1">
+                Measured at
+                <select
+                  aria-label="Metric position"
+                  value={
+                    metric.configuration != null &&
+                    metric.configuration < names.length
+                      ? String(metric.configuration)
+                      : ""
+                  }
+                  onChange={(e) => {
+                    const at = e.target.value;
+                    setMetric((m) => ({
+                      ...m,
+                      configuration: at === "" ? null : Number(at),
+                    }));
+                  }}
+                  className="py-0.5 border border-gray-200 rounded bg-white"
+                >
+                  <option value="">every position</option>
+                  {names.map((name, k) => (
+                    <option key={k} value={k}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="mb-2">
         <ToleranceMetricSettings
@@ -455,22 +580,102 @@ export function LensTolerancePanel({
           <p className="font-medium text-gray-700" data-testid="metric-name">
             {metricName(measured)}
             {measuredUnit && ` (${measuredUnit})`}
+            {measured.configuration != null &&
+              viewed === null &&
+              `, ${nameOf(measured.configuration)}`}
+            {viewed !== null && `, ${nameOf(viewed)}`}
           </p>
-          {!!result.reduced_fields?.length && (
-            <p className="text-amber-700" role="note">
-              The lens does not pass the whole pupil at field
-              {result.reduced_fields.length > 1 ? "s " : " "}
-              {result.reduced_fields.join(", ")}: these results are for the part
-              it passes.
-            </p>
+          {positions.length > 0 && whole && (
+            <table aria-label="Results by position">
+              <thead className="text-gray-600">
+                <tr>
+                  <th className="pr-3 text-left font-medium">Position</th>
+                  <th className="pr-3 text-right font-medium">Nominal</th>
+                  <th className="pr-3 text-right font-medium">Mean ± std</th>
+                  <th className="pr-3 text-right font-medium">84 %</th>
+                  {whole.predicted.yield !== null && (
+                    <th className="pr-3 text-right font-medium">Yield</th>
+                  )}
+                  <th className="text-left font-medium">Worst tolerance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[whole, ...positions].map((p) => {
+                  const k = p === whole ? null : (p.configuration ?? null);
+                  const worst = p.sensitivities.reduce<
+                    (typeof p.sensitivities)[number] | null
+                  >((a, b) => (a && a.loss >= b.loss ? a : b), null);
+                  return (
+                    <tr
+                      key={k ?? "whole"}
+                      className={k === viewed ? "bg-optical-50" : ""}
+                    >
+                      <td className="pr-3">
+                        <button
+                          onClick={() => setViewed(k)}
+                          aria-pressed={k === viewed}
+                          className="text-optical-700 hover:underline"
+                          title={
+                            k === null
+                              ? "The lens as a whole: as good as its worst position"
+                              : "Show the results at this position"
+                          }
+                        >
+                          {k === null ? "All positions" : nameOf(k)}
+                        </button>
+                      </td>
+                      <td className="whitespace-nowrap pr-3 text-right font-mono">
+                        {k === null && whole.better === "nominal"
+                          ? "—"
+                          : show(p.nominal)}
+                      </td>
+                      <td className="whitespace-nowrap pr-3 text-right font-mono">
+                        {show(p.predicted.mean)} ± {show(p.predicted.std)}
+                      </td>
+                      <td className="whitespace-nowrap pr-3 text-right font-mono">
+                        {show(p.predicted.percentiles["84.13"])}
+                      </td>
+                      {whole.predicted.yield !== null && (
+                        <td className="whitespace-nowrap pr-3 text-right font-mono">
+                          {p.predicted.yield !== null &&
+                            percent(p.predicted.yield)}
+                        </td>
+                      )}
+                      <td className="font-mono text-gray-500">
+                        {worst?.tolerance}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          {[result, ...(viewed === null ? positions : [])].map(
+            (p) =>
+              !!p.reduced_fields?.length && (
+                <p
+                  key={p.configuration ?? "whole"}
+                  className="text-amber-700"
+                  role="note"
+                >
+                  The lens does not pass the whole pupil at field
+                  {p.reduced_fields.length > 1 ? "s " : " "}
+                  {p.reduced_fields.join(", ")}
+                  {p.configuration !== undefined &&
+                    ` (${nameOf(p.configuration)})`}
+                  : these results are for the part it passes.
+                </p>
+              ),
           )}
           <div className="flex flex-wrap gap-6">
             <table>
               <tbody>
-                <tr>
-                  <td className="pr-3 text-gray-600">Nominal</td>
-                  <td className="font-mono">{show(result.nominal)}</td>
-                </tr>
+                {!departures && (
+                  <tr>
+                    <td className="pr-3 text-gray-600">Nominal</td>
+                    <td className="font-mono">{show(result.nominal)}</td>
+                  </tr>
+                )}
                 {PCT_LABELS.map(([key, label]) => (
                   <tr key={key}>
                     <td className="pr-3 text-gray-600">{reached(label)}</td>
@@ -501,11 +706,15 @@ export function LensTolerancePanel({
             </table>
             {result.compensators.map((c) => (
               <div
-                key={c.compensator}
+                key={`${c.compensator}-${c.configuration}`}
                 className="text-gray-600"
                 data-testid="refocus"
               >
-                <div className="font-medium">Refocus ({c.compensator})</div>
+                <div className="font-medium">
+                  Refocus ({c.compensator}
+                  {c.configuration === null && ", once for all positions"}
+                  {c.configuration != null && `, ${nameOf(c.configuration)}`})
+                </div>
                 {c.nominal !== undefined && (
                   <div title="Best focus of the nominal lens relative to the image plane">
                     nominal {fromMeters(c.nominal, displayUnit).toPrecision(3)}{" "}
@@ -631,6 +840,7 @@ export function LensTolerancePanel({
             series={curves(result)}
             xLabel={
               PROPERTY_LABELS[measured.kind] +
+              (departures ? ", largest departure from nominal" : "") +
               (measuredUnit && ` (${measuredUnit})`)
             }
             yLabel={
@@ -652,6 +862,14 @@ export function LensTolerancePanel({
             <thead className="text-gray-600">
               <tr>
                 <th className="text-left font-medium">Tolerance</th>
+                {positions.length > 0 && viewed === null && (
+                  <th
+                    className="text-left font-medium"
+                    title="Where the tolerance does most harm: the changes are those there"
+                  >
+                    Worst at
+                  </th>
+                )}
                 <th className="text-right font-medium">± Limit</th>
                 <th className="text-right font-medium">Change at +</th>
                 <th className="text-right font-medium">Change at −</th>
@@ -670,6 +888,11 @@ export function LensTolerancePanel({
                         {r.tolerance}
                       </span>
                     </td>
+                    {r.configuration !== undefined && (
+                      <td className="text-gray-600">
+                        {nameOf(r.configuration)}
+                      </td>
+                    )}
                     <td className="text-right font-mono">
                       {Number(
                         limitToDisplay(

@@ -760,12 +760,15 @@ export interface LensCompensator {
   kind: "back_focus" | "thickness";
   surface?: number | null;
   limit?: number | null; // m
+  /** Set anew at each zoom position toleranced, not once for all. */
+  per_position?: boolean;
 }
 
 /**
  * What tolerancing measures (mirrors optics/tolerance_metric.py): a target at
  * one field, or its average or worst value over the field table, and the
- * limits (SI units) a build must keep to pass.
+ * limits (SI units) a build must keep to pass. With `configuration` only that
+ * one of the zoom positions toleranced together is measured.
  */
 export interface ToleranceMetric extends LensTarget {
   over_fields?: "average" | "worst" | null;
@@ -795,6 +798,8 @@ export interface ToleranceSensitivity {
   change_minus: number;
   /** How much worse the metric gets at the worse limit (< 0: better). */
   loss: number;
+  /** Of several zoom positions: the one it harms most, whose numbers these are. */
+  configuration?: number;
 }
 
 /** What a share of the builds reaches, keyed "50.0", "84.13", "97.72",
@@ -802,15 +807,28 @@ export interface ToleranceSensitivity {
  * largest departure from the nominal value. */
 export type TolerancePercentiles = Record<string, number>;
 
+/**
+ * One zoom position, or the lens as a whole over several (`positions`): as
+ * good as its worst position, and passing only where all do. Without a
+ * direction its value is the largest departure from nominal of any position.
+ */
 export interface LensToleranceResult {
   metric: ToleranceMetric;
   better: BetterDirection;
   /** SI unit of the metric's values; "" for a number. */
   units: string;
   nominal: number;
-  /** Entries of the field table measured (from 0), and the values there. */
-  fields: number[];
-  nominal_fields: number[];
+  /** Entries of the field table measured (from 0), and the values there (of
+   * one position, as predicted_fields and vignetting). */
+  fields?: number[];
+  nominal_fields?: number[];
+  /** Zoom positions toleranced together (from 0), and the result of each one
+   * that is measured. */
+  configurations?: number[];
+  positions?: LensToleranceResult[];
+  /** Which position this is, as one of `positions`. */
+  configuration?: number;
+  name?: string;
   sensitivities: ToleranceSensitivity[];
   rss_increase: number;
   predicted: {
@@ -834,9 +852,11 @@ export interface LensToleranceResult {
     relative_difference: number | null;
     poor: boolean;
   } | null;
-  predicted_fields: TolerancePercentiles[];
+  predicted_fields?: TolerancePercentiles[];
   compensators: {
     compensator: string;
+    /** Of several zoom positions: where it is set (null: once for all). */
+    configuration?: number | null;
     nominal?: number; // the nominal lens's own refocus (m)
     mean: number;
     std: number;
@@ -853,6 +873,7 @@ export interface LensToleranceResult {
     limit: number;
     analysed_limit: number;
     extrapolated: boolean;
+    configuration?: number;
   }[];
 }
 
@@ -868,4 +889,8 @@ export interface LensMonteCarloResult {
   mean: number;
   std: number;
   percentiles: TolerancePercentiles;
+  /** Of several zoom positions: the same builds at each. */
+  positions?: LensMonteCarloResult[];
+  configuration?: number;
+  name?: string;
 }

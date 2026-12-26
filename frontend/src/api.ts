@@ -726,6 +726,8 @@ export async function toleranceLens(
     trials?: number;
     rssBudget?: number | null;
     configuration?: number;
+    /** Zoom positions with the same errors (null = `configuration` alone). */
+    configurations?: "all" | number[] | null;
     metric?: ToleranceMetric | null;
   } = {},
 ): Promise<LensToleranceResult> {
@@ -738,6 +740,7 @@ export async function toleranceLens(
       trials: options.trials ?? 20000,
       rss_budget: options.rssBudget ?? null,
       configuration: options.configuration ?? 0,
+      configurations: options.configurations ?? null,
       metric: options.metric ?? null,
     },
     "run tolerance analysis",
@@ -752,10 +755,19 @@ export async function monteCarloLens(
   trials: number = 50,
   configuration: number = 0,
   metric: ToleranceMetric | null = null,
+  configurations: "all" | number[] | null = null,
 ): Promise<LensMonteCarloResult> {
   return postJson(
     "/lens/tolerance/monte-carlo",
-    { lens, tolerances, compensators, trials, configuration, metric },
+    {
+      lens,
+      tolerances,
+      compensators,
+      trials,
+      configuration,
+      configurations,
+      metric,
+    },
     "run Monte Carlo tolerance check",
   );
 }
