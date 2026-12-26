@@ -24,8 +24,9 @@ Project files are now **format 3**; 0.7.1 and earlier do not open them.
   whatever is measured. Surfaces keep the prescription's numbers in targets
   and in Python code when an element is tilted or decentred.
 - MTFs of lenses with manufacturing errors agree with Optiland within 1e-4
-  (VALIDATION.md). Measuring an MTF takes a few times as long as the RMS
-  wavefront.
+  (VALIDATION.md). Measuring an MTF is slower: on a 19-surface aspheric lens
+  with 97 tolerances 1 minute at one field and 2.5 minutes at the worst of
+  the fields, with the 20 exact builds, against 8 s for the RMS wavefront.
 - The tolerance table is ranked by how much worse each tolerance makes the
   metric. A tolerance that only improves it no longer ranks high.
 - Scripts: `lens.tolerance(metric=...)` and `lens.monte_carlo(...)`.
