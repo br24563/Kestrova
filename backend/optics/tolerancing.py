@@ -1008,8 +1008,6 @@ class _Run:
     def build(self, d: _Numbers) -> _Built:
         """(metric, compensators, why it has no value) of one random build."""
         try:
-            if self.metric.is_rms_wavefront:
-                return self._wavefront_build(d)
             z = self.refocus(d)
         except ValueError as e:
             return math.nan, [], str(e)
@@ -1027,39 +1025,6 @@ class _Run:
         if not math.isfinite(value):
             return math.nan, [], "The metric is not a finite number"
         return value, z.tolist(), ""
-
-    def _wavefront_build(self, d) -> _Built:
-        """:meth:`build` for the RMS wavefront: its compensators by a search."""
-        from scipy.optimize import minimize, minimize_scalar
-
-        why = [""]
-
-        def rms(z):
-            try:
-                r = self.residuals(d, z)
-            except ValueError as e:
-                why[0] = str(e)
-                return math.inf
-            return _norm(r)
-
-        compensators = self.compensators
-        bounds = [(-(c.limit or 1e-2), c.limit or 1e-2) for c in compensators]
-        if len(compensators) == 1:
-            res = minimize_scalar(
-                lambda z: rms([z]),
-                bounds=bounds[0],
-                method="bounded",
-                options={"xatol": 1e-9},
-            )
-            z, v = [float(res.x)], float(res.fun)
-        elif compensators:
-            res = minimize(
-                rms, np.zeros(len(compensators)), bounds=bounds, method="L-BFGS-B"
-            )
-            z, v = [float(x) for x in res.x], float(res.fun)
-        else:
-            z, v = [], rms([])
-        return (v, z, "") if math.isfinite(v) else (math.nan, [], why[0])
 
 
 def _weights_of(state: LensState, used: Sequence[Optional[int]]) -> np.ndarray:

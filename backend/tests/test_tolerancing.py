@@ -265,6 +265,25 @@ class TestFastAnalysis:
         assert a.compensators[0]["max_abs"] <= 1e-5 + 1e-15
 
 
+class TestLargeRefocus:
+    """Where the image plane was put must not matter when it is refocused."""
+
+    def test_a_free_compensator_has_no_hidden_limit(self):
+        """An ideal lens 15 mm out of focus: every exact build moves the
+        image to the focus, less the error of the distance to it."""
+        lens = LensData(
+            surfaces=[LensSurface(surface_type="paraxial", focal_length=0.1, is_stop=True,
+                                  semi_diameter=0.005, thickness=0.085)],
+            object_distance=None, field_angle=0.0, wavelengths=[WL],
+            analysis_settings={"wavelength": WL},
+        )
+        t = tl.Tolerance(kind="DLT", surface=0, limit=1e-3)
+        mc = tl.monte_carlo(lens, [t], trials=5, rings=3)
+        errors = np.random.default_rng(0).uniform(-1e-3, 1e-3, 5)
+        np.testing.assert_allclose(np.ravel(mc["compensation"]), 0.015 - errors, atol=1e-7)
+        assert max(mc["values"]) < 1e-4
+
+
 class TestDistributionsAndDefaults:
 
     @pytest.mark.parametrize("dist,std", [("uniform", 1 / math.sqrt(3)),
