@@ -243,18 +243,18 @@ The same manufacturing errors applied to Optiland 0.7.0's own surfaces (radius, 
 
 | Lens | Errors | Largest change of the MTF | Worst difference | All errors at once | Refocus (mm) | |
 | --- | --- | --- | --- | --- | --- | --- |
-| geiser-triplet | 9 | 0.55 | 2.8e-06 | 1.7e-06 | 2.9e-07 | pass |
+| geiser-triplet | 9 | 0.55 | 2.9e-06 | 1.7e-06 | 2.9e-07 | pass |
 | petzval-kidger | 7 | 0.64 | 4.0e-07 | 7.5e-05 | 1.9e-07 | pass |
 | us8154801-ex1, 3 positions | 7 | 0.17 | 1.9e-06 | 3.0e-07 | 3.4e-08 | pass |
 | us8154801-ex1, one focus for all | 7 |  |  | 1.5e-07 | 1.6e-08 | pass |
 
 An error large enough to take most of the MTF of us8154801-ex1 at one position: the traced build differs by 5.6e-09, and the sensitivity table, an estimate there, by 2.0e-06 (threshold 0.0001): pass.
 
-What the quick estimate gives for one build, against Optiland's lens with the same errors: two at once, not refocused, and all at once, refocused. Without cross terms each error acts as if it were alone (sagittal MTF only).
+What the quick estimate gives for one build, against Optiland's lens with the same errors: two at once, not refocused, and all at once, refocused. Without cross terms each error acts as if it were alone.
 
 | Lens | Two errors: worst difference | Without cross terms | All errors: worst difference | Without cross terms | |
 | --- | --- | --- | --- | --- | --- |
-| geiser-triplet | 7.6e-06 (threshold 0.0001) | 9.5e-04 | 8.2e-05 (threshold 0.0002) | 4.0e-03 | pass |
+| geiser-triplet | 7.6e-06 (threshold 0.0001) | 1.8e-03 | 8.2e-05 (threshold 0.0002) | 4.0e-03 | pass |
 | petzval-kidger | 1.1e-05 (threshold 0.0001) | 1.1e-03 | 9.7e-05 (threshold 0.0002) | 5.3e-03 | pass |
 | us8154801-ex1 | 1.6e-05 (threshold 0.0001) | 3.2e-04 | 1.5e-03 (threshold 0.002) | 3.6e-02 | pass |
 

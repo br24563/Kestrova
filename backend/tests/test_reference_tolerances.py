@@ -155,10 +155,7 @@ def compare(lens_id: str) -> dict:
                     moved = one["compensation"][0][0] * 1e3
                     worse(f"focus{way}", moved - together["image_mm"])
             for name, some, moving, exact in builds:
-                ways_of = {"": {}}
-                if kind == "mtf_sagittal":  # one direction shows it
-                    ways_of[" without"] = {"cross_terms": False}
-                for way, options in ways_of.items():
+                for way, options in (("", {}), (" without", {"cross_terms": False})):
                     found = estimate_of_build(some, lens, metric, moving, **options)
                     for value, mtf in zip(found, exact, strict=True):
                         worse(f"{name}{way}", value - mtf[i][j])
