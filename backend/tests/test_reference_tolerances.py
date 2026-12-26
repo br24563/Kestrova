@@ -132,6 +132,7 @@ def compare(lens_id: str) -> dict:
                 metric=metric,
                 check=0,
                 configurations="all",
+                cross_terms=False,  # the table is of one error at a time
             )
             ours = a.positions if zoom else [a]
             for one, cases in zip(ours, theirs, strict=True):
@@ -155,7 +156,7 @@ def compare(lens_id: str) -> dict:
                     worse(f"focus{way}", moved - together["image_mm"])
             for name, some, moving, exact in builds:
                 ways_of = {"": {}}
-                if j == 1:  # one direction shows it
+                if kind == "mtf_sagittal":  # one direction shows it
                     ways_of[" without"] = {"cross_terms": False}
                 for way, options in ways_of.items():
                     found = estimate_of_build(some, lens, metric, moving, **options)

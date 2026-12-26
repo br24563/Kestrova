@@ -604,7 +604,7 @@ def tolerances_section() -> list[str]:
         "",
         "What the quick estimate gives for one build, against Optiland's lens with the "
         "same errors: two at once, not refocused, and all at once, refocused. Without "
-        "cross terms each error acts as if it were alone (tangential MTF only).",
+        "cross terms each error acts as if it were alone (sagittal MTF only).",
         "",
         "| Lens | Two errors: worst difference | Without cross terms | "
         "All errors: worst difference | Without cross terms | |",
