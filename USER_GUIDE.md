@@ -147,15 +147,31 @@ network. So:
 
 **Analyse with default tolerances** gives the lens's tolerance budget:
 
+- **Measure:** what the analysis is of. The RMS wavefront over the whole
+  field is the start; choose an MTF and its frequency, or any other property
+  a merit operand can be on, at one field, averaged over the fields or at the
+  worst one. For fields on both sides of the axis to count when elements tilt
+  or decentre, enter both in the field table.
+- **Passes if:** the least or largest value a build may have. The analysis
+  then gives the **Yield**.
 - **Default tolerances:** for each element, power in fringes, thickness,
   index, Abbe number, surface tilt, element decentre and element tilt.
   **Load default tolerances** puts them in the table to edit.
-- **Sensitivity:** how much each tolerance raises the RMS wavefront,
-  with the back-focus compensator (**Refocus limit**).
-- **Predicted distribution:** of the RMS wavefront over many builds
-  (**Builds**), checked against exact Monte Carlo.
-- **Inverse sensitivity:** tolerance limits that fit a **Budget** in
-  waves.
+- **Sensitivity:** how much each tolerance changes what is measured, the
+  worst offender first. Every build is refocused for the least RMS wavefront
+  over the field (**Refocus limit**), also when an MTF is measured.
+- **Predicted distribution:** over many builds (**Builds**). For anything
+  but the RMS wavefront a line says how far the estimate is off on 20 builds
+  traced exactly. Where it says the estimate is poor, go by the next item.
+- **Check with Monte Carlo:** traces and refocuses real random builds, and
+  counts the yield. Builds that cannot be measured are listed with the reason
+  and do not pass.
+- **Inverse sensitivity:** tolerance limits that fit a **Budget**, in the
+  units of what is measured.
+
+A Python target has to be approved first, as in the merit function. An MTF
+takes a few times as long as the RMS wavefront: from half a minute for a
+triplet to a few minutes for a long lens at its worst field.
 
 If the lens cannot pass the whole pupil at some fields, a note names them:
 their results are for the part of the pupil it passes. An error that names a

@@ -396,7 +396,20 @@ catalog glass map. It may also be a glass of the user's imported catalogs
 Fast tolerancing in the manner of Code V's TOR.
 
 `{ "lens", "tolerances": [...], "compensators": [...], "trials": 20000,
-"rings": 6, "seed": 0, "rss_budget": 0.05 }`
+"rings": 6, "seed": 0, "rss_budget": 0.05, "metric": {...}, "check": null }`
+
+`metric` is what is measured. Default: the RMS wavefront error over the
+whole field, `{"kind": "wavefront_rms", "over_fields": "average"}`. It takes
+the settings of a merit target (`kind`, `field`, `frequency`, `surface`, ...),
+except `configuration`, and:
+
+- `over_fields`: `"average"` (by the field weights; RMS values as a root mean
+  square) or `"worst"`, instead of `field`;
+- `minimum`, `maximum`: a build passes within them (SI units).
+
+Example: `{"kind": "mtf_average", "frequency": 50, "over_fields": "worst",
+"minimum": 0.3}`. `check` is how many builds are traced exactly to compare
+the estimate with (default 20; 0 for the default metric without limits).
 
 Tolerances use Code V's names:
 
@@ -416,18 +429,28 @@ Each tolerance takes a `limit` (±) and a `distribution`: `uniform`,
 `tolerances`, the starting set from `/api/lens/tolerance/defaults` is used.
 
 Compensators: `{"kind": "back_focus"}` (the default) or `{"kind":
-"thickness", "surface": i}`, with an optional `limit`.
+"thickness", "surface": i}`, with an optional `limit`. They minimise the RMS
+wavefront error over the field, whatever the metric.
 
-Returns, all in waves:
+Returns, in the metric's SI `units` (`"waves"`, `"m"`, `"rad"` or `""`):
 
-- `nominal_rms` and `nominal_field_rms`: RMS wavefront error with piston and
-  tilt removed, over the fields and wavelengths with their weights;
-- `sensitivities`: the traced, compensated RMS at +limit and -limit for
-  each tolerance;
-- `rss_increase`;
-- `predicted`: mean, std, the 50 / 84.13 / 97.72 / 99.87 % percentiles and
-  the cumulative curve, from Monte Carlo on a fitted model of the wavefront
-  that is quadratic in each tolerance and linear in the compensators;
+- `metric`, and `better`: `"larger"`, `"smaller"`, or `"nominal"` when any
+  departure from the nominal value is a loss;
+- `nominal`, and `nominal_fields` at the field-table entries `fields` (from
+  0);
+- `sensitivities`: for each tolerance the traced, compensated metric at
+  +limit and -limit (`plus`, `minus`), its change (`change_plus`,
+  `change_minus`), and `loss`, how much worse it gets at the worse one;
+- `rss_increase`: the root of the sum of squares of the larger changes;
+- `predicted`: `mean`, `std`, the 50 / 84.13 / 97.72 / 99.87 % `percentiles`
+  (the value that share of the builds does at least as well as; for
+  `"nominal"` its largest departure), the `cumulative` curve
+  (`probability`, `values`) and the `yield` (null without limits), from Monte
+  Carlo on a fitted model that is quadratic in each tolerance;
+- `check`: the estimate against the builds traced exactly: `builds`,
+  `failed`, `failures` (`reason`, `builds`), `mean_difference`,
+  `rms_difference`, `relative_difference` (of the spread) and `poor`. Null
+  when not checked;
 - `predicted_fields`, and for each compensator its `nominal` value (the
   nominal lens's own refocus: its best focus need not be the image plane),
   the `mean`, `std` and `max_abs` over the builds, and `max_change`, the
@@ -435,17 +458,24 @@ Returns, all in waves:
 - `vignetting`: the vignetting factors `[vux, vlx, vuy, vly]` of the pupil
   used for each field, and `reduced_fields`: the numbers (from 1) of the
   fields whose pupil was reduced because the lens does not pass all of it;
-- with `rss_budget`, `inverse_limits`: the limit at which each tolerance
-  alone uses an equal share of the budget.
+- with `rss_budget` (in `units`), `inverse_limits`: the limit at which each
+  tolerance alone uses an equal share of the budget.
 
-Solves and pickups are frozen before tolerancing.
+For the default metric the names from before stay too: `nominal_rms`,
+`nominal_field_rms`, `rms_plus`, `rms_minus`, `cumulative.rms`.
+
+Solves and pickups are frozen before tolerancing. A Python target that is
+not approved gets a 403.
 
 #### POST /api/lens/tolerance/monte-carlo
 
 Same inputs (`trials` ≤ 500). An exact reference: each trial is perturbed
-and traced, and its compensators are re-optimized. Returns the RMS of every
-trial, the mean, std and percentiles, the compensation applied, and
-`vignetting` and `reduced_fields` as above.
+and traced, its compensators are re-optimized, and the `metric` evaluated.
+Returns `values` (for the default metric also as `rms`), `mean`, `std` and
+`percentiles` of the `trials` builds that have a value, how many have none
+(`failed_trials`, with their `failures`), the `yield` of all builds, those
+included, with its 95 % interval `yield_range`, the `compensation` applied,
+and `vignetting` and `reduced_fields` as above.
 
 #### POST /api/lens/tolerance/defaults
 

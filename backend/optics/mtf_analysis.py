@@ -755,8 +755,9 @@ class OverlapSampling:
     ) -> "OverlapSampling":
         """The sampling for this lens and field, and wavefronts of up to
         ``pv_waves`` peak to valley (or its own, if that is larger): good to
-        1e-4 where a fit of the highest order is, and for wavefronts of up to
-        6 waves. Raises PupilBlocked where a ray fails."""
+        1e-4 where a fit of the highest order is and the wavefront differs by
+        up to 15 waves across the shift of the pupil. Raises PupilBlocked
+        where a ray fails."""
         orders, own = [], 0.0
         for wl in system.wavelengths:
             pupil = _Pupil(system, wl, f.hx, f.hy, f.vignetting)
