@@ -237,7 +237,10 @@ class TestFastAnalysis:
         assert a.compensators[0]["max_abs"] > 0
 
     def test_inverse_limits_meet_the_budget(self, setup):
-        lens, tols, a = setup
+        """Recomputed from the model's arrays, which without cross terms are
+        all of it (with them: tests/test_tolerance_pairs.py, on traced builds)."""
+        lens, tols, _ = setup
+        a = tl.analyze(lens, tols, rings=4, trials=100, cross_terms=False)
         budget = 0.02
         share = budget / math.sqrt(len(tols))
         for k, row in enumerate(tl.inverse_limits(a, budget)[:4]):

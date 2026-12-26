@@ -43,21 +43,27 @@ limit that alone costs much of the pupil is an error naming the tolerance.
 
 The fast analysis traces each tolerance at +limit and -limit and the
 compensators by central differences, which gives a model of the wavefront
-residual vector r: r(d, z) = r0 + sum_k (a_k d_k + b_k d_k^2) + G z,
-quadratic in each tolerance (cross terms between tolerances neglected) and
-linear in the compensators. Compensators are set by least squares within
-their limits. The sensitivity table uses the traced wavefronts at the
+residual vector r, to second order in the tolerances d and the compensators z:
+r(d, z) = r0 + sum_k (a_k d_k + b_k d_k^2) + sum_{j<k} c_jk d_j d_k + G z +
+sum_k d_k F_k z + z H z / 2. The cross terms c, F and H are those of all
+pairs: they come from the rays of the lens with each error alone, by the
+theory in :mod:`optics.tolerance_pairs`, and no pair is traced or picked. A
+tolerance to which that theory does not apply has none
+(``without_cross_terms`` names it). Compensators are set by least squares
+within their limits. The sensitivity table uses the traced wavefronts at the
 limits; the statistics come from Monte Carlo on the model, which needs no
-further tracing. :func:`monte_carlo` is the reference: it perturbs, traces
-and re-optimizes the compensators exactly for every trial.
+further tracing. :func:`monte_carlo` is the reference: it perturbs, traces and
+re-optimizes the compensators exactly for every trial.
 
 For another metric the lens is traced again at every limit, with the
 compensators where that model puts them, and what is interpolated in the same
 way is not the metric but numbers that follow the errors smoothly and give it
 (:mod:`optics.tolerance_metric`): the phases of the MTF's overlap integral,
-the ray errors of a spot, and the value itself of anything else. The
-estimate is then compared with some builds traced exactly (``check``), and
-says so when it is poor.
+the ray errors of a spot, and the value itself of anything else. The first two
+get their cross terms from the wavefront's. Of a value itself, some random
+builds tell whether it needs any, and which errors take part; the lens is then
+traced with the pairs of those. The estimate is then compared with some builds
+traced exactly (``check``), and says so when it is poor.
 
 A zoom lens can be toleranced at several positions in one run
 (``configurations``). An error is one of the lens: the same number of fringes
@@ -85,7 +91,17 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Iterator, Literal, Optional, Sequence, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Iterable,
+    Iterator,
+    Literal,
+    Optional,
+    Sequence,
+    Union,
+)
 
 import numpy as np
 from pydantic import BaseModel, Field, model_validator
@@ -116,7 +132,16 @@ from .models import FieldPoint
 from .mtf_analysis import PupilBlocked
 from .pupil import vignetted_pupil
 from .targets import LensState
-from .tolerance_metric import RMS_WAVEFRONT, Response, ToleranceMetric, responses
+from .tolerance_metric import (
+    RMS_PROPERTIES,
+    RMS_WAVEFRONT,
+    Response,
+    ToleranceMetric,
+    responses,
+)
+
+if TYPE_CHECKING:
+    from .tolerance_pairs import PairTerms, ValueTerms
 
 ToleranceKind = Literal[
     "DLF",
@@ -801,6 +826,8 @@ class ToleranceAnalysis:
     fields: list = field(default_factory=list)  # entries (from 0) measured
     nominal_fields: list = field(default_factory=list)  # and its value at each
     check: Optional[dict] = None  # the estimate against traced builds
+    #: tolerances that the estimate takes to act without regard to the others
+    without_cross_terms: list = field(default_factory=list)
     #: which zoom position this is, in a run on several, and its name
     configuration: Optional[int] = None
     name: str = ""
@@ -832,6 +859,7 @@ class ToleranceAnalysis:
             "trials": self.trials,
             "vignetting": self.vignetting,
             "reduced_fields": self.reduced_fields,
+            "without_cross_terms": self.without_cross_terms,
         }
         if self.metric.is_rms_wavefront:  # as these were always called
             out["nominal_rms"] = self.nominal_rms
@@ -864,6 +892,7 @@ class ZoomToleranceAnalysis:
     compensators: list  # with their configuration (None: one for all)
     trials: int
     check: Optional[dict] = None
+    without_cross_terms: list = field(default_factory=list)  # at any position
     _losses: _Losses = field(repr=False, default=lambda k, d: [math.nan])
     _tolerances: list = field(repr=False, default_factory=list)
 
@@ -881,6 +910,7 @@ class ZoomToleranceAnalysis:
             "check": self.check,
             "compensators": self.compensators,
             "trials": self.trials,
+            "without_cross_terms": self.without_cross_terms,
             "positions": [p.to_dict() for p in self.positions],
         }
 
@@ -1200,20 +1230,31 @@ class _Focus:
         #: about which wavefronts are taken as linear in them
         self.start = np.zeros(len(self.limits))
 
-    def settle(self, H: np.ndarray, g: np.ndarray) -> np.ndarray:
-        """All numbers of each build, from G'G and (one row a build) G'r,
-        with the residuals r at ``start``."""
-        values, V = np.linalg.eigh(H)
-        keep = values > 1e-14 * values.max()
-        V = V[:, keep]
-        g = g - self.start @ H  # as if at 0, from where the limits count
-        Z = -((g @ V) / values[keep]) @ V.T
-        most = np.array([np.inf if v is None else v for v in self.limits])
-        if len(most) == 1:
-            return np.clip(Z, -most, most)
-        for i in np.flatnonzero(np.any(np.abs(Z) > most, axis=1)):
-            Z[i] = _solve_normal(H, g[i], self.limits)
-        return Z
+
+def _settle(
+    H: np.ndarray,
+    g: np.ndarray,
+    start: np.ndarray,
+    limits: Sequence[Optional[float]],
+) -> np.ndarray:
+    """All numbers of the compensators of each build within +-limits, from
+    its G'G (one for all, or one each) and G'r, with the residuals r where the
+    compensators are at ``start`` (builds, numbers)."""
+    # as if at 0, from where limits count
+    g = g - np.einsum("nij,nj->ni", np.broadcast_to(H, (len(g), *H.shape[1:])), start)
+    most = np.array([np.inf if v is None else v for v in limits])
+    if len(most) == 1:
+        slope = H[:, 0]
+        flat = slope <= 0
+        Z = np.where(flat, 0.0, -g / np.where(flat, 1.0, slope))
+        return np.clip(Z, -most, most)
+    values, V = np.linalg.eigh(np.broadcast_to(H, (len(g), *H.shape[1:])))
+    keep = values > 1e-14 * values.max(axis=1, keepdims=True)
+    inverse = np.where(keep, 1.0 / np.where(keep, values, 1.0), 0.0)
+    Z = -np.einsum("nij,nj->ni", V, np.einsum("nij,ni->nj", V, g) * inverse)
+    for i in np.flatnonzero(np.any(np.abs(Z) > most, axis=1)):
+        Z[i] = _solve_normal(H[i if len(H) > 1 else 0], g[i], limits)
+    return Z
 
 
 @contextmanager
@@ -1419,8 +1460,10 @@ class _Model:
 
     Every number of every field's response is quadratic in each tolerance,
     as traced with the compensators where they go for that error alone. For
-    errors together that is where they go too, unless one reaches its limit:
-    then the response's derivative ``G`` accounts for the difference.
+    errors together they go elsewhere, by the products of two errors and where
+    one reaches its limit: the response's derivative ``G`` accounts for that.
+    ``C`` has what each of the changes of ``pairs`` is in the response.
+    ``complete`` is False where the products of two errors are not known.
     """
 
     metric: ToleranceMetric
@@ -1433,6 +1476,9 @@ class _Model:
     z0: np.ndarray
     ZA: np.ndarray
     ZB: np.ndarray
+    pairs: Union["PairTerms", "ValueTerms", None] = None
+    C: list[np.ndarray] = field(default_factory=list)
+    complete: bool = True
 
     def fields(self, D: np.ndarray, Z: np.ndarray) -> np.ndarray:
         """(builds, fields) of the metric for rows of errors and of their
@@ -1442,6 +1488,10 @@ class _Model:
         if self.G:
             moves.append(Z - (self.z0 + D @ self.ZA + D2 @ self.ZB))
             slopes.append(self.G)
+        if self.pairs is not None and self.C:
+            single = D[:, :, None] * self.ZA + D2[:, :, None] * self.ZB
+            moves.append(self.pairs.moves(D, Z - self.z0, single))
+            slopes.append(self.C)
         moved = np.concatenate(moves, axis=1)
         out = np.zeros((len(D), len(self.parts)))
         # few enough builds at a time for the processors' caches
@@ -1468,17 +1518,22 @@ def _fit_models(
     at_limits: Sequence[Sequence[np.ndarray]],
     z0: Sequence[np.ndarray],
     pv_waves: Sequence[Sequence[float]],
+    pairs: Sequence[Optional["PairTerms"]],
     step: float,
     workers: Optional[int],
 ) -> list[_Model]:
     """Trace the metric's responses at every limit of each measured position
     and fit them. By position, ``at_limits`` has the compensators at +limit
-    and -limit of each tolerance, ``z0`` those of the nominal lens, and
-    ``pv_waves`` how large the wavefronts of its fields get."""
+    and -limit of each tolerance, ``z0`` those of the nominal lens,
+    ``pv_waves`` how large the wavefronts of its fields get, and ``pairs`` the
+    products of two errors."""
     first = builds.runs[0]
     K, n = len(first.tolerances), len(first.compensators)
     limits = [t.limit for t in first.tolerances]
-    bounded = any(c.limit is not None for c in first.compensators)
+    bounded = n > 0 and (
+        any(c.limit is not None for c in first.compensators)
+        or any(p is not None for p in pairs)
+    )
     cases: list[list[tuple]] = []
     for p, Zp, zp in zip(builds.measured, at_limits, z0):
         cases.append([(p, np.zeros(K), zp, "")])
@@ -1525,7 +1580,9 @@ def _fit_models(
             smooth[i] = False
         todo = sorted(blocked)
     models = []
-    for run, state, samples, Zp, zp in zip(runs, nominal, rows, at_limits, z0):
+    for run, state, samples, Zp, zp, terms in zip(
+        runs, nominal, rows, at_limits, z0, pairs
+    ):
         zero, A, B, G = [], [], [], []
         for i in range(len(run.parts)):
             S = np.stack([r[i] for r in samples])
@@ -1540,15 +1597,78 @@ def _fit_models(
         Z = np.array(Zp).reshape(K, 2, n)
         ZA, ZB = _quadratic(Z[:, 0], Z[:, 1], zp, limits)
         weights = _weights_of(state, run.metric.fields_of(state))
-        models.append(_Model(run.metric, run.parts, weights, zero, A, B, G, zp, ZA, ZB))
+        model = _Model(run.metric, run.parts, weights, zero, A, B, G, zp, ZA, ZB)
+        if terms is not None:
+            model.pairs = terms
+            model.C = _pair_rows(run, state, terms)
+        model.complete = bool(model.C)
+        models.append(model)
     return models
+
+
+def _join_values(
+    builds: _Builds,
+    p: int,
+    model: _Model,
+    D: np.ndarray,
+    focused: Callable[[np.ndarray], Iterable[tuple[np.ndarray, np.ndarray]]],
+    workers: Optional[int],
+) -> None:
+    """Gives the ``model`` of position p, whose values are fitted themselves,
+    the products of two errors that matter to them. ``D`` are random builds,
+    and ``focused(D)`` has the compensators of builds at each position."""
+    from .tolerance_pairs import _TRIED, value_terms
+
+    limits = np.array([t.limit for t in builds.runs[p].tolerances])
+
+    def missing(rows: np.ndarray) -> np.ndarray:
+        both = np.concatenate([rows, -rows])
+        Z = list(focused(both))[p][1]
+        items = [(p, d, z, "Several errors together") for d, z in zip(both, Z)]
+        values = []
+        for sample in _for_each(_sample, builds, items, workers):
+            if isinstance(sample, PupilBlocked):
+                raise sample
+            values.append(np.concatenate(sample))
+        off = np.array(values) - model.fields(both, Z)
+        if not np.all(np.isfinite(off)):
+            raise ValueError("The metric is not a finite number")
+        return 0.5 * (off[: len(rows)] + off[len(rows) :])
+
+    some = D[:200]
+    values = model.fields(some, list(focused(some))[p][1])
+    # no tolerance moves a value that changes less than this
+    floor = 1e-6 * np.abs(values).max(axis=0)
+    try:
+        terms, model.complete = value_terms(
+            missing, limits, D[:_TRIED], values.std(axis=0), floor
+        )
+    except ValueError:  # some of these builds have no value
+        return
+    if terms is not None:
+        model.pairs = terms
+        model.C = [row[:, None] for row in np.eye(len(floor))]
+
+
+def _pair_rows(run: _Run, state: LensState, pairs: "PairTerms") -> list[np.ndarray]:
+    """What the changes of ``pairs`` are in the numbers of each response of a
+    run. Empty where a response is not a matter of the wavefront."""
+    out = []
+    for part, k in zip(run.parts, run.metric.fields_of(state)):
+        rows = None if k is None else part.changes(state, pairs.at_field(run.probe, k))
+        if rows is None:
+            return []
+        out.append(rows)
+    return out
 
 
 @dataclass
 class _Wavefronts:
-    """The wavefront residuals of one position in any build: quadratic in
-    each error, as traced at the limits, and linear in the compensators,
-    about where these are in ``start``."""
+    """The wavefront residuals of one position in any build: quadratic in the
+    errors, as traced at the limits, with the products of two from
+    :mod:`optics.tolerance_pairs`, and linear in the compensators, about where
+    these are in ``start``; with ``pairs`` also quadratic, with slopes that
+    follow the errors."""
 
     r0: np.ndarray
     A: np.ndarray
@@ -1556,6 +1676,13 @@ class _Wavefronts:
     G: np.ndarray
     at_limits: list[np.ndarray]  # rows at +limit and -limit of each tolerance
     start: np.ndarray
+    pairs: Optional["PairTerms"] = None
+    #: residuals of the wavefronts of ``pairs`` in rows, what each error at
+    #: its limit adds to G (errors, compensators, residuals), and what the
+    #: compensators do (compensators, compensators, residuals)
+    C: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    F: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    H: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
     @classmethod
     def traced(cls, run: _Run, step: float, start: np.ndarray) -> "_Wavefronts":
@@ -1579,39 +1706,104 @@ class _Wavefronts:
             B[k] = (rp + rm - 2 * r0) / (2 * t.limit**2)
         return cls(r0, A, B, G, [np.stack(pair) for pair in pairs], start)
 
+    def join(self, pairs: Optional["PairTerms"], probe: _Probe) -> None:
+        """Takes the products of two errors into account."""
+        from .tolerance_pairs import residual_rows
+
+        self.pairs = pairs
+        if pairs is not None:
+            K, n = self.A.shape[0], self.G.shape[1]
+            rows = residual_rows(probe, pairs.changes().waves)
+            self.C, F, H = np.split(rows, [len(rows) - n * (K + n), len(rows) - n * n])
+            self.F = np.swapaxes(F.reshape(n, K, self.r0.size), 0, 1)
+            self.H = H.reshape(n, n, self.r0.size)
+
     def builds(self, D: np.ndarray) -> np.ndarray:
         """The residuals for rows of errors, the compensators at ``start``."""
-        return self.r0 + D @ self.A + (D * D) @ self.B
+        out = self.r0 + D @ self.A + (D * D) @ self.B
+        if self.pairs is not None:
+            out += self.pairs.amounts(D) @ self.C
+        return out
 
-    def alone(self, k: int, d: float) -> np.ndarray:
-        """:meth:`builds` with one error only."""
-        return (self.r0 + self.A[k] * d + self.B[k] * d * d)[None, :]
+    def focused(
+        self, D: np.ndarray, r: np.ndarray, at: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """The residuals ``r`` of builds with the compensators moved from
+        ``start`` to ``at``, and the derivatives there by each of them
+        (builds, compensators, residuals; one row where all are the same)."""
+        moved = at - self.start
+        n, m = self.G.shape[1], self.r0.size
+        if self.pairs is None or not n:
+            return r + moved @ self.G.T, self.G.T[None]
+        by = (D / self.pairs.limits) @ self.F.reshape(-1, n * m)
+        G = self.G.T + by.reshape(len(D), n, m)
+        bent = (moved @ self.H.reshape(n, n * m)).reshape(len(D), n, m)
+        r = r + np.einsum("ni,nim->nm", moved, G + 0.5 * bent)
+        return r, G + bent
+
+
+#: Builds worked out at a time, for the memory that takes.
+_BLOCK = 1000
 
 
 def _compensated(
     waves: Sequence[_Wavefronts],
     focus: _Focus,
-    limits: Sequence[Optional[float]],
-    rows: Callable[[_Wavefronts], np.ndarray],
+    D: np.ndarray,
+    rows: Optional[Sequence[np.ndarray]] = None,
 ) -> Iterator[tuple[np.ndarray, np.ndarray]]:
-    """At each position the residuals of some builds (``rows`` of the
-    position) with their compensators where they are best, and these."""
-    if not focus.shared:
-        for w in waves:
-            yield _compensate(rows(w), w.G, limits, w.start)
-        return
-    # one position's rows at a time: they are the bulk of the memory
-    n = len(focus.limits)
-    H = np.zeros((n, n))
-    g: Any = 0.0
-    for w, columns, weight in zip(waves, focus.columns, focus.weights):
-        G = np.zeros((w.r0.size, n))
-        G[:, columns] = w.G
-        H += weight * (G.T @ G)
-        g = g + weight * (rows(w) @ G)
-    Z = focus.settle(H, g)
-    for w, columns in zip(waves, focus.columns):
-        yield rows(w) + (Z[:, columns] - w.start) @ w.G.T, Z[:, columns]
+    """At each position the residuals of builds with the errors ``D`` and
+    their compensators where they are best, and these. ``rows`` are the
+    residuals with the compensators at the start where they are known from
+    tracing."""
+    n, blocks = len(focus.limits), range(0, len(D), _BLOCK)
+
+    def at_start(p: int) -> list[np.ndarray]:
+        """The residuals with the compensators at the start, by blocks."""
+        if rows is None:
+            return [waves[p].builds(D[i : i + _BLOCK]) for i in blocks]
+        return [rows[p][i : i + _BLOCK] for i in blocks]
+
+    def moved(p: int, some: list[np.ndarray], Z: np.ndarray) -> Iterator[tuple]:
+        """These residuals with the compensators at ``Z``, and the slopes."""
+        for i, r in zip(blocks, some):
+            here = slice(i, i + _BLOCK)
+            yield waves[p].focused(D[here], r, Z[here][:, focus.columns[p]])
+
+    def normal(p: int, some: list[np.ndarray], Z: np.ndarray) -> tuple:
+        """G'G (one for all or one each) and G'r of each build at a position,
+        as if all were linear with the slopes at ``Z``."""
+        H, g = [], []
+        for r, G in moved(p, some, Z):
+            H.append(np.einsum("nim,njm->nij", G, G))
+            G = np.broadcast_to(G, (len(r), *G.shape[1:]))
+            g.append(np.einsum("nim,nm->ni", G, r))
+        same = waves[p].pairs is None
+        return H[0] if same else np.concatenate(H), np.concatenate(g)
+
+    # The residuals are linear in the compensators or nearly: the second step
+    # corrects the first for what they are not.
+    steps = 2 if any(w.pairs is not None for w in waves) else 1
+    Z = np.tile(focus.start, (len(D), 1))
+    if focus.shared:
+        for _ in range(steps):
+            whole, along = np.zeros((1, n, n)), np.zeros_like(Z)
+            for p, (columns, weight) in enumerate(zip(focus.columns, focus.weights)):
+                # one position's rows at a time: they are the bulk of the memory
+                H, g = normal(p, at_start(p), Z)
+                wide = np.zeros((len(H), n, n))
+                wide[:, columns[:, None], columns] = H
+                whole = whole + weight * wide
+                along[:, columns] += weight * g
+            Z = _settle(whole, along, Z, focus.limits)
+    for p, columns in enumerate(focus.columns):
+        some = at_start(p)
+        if len(columns) and not focus.shared:
+            limits = [focus.limits[c] for c in columns]
+            for _ in range(steps):
+                H, g = normal(p, some, Z)
+                Z[:, columns] = _settle(H, g, Z[:, columns], limits)
+        yield np.concatenate([r for r, _ in moved(p, some, Z)]), Z[:, columns]
 
 
 #: Builds traced to check an estimate.
@@ -1738,6 +1930,7 @@ def analyze(
     workers: Optional[int] = 1,
     configuration: int = 0,
     configurations: Configurations = None,
+    cross_terms: bool = True,
 ) -> Union[ToleranceAnalysis, ZoomToleranceAnalysis]:
     """
     Sensitivity table and predicted performance distribution.
@@ -1753,6 +1946,10 @@ def analyze(
     :class:`ZoomToleranceAnalysis`, one a :class:`ToleranceAnalysis` of that
     position. None is the lens as its surface table shows it, and
     ``configuration`` the number that Python targets are then told.
+
+    ``cross_terms`` False leaves out how errors act together, which is
+    quicker: see the head of this module. ``without_cross_terms`` of the
+    result names the tolerances for which it had to be left out anyway.
     """
     metric = metric or RMS_WAVEFRONT
     compensators = list(compensators if compensators is not None else [Compensator()])
@@ -1770,17 +1967,33 @@ def analyze(
                 _Wavefronts.traced(run, compensator_step, focus.start[columns])
             )
         run.finish()
-    limits = [c.limit for c in compensators]
+    if cross_terms and tolerances:
+        from .tolerance_pairs import pair_terms
 
-    def focused(rows: Callable[[_Wavefronts], np.ndarray]):
-        return _compensated(waves, focus, limits, rows)
+        found = pair_terms(
+            builds.runs,
+            [w.start for w in waves],
+            [w.A for w in waves],
+            metric.kind == "spot_rms",
+            workers,
+        )
+        for run, w, pairs in zip(builds.runs, waves, found):
+            w.join(pairs, run.probe)
 
-    still = list(focused(lambda w: w.r0[None, :]))
+    def focused(D: np.ndarray, rows: Optional[Sequence[np.ndarray]] = None):
+        return _compensated(waves, focus, D, rows)
 
-    def at_limits(k: int) -> list:
-        return list(focused(lambda w: w.at_limits[k]))
+    def alone(k: int, d: Sequence[float]) -> np.ndarray:
+        """Builds with one error only, at each of ``d``."""
+        out = np.zeros((len(d), len(tolerances)))
+        out[:, k] = d
+        return out
 
-    ends = [at_limits(k) for k in range(len(tolerances))]
+    still = list(focused(np.zeros((1, len(tolerances)))))
+    ends = [
+        list(focused(alone(k, (t.limit, -t.limit)), [w.at_limits[k] for w in waves]))
+        for k, t in enumerate(tolerances)
+    ]
     # Monte Carlo on the model: the same errors at every position
     rng = np.random.default_rng(seed)
     D = (
@@ -1789,7 +2002,7 @@ def analyze(
         else np.zeros((trials, 0))
     )
     parts = []
-    for p, (Rc, Z) in enumerate(focused(lambda w: w.builds(D))):
+    for p, (Rc, Z) in enumerate(focused(D)):
         if p in builds.measured:
             part = _Part(builds.runs[p], still[p], [e[p] for e in ends])
             parts.append(part.drawn(Rc, Z))
@@ -1801,10 +2014,16 @@ def analyze(
             [part.Z_limits for part in parts],
             [part.Z0[0] for part in parts],
             [part.pv_waves() for part in parts],
+            [waves[p].pairs for p in builds.measured],
             compensator_step,
             workers,
         )
-        for part, model in zip(parts, models):
+        # an MTF or RMS value that is fitted itself bends too much for more
+        # terms to help
+        smooth = metric.kind not in (*MTF_PROPERTIES, *RMS_PROPERTIES)
+        for p, part, model in zip(builds.measured, parts, models):
+            if cross_terms and len(tolerances) > 1 and smooth and not model.C:
+                _join_values(builds, p, model, D, focused, workers)
             part.model(model, D)
     values = np.stack([part.values for part in parts], axis=1)
     if check is None:
@@ -1815,9 +2034,8 @@ def analyze(
     base = [part.value0 for part in parts]
 
     def losses(k: int, d: float) -> list[float]:
-        row = np.zeros((1, len(tolerances)))
-        row[0, k] = d
-        at = list(focused(lambda w: w.alone(k, d)))
+        row = alone(k, [d])
+        at = list(focused(row))
         out = []
         for i, p in enumerate(builds.measured):
             Rc, Z = at[p]
@@ -1877,6 +2095,11 @@ def analyze(
             if check
             else None
         ),
+        without_cross_terms=[
+            t.label
+            for t in tolerances
+            if any(t.label in a.without_cross_terms for a in positions)
+        ],
         _losses=losses,
         _tolerances=list(tolerances),
     )
@@ -1897,6 +2120,7 @@ class _Part:
         self.Z_limits = [Z for _, Z in ends]
         # the RMS wavefront, unless a model of the metric replaces them
         self.value0 = self.rms0
+        self.complete = True
         self.fields = list(range(self._weights.size))
         self.nominal_fields = self.fields_rms0
         self.ends = [[float(np.linalg.norm(r)) for r in R] for R, _ in ends]
@@ -1925,6 +2149,7 @@ class _Part:
         corners = np.zeros((2 * K + 1, K))
         for k, t in enumerate(self.run.tolerances):
             corners[2 * k + 1 : 2 * k + 3, k] = t.limit, -t.limit
+        self.complete = model.complete
         first = model.fields(corners, np.concatenate([self.Z0, *self.Z_limits]))
         self.value0, *flat = metric.combine(first, model.weights).tolist()
         self.ends = [flat[2 * k : 2 * k + 2] for k in range(K)]
@@ -1933,6 +2158,13 @@ class _Part:
         self.nominal_fields = first[0].tolist() if self.fields else []
         self.per_field = model.fields(D, self.Z)
         self.values = metric.combine(self.per_field, model.weights)
+
+    def _alone(self, waves: _Wavefronts) -> list[int]:
+        """The tolerances whose products with others are not in the model."""
+        K = len(self.run.tolerances)
+        if K > 1 and (waves.pairs is None or not self.complete):
+            return list(range(K))
+        return waves.pairs.without if waves.pairs is not None else []
 
     def report(
         self,
@@ -2002,6 +2234,7 @@ class _Part:
             fields=self.fields,
             nominal_fields=self.nominal_fields,
             check=check,
+            without_cross_terms=[tolerances[k].label for k in self._alone(waves)],
             _losses=losses,
             _r0=waves.r0,
             _A=waves.A,

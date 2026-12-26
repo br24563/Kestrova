@@ -30,7 +30,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 from functools import lru_cache, partial
-from typing import Optional, Sequence, Union
+from typing import Callable, Optional, Sequence, Union
 
 import numpy as np
 from numpy.polynomial.chebyshev import chebvander
@@ -834,6 +834,54 @@ class OverlapSampling:
                 weights[k, j] = weight.ravel() / area
                 areas[k, j] = area / math.pi
         return phases, weights, areas
+
+    def changes(
+        self,
+        system: OpticalSystem,
+        f,
+        polynomials: Callable[[np.ndarray, np.ndarray], np.ndarray],
+        waves: np.ndarray,
+        landings: np.ndarray,
+    ) -> np.ndarray:
+        """
+        What small changes of the wavefront add to the numbers :meth:`sample`
+        gives of the field ``f`` of ``system``, one row each. ``waves``
+        (changes, wavelengths, coefficients) are sums of ``polynomials`` (px,
+        py) of up to the second of :data:`_FIT_ORDERS`, in waves, and
+        ``landings`` (changes, wavelengths, x and y) move the chief ray's image
+        point.
+        """
+        n, order = self.nodes**2, _FIT_ORDERS[1]
+        shape = (len(self.orientations), len(self.orders))
+        out = np.zeros((len(waves), *shape, n))
+        u, v, _, _ = _fit_design(order)
+        cx, cy, ax, ay = pp.vignetted_pupil(f.vignetting)
+        for j, wl in enumerate(system.wavelengths):
+            pupil = _Pupil(system, wl, f.hx, f.hy, f.vignetting)
+            for k, orientation in enumerate(self.orientations):
+                angle = f.azimuth + orientation * math.pi / 2
+                e, per_cutoff = pupil.shift(angle)
+                shift = per_cutoff * self.frequency / pupil.cutoff / 2.0
+                if shift >= 1.0:
+                    continue
+                # v across the shift on the same side as in _sample
+                side = 1.0 if k == 0 else -1.0
+                x = u * e[0] + side * v * e[1]
+                y = u * e[1] - side * v * e[0]
+                values = polynomials(cx + ax * x, cy + ay * y)
+                along = np.array([math.sin(angle), math.cos(angle)])
+                columns = []
+                for one in values.T:
+                    C = np.zeros((order + 1, order + 1))
+                    C[_fit_terms(order)] = _fit_coefficients(order, one)
+                    dW = _overlap_phases(C, np.array([shift]), self.nodes)[0]
+                    columns.append(dW[0].ravel())
+                out[:, k, j] = waves[:, j] @ np.stack(columns)
+                colour = (landings[:, j] - landings[:, 0]) @ along
+                out[:, k, j] += self.frequency * colour[:, None]
+        areas = np.zeros((len(waves), shape[0] * shape[1]))
+        flat = out.reshape(len(waves), shape[0] * shape[1] * n)
+        return np.concatenate([flat, areas], axis=1)
 
     def mtf(self, rows: np.ndarray, wavelength_weights: Sequence[float]) -> np.ndarray:
         """(n, orientations): the MTF of n rows of numbers as :meth:`sample`
