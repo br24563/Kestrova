@@ -193,6 +193,11 @@ class TestTracedPairs:
                 # a group with others in it
                 tol("BTX", 0, 3e-4, last=3),
                 tol("DLY", 0, 3e-5, last=5),
+                # irregularities of one direction, and round ones
+                tol("DFA", 0, 2.0, orientation=0.3),
+                tol("DFA", 5, 2.0, orientation=2.0),
+                tol("DFS", 2, 1.0),
+                tol("DFS", 4, 1.0),
             ],
         ),
         "mirrors": (
@@ -209,6 +214,8 @@ class TestTracedPairs:
                 tol("DSY", 2, 1.2e-3),
                 tol("DLY", 3, 1.2e-3, last=4),
                 tol("BTX", 3, 1.2e-2, last=4),
+                tol("DFA", 1, 8.0, orientation=0.7),
+                tol("DFS", 2, 8.0),
             ],
         ),
         "aspheres": (
@@ -221,6 +228,8 @@ class TestTracedPairs:
                 tol("TRX", 5, 3e-4),
                 tol("DLY", 3, 1e-6, last=4),
                 tol("BTX", 5, 3e-4, last=6),
+                tol("DFA", 2, 0.5, orientation=1.1),
+                tol("DFS", 5, 0.5),
             ],
         ),
     }

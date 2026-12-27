@@ -10,7 +10,7 @@ All length values are in meters (SI base unit).
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 
 class OpticalComponentBase(BaseModel):
@@ -45,6 +45,9 @@ class OpticalComponentBase(BaseModel):
         default=None,
         description="Thin-film coating of the surface (optics.coating_spec.CoatingSpec)",
     )
+    #: Error of the surface's figure (optics.raytrace.FiguredShape): set while
+    #: tolerancing, from LensSurface, and no part of a saved system.
+    _figure: Optional[tuple[float, float, float, float]] = PrivateAttr(default=None)
 
     @field_validator("id")
     @classmethod

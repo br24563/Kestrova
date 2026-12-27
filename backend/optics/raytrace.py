@@ -12,7 +12,8 @@ axis) into an ordered list of surfaces and provides:
 - **Exact 3D real-ray tracing** (vector Snell's law and the law of
   reflection) through spheres, conics, even/odd aspheres, Forbes
   Q-polynomial aspheres, Zernike sag surfaces, toroids, diffractive
-  (phase) surfaces, ideal thin lenses and mirrors, with optical path length
+  (phase) surfaces, ideal thin lenses and mirrors, any of the surfaces with a
+  figure error (:class:`FiguredShape`), with optical path length
   accumulated as sum(n * distance), aperture vignetting and total internal
   reflection detected per ray.
 - **Ray aiming**: rays are aimed so that normalized pupil coordinates
@@ -534,6 +535,59 @@ class YToroid(Shape):
         return 0.0, 0.0
 
 
+class FiguredShape(Shape):
+    """
+    Any shape with a small error of its figure added to the sag:
+
+        a (x^2 - y^2) + 2 b x y + s2 r^2 + s4 r^4
+
+    with ``figure`` = (a, b, s2, s4). The first two terms are an astigmatic
+    error along any direction, the others one that is symmetric about the axis
+    (:mod:`optics.tolerancing` makes both, from fringes).
+
+    Rays meet and leave the whole shape exactly. The first-order properties
+    are those of the shape without the error, because an irregularity is what
+    is left of a surface's error once its power is taken out: the mean
+    curvature of the astigmatic part is none, and the s2 term balances the s4
+    term over the aperture. The latter counts in the Seidel sums.
+    """
+
+    def __init__(self, base: Shape, figure):
+        self.base = base
+        self.figure = tuple(float(v) for v in figure)
+        self.rotationally_symmetric = base.rotationally_symmetric and not any(
+            self.figure[:2]
+        )
+
+    @staticmethod
+    def added(figure, x, y):
+        """The sag that ``figure`` adds."""
+        a, b, s2, s4 = figure
+        r2 = x * x + y * y
+        return a * (x * x - y * y) + 2.0 * b * x * y + r2 * (s2 + s4 * r2)
+
+    def sag(self, x, y):
+        return self.base.sag(x, y) + self.added(self.figure, x, y)
+
+    def grad(self, x, y):
+        a, b, s2, s4 = self.figure
+        fx, fy = self.base.grad(x, y)
+        ds = 2.0 * s2 + 4.0 * s4 * (x * x + y * y)
+        return (
+            fx + 2.0 * (a * x + b * y) + ds * x,
+            fy + 2.0 * (b * x - a * y) + ds * y,
+        )
+
+    def vertex_curvature(self) -> float:
+        return self.base.vertex_curvature()
+
+    def quartic_excess(self) -> float:
+        return self.base.quartic_excess() + self.figure[3]
+
+    def conic_base(self):
+        return self.base.conic_base()
+
+
 # =============================================================================
 # Surfaces and sequences
 # =============================================================================
@@ -710,8 +764,10 @@ def mirror_shape_component(mirror):
 
 
 def _apply_aperture_shape(comp, surface: "Surface") -> None:
-    """Copy a component's obscuration, non-circular aperture and coating to
-    one of its surfaces."""
+    """Copy a component's obscuration, non-circular aperture, coating and
+    figure error to one of its surfaces."""
+    if comp._figure and surface.kind in ("refract", "reflect"):
+        surface.shape = FiguredShape(surface.shape, comp._figure)
     if getattr(comp, "coating", None):
         surface.coating = comp.coating
     if comp.obscuration_diameter:
