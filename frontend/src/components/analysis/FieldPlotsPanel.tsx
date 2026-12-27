@@ -30,15 +30,17 @@ export function FieldPlotsPanel({ system }: FieldPlotsPanelProps) {
     ? "Field angle (deg)"
     : "Field (fraction of the object height)";
 
+  // from 90 degrees the only ideal image is f-θ: one curve, not two alike
+  const wide = data?.distortion_reference === "f_theta";
   const distortion: PlotSeries[] = data
     ? [
         {
-          label: "Distortion",
+          label: wide ? "F-θ distortion" : "Distortion",
           color: COLORS[0],
           x,
           y: data.distortion.map((d) => d * 100),
         },
-        ...(data.ftheta_distortion
+        ...(data.ftheta_distortion && !wide
           ? [
               {
                 label: "F-θ distortion",
@@ -96,9 +98,11 @@ export function FieldPlotsPanel({ system }: FieldPlotsPanelProps) {
             <div className="flex justify-between items-center">
               <h4 className="font-medium text-gray-700">
                 Distortion
-                {data.ftheta_distortion
-                  ? " (solid: paraxial, dashed: F-θ)"
-                  : ""}
+                {wide
+                  ? " (F-θ)"
+                  : data.ftheta_distortion
+                    ? " (solid: paraxial, dashed: F-θ)"
+                    : ""}
               </h4>
               <ExportButton svgId="field-distortion" filename="distortion" />
             </div>
@@ -116,6 +120,7 @@ export function FieldPlotsPanel({ system }: FieldPlotsPanelProps) {
       <DistortionGrid
         system={system}
         angular={data !== null && data.ftheta_distortion !== null}
+        wide={wide}
       />
       {data && (
         <>

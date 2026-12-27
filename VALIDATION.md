@@ -43,6 +43,8 @@ Each lens is transcribed from a patent (expired, so public domain) and checked a
 | us7046458-ex1 | fisheye | efl | 1.00 | 1.00157 | +0.0016 | 0.0091 | pass |
 |  |  | back_focus_air | 6.78 | 6.78417 | +0.0042 | 0.02 | pass |
 |  |  | exit_pupil_from_image | -150.84 | -147.224 | +3.6 | 12 | pass |
+|  |  | max_field_height_ratio | 0.995 | 0.995081 | +8.1e-05 | 0.0014 | pass |
+|  |  | max_field_height_slope | 0.926 | 0.925957 | -4.3e-05 | 0.0038 | pass |
 |  |  | lens_length | 41.91 | 41.9000 | -0.01 | 0.11 | pass |
 | us7239455-ex1 | telephoto | efl | 291.95 | 291.955 | +0.0051 | 0.26 | pass |
 | us7280289-ex1 | wide-angle with odd aspheres | efl | 1.23 | 1.22689 | -0.0031 | 0.0096 | pass |
@@ -51,7 +53,7 @@ Each lens is transcribed from a patent (expired, so public domain) and checked a
 | us8154801-ex1 | zoom, five groups, four moving spacings | efl@tele | 5.000 | 4.99835 | -0.0017 | 0.0044 | pass |
 | us8767318-ex1 | catadioptric: two Mangin mirrors and refractive groups | efl | 100.000 | 99.9910 | -0.009 | 0.043 | pass |
 
-42 of 42 stated values agree.
+44 of 44 stated values agree.
 
 Values a patent prints that Kestrova does not reproduce, with the reason:
 
@@ -208,6 +210,39 @@ Left out, with the reason:
 
 The same system written with explicit coordinate breaks: a lens and two mirrors, all tilted and decentered about every axis, in 8 combinations of order, return and bend. Points and path differences of all rays agree within 5.6e-14 mm (threshold 1e-10 mm; tests/test_tilted_surfaces.py, which also compares the tolerancing, the analyses, the drawings and both file formats this way).
 
+## Fields of 90 degrees and more
+
+Neither ray-optics nor Optiland takes such a field, but both trace its rays. They are given the surfaces and the rays, each by a point and a direction, by their Python API (tools/reference_wide.py): 17 rays a field. Compared: where each ray meets every surface and the image plane, and its optical path (threshold 1e-11 mm), and its direction cosines at the image (threshold 1e-12).
+
+| System | Field (deg) | Program | Rays | Points, worst (mm) | Directions, worst | Paths, worst (mm) | |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 60 | rayoptics | 17 | 4.6e-14 | 5.8e-15 | 7.1e-14 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 80 | rayoptics | 17 | 4.7e-14 | 5.8e-15 | 9.9e-14 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 89 | rayoptics | 17 | 8.4e-13 | 1.1e-13 | 2.3e-13 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 90 | rayoptics | 17 | 4.3e-14 | 4.9e-15 | 7.1e-14 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 92.5 | rayoptics | 17 | 3.2e-14 | 3.5e-15 | 7.1e-14 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 92.5, 35 from y | rayoptics | 17 | 4.4e-14 | 5.3e-15 | 7.1e-14 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 60 | optiland | 17 | 5.0e-14 | 6.5e-15 | 8.5e-14 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 80 | optiland | 17 | 6.0e-14 | 7.7e-15 | 7.1e-14 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 89 | optiland | 17 | 8.6e-13 | 1.1e-13 | 2.3e-13 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 90 | optiland | 17 | 4.4e-14 | 5.3e-15 | 7.1e-14 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 92.5 | optiland | 17 | 5.6e-14 | 6.9e-15 | 9.9e-14 | pass |
+| US 7,046,458, Embodiment 1: a fisheye for 185 degrees | 92.5, 35 from y | optiland | 17 | 5.0e-14 | 5.8e-15 | 9.9e-14 | pass |
+| a strong negative meniscus of two aspheres | 60 | rayoptics | 17 | 6.1e-13 | 9.5e-15 | 1.2e-12 | pass |
+| a strong negative meniscus of two aspheres | 89 | rayoptics | 0 | | | | no value |
+| a strong negative meniscus of two aspheres | 90 | rayoptics | 0 | | | | no value |
+| a strong negative meniscus of two aspheres | 92.5, 35 from y | rayoptics | 0 | | | | no value |
+| a strong negative meniscus of two aspheres | 105 | rayoptics | 0 | | | | no value |
+| a strong negative meniscus of two aspheres | 60 | optiland | 17 | 1.6e-14 | 5.6e-16 | 2.1e-14 | pass |
+| a strong negative meniscus of two aspheres | 89 | optiland | 17 | 9.2e-14 | 7.8e-16 | 9.9e-14 | pass |
+| a strong negative meniscus of two aspheres | 90 | optiland | 17 | 9.9e-14 | 6.7e-16 | 9.9e-14 | pass |
+| a strong negative meniscus of two aspheres | 92.5, 35 from y | optiland | 17 | 7.5e-14 | 5.6e-16 | 1.1e-13 | pass |
+| a strong negative meniscus of two aspheres | 105 | optiland | 17 | 6.4e-13 | 1.2e-15 | 6.8e-13 | pass |
+
+ray-optics gives no value on the aspheres from 89 degrees: it starts its search at the ray's nearest point to the vertex, where such a ray runs along the surface, and reports a missed surface. Started next to where the ray meets it, the same search ends at the same point.
+
+The fisheye's patent states two numbers at 92.5 degrees: the image height over f theta, 1 - 0.005 (Kestrova: 0.9951), and the derivative of the height by the angle over f, 0.926 (Kestrova: 0.9260). Closed forms are listed below.
+
 ## Merit targets against Optiland
 
 What a merit operand or constraint measures, against Optiland 0.7.0 on the same lenses, indices and reference sphere. Rays: four points of the pupil at every surface and the image, for the last field at the primary wavelength and the axis at another; positions (threshold 1e-06 mm), direction cosines and angles to the normal Optiland gives (1e-08). Zernike: Z1 to Z37 (Noll), with Optiland's polynomials fitted to its wavefront (0.0001 waves). MTF: tangential and sagittal on axis and at the last field, at 0.02 and 0.1 of the cutoff, for each wavelength and for all of them by their weights, against a direct integral over rays Optiland traces (0.005).
@@ -361,6 +396,7 @@ Expected values written out in the tests from textbook formulas or exact geometr
 - Paraxial imaging, two-lens focal lengths, Snell's law and total internal reflection, Airy and MTF cutoff, catalog indices and Abbe numbers, ABCD matrices (tests/test_validation_suite.py); Seidel spherical aberration of a mirror (h^2/4R), the Petzval sum, and third-order scaling laws (tests/test_seidel.py).
 - The line spread of a perfect circular pupil (a Struve function) and of a disc of rays, and its Fourier transform against the MTF (tests/test_line_spread.py); beam footprints of a perfect lens by similar triangles and the common area of two circles (tests/test_footprint.py); a perfect lens's undistorted grid, and tan(theta)/theta - 1 against f-theta (tests/test_distortion_grid.py).
 - Tilted and decentered surfaces (tests/test_tilted_surfaces.py): the place and direction of the image behind a 45 degree fold mirror; a mirror that deflects by twice its tilt; a decentered ideal lens; a sphere tilted about its center; the sideways shift of a tilted plate; an off-axis part of a paraboloid, also with a fold mirror before its focus, that focuses a collimated beam to a point.
+- Fields of 90 degrees and more (tests/test_wide_fields.py): a refracting sphere met by light from 60 to 165 degrees off axis, by plane geometry and because it looks the same from every side (2e-14); a mirror ball seen through a pinhole, whose chief ray's point, image and field angle the law of reflection gives, from 60 to 150 degrees (1e-11 m); a lens turned by a coordinate break together with its light, also until the light runs along z, which gives the same rays (1e-12 m).
 
 ## Apertures given as an F-number or NA
 
@@ -403,4 +439,4 @@ for all 13 formulas and both private catalogs.
 - The glass catalog's dispersion against another program: both are given Kestrova's indices.
 - The two-dimensional PSF on real designs (its line spread is compared above), the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and the statistics and yield of tolerancing are checked against closed forms and Kestrova's own consistency checks (TESTING.md), not yet against another program.
 - The wavefront, MTF and tolerancing of tilted and decentered systems against another program: Optiland has no paraxial data for tilted powered surfaces, which its pupils and reference spheres need. Their rays and optical paths are compared above, and every analysis with the same system written with coordinate breaks. ray-optics' `.seq` reader fails on every file with a mirror; it is given these systems by its Python API.
-- Fields of 90 degrees or more (ROADMAP.md, B1).
+- The wavefront, MTF and spots of a field of 90 degrees or more against another program: neither takes such a field. Its rays and optical paths, which they are computed from, are compared above.

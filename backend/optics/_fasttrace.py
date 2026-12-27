@@ -126,6 +126,7 @@ def _pack(seq):
     phase = np.zeros((M, max([*phases, 1])))
     pord = np.zeros(M)
     hasph = np.zeros(M, dtype=np.bool_)
+    along = np.ones(M)  # the sense of z in which the light arrives
     for j, s in enumerate(seq.surfaces):
         kind[j] = {"refract": _REFRACT, "reflect": _REFLECT, "ideal": _IDEAL}.get(
             s.kind, _PLANE
@@ -176,9 +177,10 @@ def _pack(seq):
             ap[j, 1] = 1.0 if shape == "rectangular" else 2.0
             ap[j, 2], ap[j, 3] = hx, hy
         n1[j], n2[j] = s.n_before, s.n_after
+        along[j] = -s.direction if s.kind == "reflect" else s.direction
     packed = (
         kind, c, k, origin, rot, ident, semi, ap, n1, n2,
-        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal, figure,
+        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal, along, figure,
     )  # fmt: skip
     try:
         seq._fast_pack = packed
@@ -402,13 +404,123 @@ def _bracket_root_impl(
 _bracket_root = _bracket_root_impl
 
 
+#: The rays of raytrace._steep and their way through a surface, step for step.
+_STEEP_COSINE, _STEEP_TURNED, _ALONG_PLANE = 0.01, -0.5, 1e-9
+_STEEP_SCAN_STEPS = 256
+
+
+def _conic_steep_root_impl(c, k, lx, ly, lz, ldx, ldy, ldz, travel):
+    """raytrace._conic_steep_root."""
+    m = -(lx * ldx + ly * ldy + lz * ldz)
+    x, y, z = lx + m * ldx, ly + m * ldy, lz + m * ldz
+    k1 = 1.0 + k
+    A = c * (ldx * ldx + ldy * ldy) + c * k1 * ldz * ldz
+    B = c * (x * ldx + y * ldy) + c * k1 * z * ldz - ldz
+    C = c * (x * x + y * y) + c * k1 * z * z - 2.0 * z
+    disc = B * B - A * C
+    if not (disc >= 0.0):
+        return np.nan
+    s = travel * np.sqrt(disc)
+    if B * s > 0.0:
+        t = (-B - s) / A if A != 0.0 else np.nan
+    else:
+        t = C / (s - B) if s != B else np.nan
+    if not np.isfinite(t):
+        return np.nan
+    x, y, z = x + t * ldx, y + t * ldy, z + t * ldz
+    if 1.0 - c * k1 * z <= 0.0 or 1.0 - k1 * c * c * (x * x + y * y) < 0.0:
+        return np.nan
+    return m + t
+
+
+_conic_steep_root = _conic_steep_root_impl
+
+
+def _steep_polish_impl(
+    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t, travel, ev, od, ij, xa, rnj, cn, fg, j
+):
+    """Newton's method from t on the whole sag; NaN unless it ends on the
+    surface, passing it along the travel."""
+    for _ in range(30):
+        if not np.isfinite(t):
+            return np.nan
+        sg, gx, gy = _sag_grad(
+            sk, cj, kj, lx + t * ldx, ly + t * ldy, ev, od, ij, xa, rnj, cn, fg, j
+        )
+        df = ldz - gx * ldx - gy * ldy
+        if not (abs(df) > 1e-300):
+            return np.nan
+        step = ((lz + t * ldz) - sg) / df
+        t -= step
+        if abs(step) < 1e-15:
+            break
+    sg, _, _ = _sag_grad(
+        sk, cj, kj, lx + t * ldx, ly + t * ldy, ev, od, ij, xa, rnj, cn, fg, j
+    )
+    return t if abs(lz + t * ldz - sg) < 1e-9 and df * travel > 0.0 else np.nan
+
+
+_steep_polish = _steep_polish_impl
+
+
+def _steep_root_impl(
+    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, travel, ev, od, ij, xa, rnj, cn, fg, j
+):
+    """raytrace._steep_root."""
+    t = np.nan
+    if cj != 0.0 and sk != _TOROID:
+        t = _conic_steep_root(cj, kj, lx, ly, lz, ldx, ldy, ldz, travel)
+    if sk == _CONIC:
+        return t
+    t = _steep_polish(
+        sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t, travel,
+        ev, od, ij, xa, rnj, cn, fg, j,
+    )  # fmt: skip
+    if not np.isnan(t):
+        return t
+    m = -(lx * ldx + ly * ldy + lz * ldz)
+    qx, qy, qz = lx + m * ldx, ly + m * ldy, lz + m * ldz
+    half = abs(m) + 2.0 * np.sqrt(qx * qx + qy * qy + qz * qz)
+    h = 2.0 * half / _STEEP_SCAN_STEPS
+    before = np.nan
+    for i in range(_STEEP_SCAN_STEPS + 1):
+        ti = m - half + i * h
+        sg, _, _ = _sag_grad(
+            sk, cj, kj, lx + ti * ldx, ly + ti * ldy, ev, od, ij, xa, rnj, cn, fg, j
+        )
+        after = ((lz + ti * ldz) - sg) * travel
+        if before < 0.0 and after >= 0.0:
+            lo, hi = ti - h, ti
+            for _ in range(_BISECT_STEPS):
+                mid = 0.5 * (lo + hi)
+                sg, _, _ = _sag_grad(
+                    sk, cj, kj, lx + mid * ldx, ly + mid * ldy,
+                    ev, od, ij, xa, rnj, cn, fg, j,
+                )  # fmt: skip
+                if ((lz + mid * ldz) - sg) * travel < 0.0:
+                    lo = mid
+                else:
+                    hi = mid
+            t = _steep_polish(
+                sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, 0.5 * (lo + hi), travel,
+                ev, od, ij, xa, rnj, cn, fg, j,
+            )  # fmt: skip
+            if not np.isnan(t):
+                return t
+        before = after
+    return np.nan
+
+
+_steep_root = _steep_root_impl
+
+
 def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, out):
     """Trace the rays of the range ``rays`` through the first M surfaces of a
     packed lens (see _pack), and on to the image plane (img_o, img_R), into
     the arrays ``out``."""
     (
         kind, c, k, origin, rot, ident, semi, ap, n1, n2,
-        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal, figure,
+        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal, along, figure,
     ) = lens  # fmt: skip
     pts, dout, opl_out, valid, img, sopl = out
     for i in rays:
@@ -418,6 +530,7 @@ def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, o
         dx /= nn
         dy /= nn
         dz /= nn
+        wide = dz < _STEEP_COSINE
         pts[i, 0, 0] = px
         pts[i, 0, 1] = py
         pts[i, 0, 2] = pz
@@ -444,9 +557,24 @@ def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, o
             cj, kj = c[j], k[j]
             sk = skind[j]
             gxs, gys = 0.0, 0.0
+            cz = ldz * along[j]
             if kind[j] >= _PLANE or (sk == _CONIC and cj == 0.0):
                 t = t0
                 hx, hy, hz = qx, qy, qz
+                if wide and cz <= _ALONG_PLANE:
+                    ok = False
+            elif cz < _STEEP_COSINE and (wide or cz > _STEEP_TURNED):
+                t = _steep_root(
+                    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, along[j],
+                    even, odd, xyij, xya, rn[j], cnt, figure, j,
+                )  # fmt: skip
+                hx, hy, hz = lx + t * ldx, ly + t * ldy, lz + t * ldz
+                ok = np.isfinite(t)
+                if ok and sk != _CONIC:
+                    _, gxs, gys = _sag_grad(
+                        sk, cj, kj, hx, hy,
+                        even, odd, xyij, xya, rn[j], cnt, figure, j,
+                    )  # fmt: skip
             elif sk != _CONIC:
                 # start on the base conic, then Newton's method on the sag
                 dt = 0.0
@@ -839,6 +967,11 @@ if AVAILABLE:  # pragma: no branch
     _sag_grad = numba.njit(cache=_CACHE, error_model="numpy")(_sag_grad_impl)
     _first_root = numba.njit(cache=_CACHE, error_model="numpy")(_first_root_impl)
     _bracket_root = numba.njit(cache=_CACHE, error_model="numpy")(_bracket_root_impl)
+    _conic_steep_root = numba.njit(cache=_CACHE, error_model="numpy")(
+        _conic_steep_root_impl
+    )
+    _steep_polish = numba.njit(cache=_CACHE, error_model="numpy")(_steep_polish_impl)
+    _steep_root = numba.njit(cache=_CACHE, error_model="numpy")(_steep_root_impl)
     _signed_len = numba.njit(cache=_CACHE, error_model="numpy")(_signed_len)
     _ideal_opl = numba.njit(cache=_CACHE, error_model="numpy")(_ideal_opl_impl)
     _outputs = numba.njit(cache=_CACHE)(_outputs_impl)

@@ -167,7 +167,9 @@ def image_residuals(system: OpticalSystem, spec) -> np.ndarray:
 
 def distortion(system: OpticalSystem, field: Optional[int] = None) -> float:
     """Real chief-ray image height over the paraxial one, minus 1, at the
-    paraxial focus of the reference wavelength."""
+    paraxial focus of the reference wavelength. In a field table that reaches
+    90 degrees or more, over the f-theta height instead: focal length times
+    field angle."""
     fo0 = rt.first_order(system)
     if not math.isfinite(fo0.image_z):
         raise ValueError("Distortion needs a finite image")

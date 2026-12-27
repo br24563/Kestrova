@@ -29,6 +29,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from .field_angles import relative_angle
 from .lens_data import LensData, LensSurface, SurfaceType
 from .materials import model_glass_name
 from .models import AnalysisSettings, FieldPoint
@@ -106,7 +107,7 @@ def _lens(
         surfaces=rows,
         object_distance=None,
         field_angle=angle,
-        fields=[FieldPoint(y=math.atan(f * math.tan(angle))) for f in relative_fields],
+        fields=[FieldPoint(y=relative_angle(angle, f)) for f in relative_fields],
         field_type="angle",
         entrance_pupil_diameter=None if epd is None else epd * MM,
         wavelengths=list(wavelengths),

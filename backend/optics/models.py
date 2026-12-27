@@ -210,6 +210,11 @@ OpticalComponent = Annotated[
 # ---------------------------------------------------------------------------
 
 
+#: Full field angles (radians) from here on, 90 degrees but for round-off, are
+#: angles to the engine; smaller ones are object heights, that is tangents.
+WIDE_FIELD = math.pi / 2 - 1e-9
+
+
 class Object(BaseModel):
     """
     The object being imaged.
@@ -221,6 +226,24 @@ class Object(BaseModel):
     position: float = Field(..., description="Object position along axis (meters)")
     height: float = Field(..., description="Object height (meters)")
     orientation: float = Field(default=0.0, description="Object orientation (radians)")
+    field_angle: Optional[float] = Field(
+        default=None,
+        description="Full field angle (radians) of an object at infinity, given "
+        "only where it is 90 degrees or more, which no height reaches; the "
+        "height is then the distance times the angle",
+    )
+
+    @model_validator(mode="after")
+    def _check_field_angle(self):
+        a = self.field_angle
+        if a is not None and not WIDE_FIELD <= abs(a) < math.pi:
+            raise ValueError(
+                "An object's field angle is given only from 90 degrees to below 180"
+            )
+        return self
+
+
+FieldType = Literal["object_height", "angle", "polar_angle", "paraxial_image_height"]
 
 
 class FieldPoint(BaseModel):
@@ -228,8 +251,9 @@ class FieldPoint(BaseModel):
     One field point, as in Code V's field table.
 
     ``x`` and ``y`` are in the units of the system's ``field_type``: object
-    height (m), angle (rad, the direction tangents being tan x and tan y)
-    or paraxial image height (m). ``weight`` weights the field in
+    height (m), angle (rad, the direction tangents being tan x and tan y),
+    polar angle (rad, hypot(x, y) off axis towards (x, y); see
+    :mod:`optics.field_angles`) or paraxial image height (m). ``weight`` weights the field in
     optimization and in field-averaged results. The vignetting factors
     shrink the pupil for this field the way Code V's VUX, VLX, VUY and VLY
     do: the pupil spans -(1 - vlx) .. (1 - vux) in x and -(1 - vly) ..
@@ -331,12 +355,10 @@ class OpticalSystem(BaseModel):
         default=None,
         description="Field points (None = on axis, 0.7 and full field along y)",
     )
-    field_type: Optional[Literal["object_height", "angle", "paraxial_image_height"]] = (
-        Field(
-            default=None,
-            description="Units of the field points (None = angle for an object at "
-            "infinity, else object height)",
-        )
+    field_type: Optional[FieldType] = Field(
+        default=None,
+        description="Units of the field points (None = angle for an object at "
+        "infinity, else object height)",
     )
     wavelength_weights: Optional[list[float]] = Field(
         default=None, description="Weight of each wavelength (None = equal)"

@@ -37,6 +37,7 @@ from scipy.special import j0, j1
 
 from . import pupil as pp
 from . import raytrace as rt
+from .field_angles import WIDE_FIELD, relative_angle
 from .diffraction import AIRY_RADIUS
 from .fields import resolve_fields, wavelength_weights
 from .illumination import relative_illumination
@@ -190,7 +191,9 @@ def field_psf(
 
 def field_plots(system: OpticalSystem, points: int = 11) -> dict:
     """Distortion, F-theta distortion, lateral colour and relative
-    illumination from the axis to the full field (y direction)."""
+    illumination from the axis to the full field (y direction). A field of 90
+    degrees or more has no paraxial image: ``distortion`` is then the F-theta
+    distortion too (``distortion_reference``)."""
     lam_ref = system.analysis_settings.wavelength
     seq0 = rt.build_sequence(system, lam_ref)
     fo0 = rt.first_order(system, seq=seq0)
@@ -201,7 +204,6 @@ def field_plots(system: OpticalSystem, points: int = 11) -> dict:
     fo = rt.first_order(s, seq=seq)
     fracs = np.linspace(0.0, 1.0, int(points))
     infinite = bool(fo.object_infinite)
-    tan_max = math.tan(fo.field_angle) if infinite else 0.0
     seqs = {wl: rt.build_sequence(s, wl) for wl in system.wavelengths}
     fos = {wl: rt.first_order(s, seq=q) for wl, q in seqs.items()}
     dist: list[float] = []
@@ -215,7 +217,7 @@ def field_plots(system: OpticalSystem, points: int = 11) -> dict:
         hp = fo.image_height * ff
         dist.append(float((y_ref - hp) / hp) if ff > 0 and hp else 0.0)
         if infinite:
-            theta = math.atan(ff * tan_max)
+            theta = relative_angle(fo.field_angle, float(ff))
             # the paraxial image height sign gives the image orientation
             sign = 1.0 if fo.image_height >= 0 else -1.0
             yf = sign * abs(fo.efl) * theta
@@ -224,11 +226,12 @@ def field_plots(system: OpticalSystem, points: int = 11) -> dict:
     return {
         "field_fractions": fracs.tolist(),
         "field_angle_deg": (
-            [math.degrees(math.atan(ff * tan_max)) for ff in fracs]
+            [math.degrees(relative_angle(fo.field_angle, float(ff))) for ff in fracs]
             if infinite
             else None
         ),
         "distortion": dist,
+        "distortion_reference": fo.ideal_image,
         "ftheta_distortion": ftheta if infinite else None,
         "reference_wavelength": lam_ref,
         "lateral_colour_mm": [
@@ -256,7 +259,9 @@ def distortion_grid(
     object height (or the tangent of the field angle) times the paraxial
     magnification (or focal length). "f_theta": it lies at the focal length
     times the field angle, measured radially, for scanning and fisheye lenses
-    (object at infinity). The plate scale is the paraxial one at the
+    (object at infinity). A full field of 90 degrees or more has no paraxial
+    image: "paraxial" then gives the f-theta grid as well, and the result's
+    ``reference`` says so. The plate scale is the paraxial one at the
     reference wavelength, also when the rays have another ``wavelength``.
 
     ``distortion`` is the displacement along the radius over the ideal image
@@ -284,7 +289,12 @@ def distortion_grid(
     fo = rt.first_order(s, seq=seq)
     side = np.linspace(-1.0, 1.0, int(points)) / math.sqrt(2.0)
     X, Y = (a.ravel() for a in np.meshgrid(side, side))
-    if reference == "f_theta":
+    if abs(paraxial.field_angle) >= WIDE_FIELD:
+        # fractions of the field are fractions of its angle already
+        reference = "f_theta"
+        hx, hy = X, Y
+        size = paraxial.image_height
+    elif reference == "f_theta":
         # equal steps of the field angle; the field is given by its tangent
         full = math.atan(abs(math.tan(paraxial.field_angle)))
         radius = np.hypot(X, Y)

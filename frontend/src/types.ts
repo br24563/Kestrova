@@ -97,7 +97,10 @@ export interface FieldPoint {
   vly?: number;
 }
 
-export type FieldType = "object_height" | "angle" | "paraxial_image_height";
+/** `angle`: x and y as direction tangents; `polar_angle`: hypot(x, y) off
+ * the axis, towards (x, y). Both in radians, below 180 degrees. */
+export type FieldType =
+  "object_height" | "angle" | "polar_angle" | "paraxial_image_height";
 
 export interface OpticalSystem {
   components: OpticalComponent[];
@@ -465,7 +468,7 @@ export interface LensData {
   surfaces: LensSurface[];
   object_distance: number | null; // null = object at infinity
   object_height: number;
-  field_angle: number; // rad, for an object at infinity
+  field_angle: number; // rad, below pi, for an object at infinity
   /** The aperture: at most one of these; none = the stop's semi-diameter. */
   entrance_pupil_diameter: number | null;
   image_f_number?: number | null; // focal length / entrance pupil diameter

@@ -51,6 +51,7 @@ from pydantic import (
 from . import raytrace as rt
 from .base import SurfacePlacement
 from .coating_spec import CoatingSpec
+from .field_angles import ANGLE_TYPES, check_full_field, scaled
 from .advanced_surfaces import (
     AsphericSurface,
     CoordinateBreak,
@@ -63,9 +64,11 @@ from .advanced_surfaces import (
 )
 from .placement import surface_frame
 from .models import (
+    WIDE_FIELD,
     AnalysisSettings,
     ApertureStop,
     FieldPoint,
+    FieldType,
     ImagePlane,
     Mirror,
     Object,
@@ -765,7 +768,8 @@ class LensData(BaseModel):
         default=0.0, description="Object height (m) for a finite object"
     )
     field_angle: float = Field(
-        default=0.0, description="Field half-angle (rad) for an object at infinity"
+        default=0.0,
+        description="Field half-angle (rad, below 180 degrees) for an object at infinity",
     )
     entrance_pupil_diameter: Optional[float] = Field(
         default=None,
@@ -794,11 +798,11 @@ class LensData(BaseModel):
     fields: Optional[list[FieldPoint]] = Field(
         default=None, description="Field table (None = 0, 0.7, 1 of the full field)"
     )
-    field_type: Optional[Literal["object_height", "angle", "paraxial_image_height"]] = (
-        Field(
-            default=None,
-            description="object_height, angle or paraxial_image_height (None = by object distance)",
-        )
+    field_type: Optional[FieldType] = Field(
+        default=None,
+        description="object_height, angle (x and y as direction tangents), polar_angle "
+        "(hypot(x, y) off axis, towards (x, y)) or paraxial_image_height (None = by "
+        "object distance)",
     )
     first_surface_position: float = 0.0
     analysis_settings: AnalysisSettings = Field(default_factory=AnalysisSettings)
@@ -1005,19 +1009,12 @@ def _apply_zoom_value(lens: "LensData", row: ZoomRow, k: int) -> None:
         old = getattr(lens, name)
         setattr(lens, name, v)
         # an explicit field table keeps its shape, scaled to the new field
-        kind = "angle" if name == "field_angle" else "object_height"
-        if lens.fields and lens.field_type == kind and old:
-            if kind == "angle":
-                r = math.tan(v) / math.tan(old)
-                lens.fields = [
-                    f.model_copy(
-                        update={
-                            "x": math.atan(math.tan(f.x) * r),
-                            "y": math.atan(math.tan(f.y) * r),
-                        }
-                    )
-                    for f in lens.fields
-                ]
+        kinds = ANGLE_TYPES if name == "field_angle" else ("object_height",)
+        if lens.fields and lens.field_type and lens.field_type in kinds and old:
+            if name == "field_angle":
+                lens.fields, lens.field_type = scaled(
+                    lens.fields, lens.field_type, old, v
+                )
             else:
                 r = v / old
                 lens.fields = [
@@ -1191,11 +1188,17 @@ def _unique(base: str, used: set) -> str:
     return name
 
 
-def _object(lens: LensData) -> tuple[float, float]:
-    """(object distance, object height) used for the engine model."""
-    if lens.object_distance is None:
-        return FAR_OBJECT, FAR_OBJECT * math.tan(lens.field_angle)
-    return lens.object_distance, lens.object_height
+def _object(lens: LensData) -> Object:
+    """The object of the engine model."""
+    if lens.object_distance is not None:
+        distance, height, full = lens.object_distance, lens.object_height, None
+    else:
+        distance, angle = FAR_OBJECT, check_full_field(lens.field_angle)
+        full = angle if abs(angle) >= WIDE_FIELD else None
+        height = FAR_OBJECT * (angle if full else math.tan(angle))
+    return Object(
+        position=lens.first_surface_position - distance, height=height, field_angle=full
+    )
 
 
 def placement_of(s: LensSurface) -> Optional[SurfacePlacement]:
@@ -1689,14 +1692,13 @@ def _build_rows(
             comps[k] = comps[k].model_copy(update={"placement": placed})
             comps[k]._figure = figure
 
-    obj_dist, obj_height = _object(lens)
-    z0 = lens.first_surface_position
+    obj = _object(lens)
 
     def assemble(components):
         return OpticalSystem(
             components=components,
             wavelengths=list(lens.wavelengths),
-            object=Object(position=z0 - obj_dist, height=obj_height),
+            object=obj,
             fields=lens.fields,
             field_type=lens.field_type,
             wavelength_weights=lens.wavelength_weights,
@@ -2361,7 +2363,11 @@ def from_system(system: OpticalSystem) -> LensData:
         surfaces=rows,
         object_distance=obj_dist,
         object_height=system.object.height,
-        field_angle=math.atan2(system.object.height, obj_dist) if infinite else 0.0,
+        field_angle=(
+            system.object.field_angle or math.atan2(system.object.height, obj_dist)
+            if infinite
+            else 0.0
+        ),
         wavelengths=list(system.wavelengths),
         wavelength_weights=system.wavelength_weights,
         fields=system.fields,

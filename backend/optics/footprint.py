@@ -70,6 +70,8 @@ def _up_to(seq: rt.Sequence, k: int) -> rt.Sequence:
         met = replace(last, kind="dummy", focal_length=None, n_after=last.n_before)
     else:
         met = replace(last, kind="refract", phase=None, n_after=last.n_before)
+        if last.kind == "reflect":  # the ray goes on as it came
+            met.direction = -last.direction
     return rt.Sequence(
         surfaces=[*seq.surfaces[:k], met],
         wavelength=seq.wavelength,
@@ -83,6 +85,7 @@ def _up_to(seq: rt.Sequence, k: int) -> rt.Sequence:
         n_object=seq.n_object,
         n_image=last.n_before,
         stop_index=min(seq.stop_index, k),
+        object_angle=seq.object_angle,
     )
 
 

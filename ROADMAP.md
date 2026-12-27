@@ -46,7 +46,7 @@ As of version 0.7.1 (December 2026). Details and citations are in the research r
 
 | Area            | Kestrova today                                                                                                                                                               | Professional tools add                                                                                 | Gap    |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------ |
-| Lens data       | Solves, pickups, zoom table, aperture by pupil, F-number or NA, field table with vignetting, 11 surface types, coordinate breaks, tilted surfaces, axis bent at a mirror | Fields of 90 degrees or more | Medium |
+| Lens data       | Solves, pickups, zoom table, aperture by pupil, F-number or NA, field table with vignetting, 11 surface types, coordinate breaks, tilted surfaces, axis bent at a mirror, fields below 180 degrees | Real image height fields | Small |
 | Ray trace       | Exact 3D with ray aiming; compiled kernel for every surface type                                                                                                             | Compiled throughout                                                                                    | Small  |
 | Optimization    | Damped least squares with exact constraints; 31 property kinds, with rays at any surface, MTF and Zernike terms; finite-difference derivatives                               | User-defined targets                                                                                   | Large  |
 | Global search   | Sobol multi-start                                                                                                                                                            | Dedicated global searches                                                                              | Large  |
@@ -162,7 +162,8 @@ would make a professional distrust the program.
   Optiland's Python API, both lenses agree to within 1e-6 mm. On the
   fisheye, the eyepiece and US 7,684,127, both programs trace only 6 of
   18 rays. Where Optiland aims its own rays (step 8) it traces every ray
-  of the last two; the fisheye's off-axis fields are still not checked.
+  of the last two. The fisheye's off-axis rays, up to 92.5 degrees, agree with
+  both programs when they are given the rays themselves (B1).
 - **A9. Published designs.** About 25 designs, mainly from expired
   patents, each with its source and any published performance data,
   entered by hand. They cover spheres, even and odd aspheres, zoom,
@@ -323,7 +324,7 @@ commit of its own, with the snapshot diff reviewed.
      surface (step 5). With a tighter one it agrees.
    - Not compared: the MTF in 26 of 219 cases, because Optiland cannot aim
      the rays or gives no number. They include every off-axis field of the
-     fisheye, whose off-axis rays no other program has checked.
+     fisheye; its rays are checked without Optiland's aiming (B1).
    - Left in step 5, neither a known error in Kestrova: why the programs
      trace so few rays on three wide-field lenses in the d-line comparison,
      and Optiland's own aiming there.
@@ -336,7 +337,7 @@ In this order:
 2. B2 and B5 (0.8). B2 comes before B3 because tolerancing reuses its
    targets.
 3. B3 (0.9).
-4. The rest of B1, then 1.0 with the [Product](#in-parallel-product) items.
+4. 1.0, with the [Product](#in-parallel-product) items.
 
 B4 is a check, made alongside.
 
@@ -347,10 +348,9 @@ B4 is a check, made alongside.
   coordinate breaks, closed forms, ray-optics and Optiland. The
   off-axis three-mirror anastigmat (US 4,265,510) is in the set and its rays
   agree with Optiland.
-  Left: fields of 90 degrees or more. Angle fields are direction tangents, which end at 90 degrees, so the corpus
-  fisheye (92.5 degrees) is analysed only to 89; fisheyes need fields
-  given as direction cosines or the angle itself through first-order
-  data, field definitions and ray aiming.
+  Fields of 90 degrees or more: **done** (December 2026). The corpus fisheye
+  is analysed at its stated 92.5 degrees; checked against closed forms, two
+  values its patent states there, ray-optics and Optiland.
   Private glasses (PRV) defined in a `.seq` file are read, not rejected,
   and AGF catalogs can be imported: **done** (December 2026), checked
   against Optiland and ray-optics (VALIDATION.md).

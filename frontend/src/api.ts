@@ -509,6 +509,10 @@ export interface FieldExtent {
   field_unit: "deg" | "m";
 }
 
+/** What distortion is measured against: from a largest field of 90 degrees
+ * f tan(theta) has no value, and f theta takes its place. */
+export type DistortionReference = "paraxial" | "f_theta";
+
 /** Real-ray transverse ray fans (meters, null = vignetted). */
 export interface RayFanResult extends FieldExtent {
   pupil_x: number[];
@@ -564,7 +568,8 @@ export interface FieldCurvesResult extends FieldExtent {
   astigmatism: number[];
   medial_focus: number[];
   petzval: (number | null)[];
-  distortion: number[]; // fraction of the paraxial image height
+  distortion: number[]; // fraction of the ideal image height
+  distortion_reference: DistortionReference;
 }
 
 export async function analyzeFieldCurves(
@@ -877,6 +882,7 @@ export interface FieldPlots {
   field_fractions: number[];
   field_angle_deg: number[] | null;
   distortion: number[];
+  distortion_reference: DistortionReference;
   ftheta_distortion: number[] | null;
   reference_wavelength: number;
   lateral_colour_mm: { wavelength: number; offset_mm: number[] }[];

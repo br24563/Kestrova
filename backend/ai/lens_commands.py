@@ -91,7 +91,9 @@ class SetSystemCommand(BaseModel):
     )
     object_at_infinity: bool = False
     object_height: Optional[float] = Field(None, description="Object height (m)")
-    field_angle: Optional[float] = Field(None, description="Field half-angle (rad)")
+    field_angle: Optional[float] = Field(
+        None, description="Field half-angle (rad, below 180 degrees)"
+    )
     entrance_pupil_diameter: Optional[float] = Field(None, description="EPD (m)")
     image_f_number: Optional[float] = Field(
         None, description="Aperture as focal length / EPD"

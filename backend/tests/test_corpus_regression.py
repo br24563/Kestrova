@@ -17,7 +17,8 @@ versions (and between the compiled and NumPy ray traces), nothing more.
 They were set from the snapshots' own noise floor: nudging every radius
 and spacing by 1e-13..1e-11 relative moves no value by more than about a
 tenth of its tolerance. The widest field (the fisheye at 89 deg, near
-grazing incidence) sets the RMS spot and MTF tolerances.
+grazing incidence, where its field ended when they were set) sets the RMS
+spot and MTF tolerances.
 """
 
 import json

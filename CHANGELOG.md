@@ -6,6 +6,41 @@ All notable changes to this project will be documented in this file.
 
 Project files are now **format 3**; 0.7.1 and earlier do not open them.
 
+### Added (fields of 90 degrees and more)
+
+- The field of a lens can be **any angle below 180 degrees**, in every
+  analysis, in optimization, tolerancing and zooming. Before, angles ended
+  short of 90.
+- A new field type, **polar angle** (`polar_angle`), states a direction beside
+  the x and y axes by its angle to the axis, also beyond 90 degrees.
+  [OPTICS.md](OPTICS.md#field-angles-also-of-90-degrees-and-more) defines both
+  types exactly.
+- From 90 degrees, distortion and the ideal image height are against f·θ,
+  because f·tan θ has no value there. Plots, reports and the API say which.
+- US 7,046,458, a fisheye for 185 degrees, is analysed over its whole field.
+  Its rays agree with ray-optics and Optiland within 1e-12 mm, and its image
+  height at 92.5 degrees and the slope of it with the patent (VALIDATION.md).
+
+### Changed (fields of 90 degrees and more)
+
+- A lens without a field table is written to `.seq` and `.zmx` files with the
+  fields it is analysed at. The middle one was written as 0.7 of the angle; it
+  is 0.7 of its tangent.
+- `.seq` and `.zmx` files get a warning where a field may not be read by other
+  programs, or cannot be stated and is left out.
+- The layout drawing starts the rays from infinity no further from the lens
+  than the lens is large. Steep ones left hardly any room for a wide-angle
+  lens.
+
+### Fixed (fields of 90 degrees and more)
+
+- Ghost analysis: a ray that a reflection sent nearly square to the axis could
+  run backwards to the far side of the next surface. It goes on to the surface
+  ahead of it or, where there is none, counts as lost. On the test lenses this
+  changes 52 of 14,032 ghost rays, in six lenses, for the outer field.
+- The field curvature plot labelled the fields between axis and edge as
+  fractions of the angle. They are fractions of its tangent.
+
 ### Added (tilted and decentered surfaces)
 
 - Any surface can be tilted and decentered **by itself**, without coordinate

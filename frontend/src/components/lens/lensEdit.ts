@@ -14,6 +14,12 @@ import type {
   SurfaceType,
 } from "../../types";
 
+/** Why a field angle (degrees) cannot be used, or null. */
+export const fieldAngleError = (degrees: number): string | null =>
+  Math.abs(degrees) < 180
+    ? null
+    : `A field angle must be below 180 degrees, not ${degrees}`;
+
 /** How a parameter's value is determined. */
 export type Modifier =
   | { kind: "fixed" }

@@ -64,8 +64,12 @@ weights; without them results are unchanged.
 ```
 
 `field_type` is `object_height` (m, finite object), `angle` (rad, object
-at infinity; direction tangents tan x, tan y) or `paraxial_image_height`
-(m); null picks angle or object height from the object distance. The
+at infinity; direction tangents tan x, tan y), `polar_angle` (rad, object at
+infinity; √(x² + y²) off axis, towards (x, y)) or `paraxial_image_height`
+(m). Angles go to below 180 degrees; an `angle` point with both x and y ends
+at 90, a `polar_angle` one does not
+([OPTICS.md](OPTICS.md#field-angles-also-of-90-degrees-and-more)). A field
+that cannot be stated is a 400 with the reason. null picks angle or object height from the object distance. The
 vignetting factors `vux`, `vlx`, `vuy`, `vly` limit the pupil to
 -(1 - vl) .. (1 - vu) as in Code V. Without a table the fields are 0, 0.7
 and 1 of the object height along y.
@@ -75,7 +79,9 @@ and 1 of the object height along y.
 `{ "system", "rings": 8 }` → per field: real chief ray and paraxial image
 position, distortion, wavelength-weighted RMS spot and centroid (pupil
 integrated by Gaussian quadrature), each wavelength's RMS and the vignetted
-fraction; plus `weighted_rms_spot` = sqrt(sum w rms^2 / sum w).
+fraction; plus `weighted_rms_spot` = sqrt(sum w rms^2 / sum w) and
+`distortion_reference`: "paraxial", or "f_theta" for a largest field of 90
+degrees or more, whose ideal image is f·θ.
 
 #### POST /api/analyze/mtf, /through-focus-mtf, /mtf-vs-field
 
@@ -104,7 +110,8 @@ describes it.
 #### POST /api/analyze/field-plots
 
 `{ "system", "points": 11 }` → against field: `distortion` (relative to the
-paraxial image height), `ftheta_distortion` (object at infinity:
+paraxial image height, or as `distortion_reference` says: "f_theta" for a
+largest field of 90 degrees or more), `ftheta_distortion` (object at infinity:
 (y − fθ)/fθ), `lateral_colour_mm` (chief-ray offset of each wavelength from
 the reference, real rays) and `relative_illumination` with `cos4`.
 
@@ -130,7 +137,8 @@ from the lower left, in the reference paraxial image plane (null where the
 chief ray cannot be traced); `distortion` per point, `blocked`,
 `max_distortion` (signed) with `max_distortion_at_mm`,
 `max_displacement_mm`, `max_relative_displacement`, `failed_count` and
-`blocked_count`. "f_theta" needs an object at infinity.
+`blocked_count`. "f_theta" needs an object at infinity, and is what a largest
+field of 90 degrees or more gets with either; `reference` in the reply says so.
 
 #### POST /api/analyze/field-mtf
 
@@ -165,7 +173,9 @@ component-based system (round trip is exact).
 `{ "lens": {...}, "configuration": 0 }` → `{ "lens", "system",
 "first_order", "configuration" }`: pickups and solves applied, automatic
 semi-diameters filled, the component-based `system` for every other
-analysis endpoint, and EFL, BFL, F-numbers, NAs, image position and pupils. For
+analysis endpoint, and EFL, BFL, F-numbers, NAs, image position and pupils.
+`first_order.ideal_image` says what the paraxial image height is: "paraxial",
+or "f_theta" for a largest field of 90 degrees or more. For
 a multi-configuration lens, `system` and `first_order` are those of
 `configuration` (0-based); `/api/lens/optimize` and the tolerancing
 endpoints take the same field.
@@ -740,7 +750,9 @@ image plane (meters), plus `opd_rms`, `opd_peak_to_valley` and
 Body: `{ "system": ..., "num_fields": 11 }`. Real tangential, sagittal and
 medial foci (relative to the paraxial image, meters), third-order `petzval`,
 `astigmatism` and real `distortion` (fraction) at each of `field_fractions`,
-plus `field_max` / `field_unit`.
+plus `field_max` / `field_unit` and `distortion_reference`. A fraction is one
+of the object height, for an object at infinity that is of tan(field angle),
+and from 90 degrees of the angle itself.
 
 The three endpoints above return 400 when the image is at infinity.
 

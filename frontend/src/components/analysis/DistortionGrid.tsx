@@ -58,14 +58,17 @@ export function gridPath(
 export function DistortionGrid({
   system,
   angular,
+  wide = false,
 }: {
   system: OpticalSystem;
   /** The object is at infinity, so an f-θ image can be the ideal one. */
   angular: boolean;
+  /** The full field is 90 degrees or more, so an f-θ image must be. */
+  wide?: boolean;
 }) {
   const [factor, setFactor] = useState(1);
   const [wanted, setWanted] = useState<GridReference>("paraxial");
-  const reference = angular ? wanted : "paraxial";
+  const reference = wide ? "f_theta" : angular ? wanted : "paraxial";
   const { data, error, loading } = useAnalysis(
     () => analyzeDistortionGrid(system, reference),
     [system, reference],
@@ -99,7 +102,7 @@ export function DistortionGrid({
               onChange={(e) => setWanted(e.target.value as GridReference)}
               className="border border-gray-200 rounded px-1 py-0.5"
             >
-              <option value="paraxial">Paraxial (f·tan θ)</option>
+              {!wide && <option value="paraxial">Paraxial (f·tan θ)</option>}
               <option value="f_theta">F-θ</option>
             </select>
           </label>

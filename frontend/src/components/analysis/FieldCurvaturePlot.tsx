@@ -3,7 +3,8 @@
  *
  * Real-ray tangential and sagittal focus positions vs. field (relative to
  * the paraxial image, positive in the direction of travel) with the
- * third-order Petzval surface, and real chief-ray distortion vs. field.
+ * third-order Petzval surface, and real chief-ray distortion vs. field
+ * (against f-θ for a full field of 90 degrees or more).
  */
 
 import type { OpticalSystem, LengthUnit } from "../../types";
@@ -11,7 +12,7 @@ import { fromMeters, LENGTH_UNIT_LABELS } from "../../types";
 import { analyzeFieldCurves } from "../../api";
 import { LinePlot } from "./LinePlot";
 import { ExportButton } from "../ExportButton";
-import { useAnalysis } from "./useAnalysis";
+import { fieldAt, useAnalysis } from "./useAnalysis";
 
 interface FieldCurvaturePlotProps {
   system: OpticalSystem;
@@ -31,16 +32,17 @@ export function FieldCurvaturePlot({
     vals.map((v) => (v === null ? null : fromMeters(v, displayUnit)));
 
   const fieldAxis = data
-    ? data.field_fractions.map((f) =>
-        data.field_unit === "deg"
-          ? f * data.field_max
-          : fromMeters(f * data.field_max, displayUnit),
-      )
+    ? data.field_fractions.map((f) => {
+        const v = fieldAt(data, f);
+        return data.field_unit === "deg" ? v : fromMeters(v, displayUnit);
+      })
     : [];
   const fieldLabel =
     data?.field_unit === "deg"
       ? "Field angle (deg)"
       : `Object height (${unitLabel})`;
+  const distortionLabel =
+    data?.distortion_reference === "f_theta" ? "F-θ distortion" : "Distortion";
   const maxDist = data ? Math.max(...data.distortion.map(Math.abs)) * 100 : 0;
   const maxAstig = data ? Math.max(...data.astigmatism.map(Math.abs)) : 0;
 
@@ -83,7 +85,9 @@ export function FieldCurvaturePlot({
               Max astigmatism:{" "}
               {fromMeters(maxAstig, displayUnit).toPrecision(3)} {unitLabel}
             </span>
-            <span>Max distortion: {maxDist.toFixed(3)}%</span>
+            <span>
+              Max {distortionLabel.replace(/^D/, "d")}: {maxDist.toFixed(3)}%
+            </span>
           </div>
           <div className="flex flex-wrap gap-4 justify-center">
             <LinePlot
@@ -119,13 +123,13 @@ export function FieldCurvaturePlot({
               id="distortion-plot"
               series={[
                 {
-                  label: "Distortion",
+                  label: distortionLabel,
                   color: "#16a34a",
                   x: data.distortion.map((d) => d * 100),
                   y: fieldAxis,
                 },
               ]}
-              xLabel="Distortion (%)"
+              xLabel={`${distortionLabel} (%)`}
               yLabel={fieldLabel}
               symmetricX
               width={320}

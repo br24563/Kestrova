@@ -529,6 +529,62 @@ def tilts_section() -> list[str]:
     return lines
 
 
+def wide_section() -> list[str]:
+    """Fields of 90 degrees and more: rays against ray-optics and Optiland,
+    a mirror ball in closed form, the old fields, the patent's values."""
+    from tests import test_reference_wide as t
+    from tests.corpus import corpus_entries, stated_quantity
+
+    lines = [
+        "## Fields of 90 degrees and more",
+        "",
+        "Neither ray-optics nor Optiland takes such a field, but both trace its rays. "
+        "They are given the surfaces and the rays, each by a point and a direction, by "
+        "their Python API (tools/reference_wide.py): 17 rays a field. Compared: where "
+        "each ray meets every surface and the image plane, and its optical path "
+        f"(threshold {t.NEAR_MM:g} mm), and its direction cosines at the image "
+        f"(threshold {t.NEAR_DIRECTION:g}).",
+        "",
+        "| System | Field (deg) | Program | Rays | Points, worst (mm) | "
+        "Directions, worst | Paths, worst (mm) | |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for name, system in sorted(t.SYSTEMS.items(), reverse=True):
+        for program, rows in t.compare(name).items():
+            for r in rows:
+                field = f"{r['angle']:g}"
+                if r["azimuth"]:
+                    field += f", {r['azimuth']:g} from y"
+                start = f"| {system['about']} | {field} | {program} | {r['rays']} | "
+                if not r["rays"]:
+                    lines.append(start + "| | | no value |")
+                    continue
+                ok = max(r["points"], r["paths"]) <= t.NEAR_MM
+                ok = ok and r["directions"] <= t.NEAR_DIRECTION
+                lines.append(
+                    start + f"{r['points']:.1e} | {r['directions']:.1e} | "
+                    f"{r['paths']:.1e} | {'pass' if ok else 'FAIL'} |"
+                )
+    fisheye = next(e for e in corpus_entries() if e["id"] == "us7046458-ex1")
+    ratio, slope = (
+        stated_quantity(fisheye, f"max_field_height_{k}") for k in ("ratio", "slope")
+    )
+    return [
+        *lines,
+        "",
+        "ray-optics gives no value on the aspheres from 89 degrees: it starts its "
+        "search at the ray's nearest point to the vertex, where such a ray runs along "
+        "the surface, and reports a missed surface. Started next to where the ray "
+        "meets it, the same search ends at the same point.",
+        "",
+        "The fisheye's patent states two numbers at 92.5 degrees: the image height "
+        f"over f theta, 1 - 0.005 (Kestrova: {ratio:.4f}), and the derivative of the "
+        f"height by the angle over f, 0.926 (Kestrova: {slope:.4f}). Closed forms are "
+        "listed below.",
+        "",
+    ]
+
+
 CLOSED_FORMS = [
     "## Closed forms",
     "",
@@ -557,6 +613,13 @@ CLOSED_FORMS = [
     "twice its tilt; a decentered ideal lens; a sphere tilted about its center; the "
     "sideways shift of a tilted plate; an off-axis part of a paraboloid, also with a "
     "fold mirror before its focus, that focuses a collimated beam to a point.",
+    "- Fields of 90 degrees and more (tests/test_wide_fields.py): a refracting sphere "
+    "met by light from 60 to 165 degrees off axis, by plane geometry and because it "
+    "looks the same from every side (2e-14); a mirror ball seen through a pinhole, "
+    "whose chief ray's point, image and field angle the law of reflection gives, from "
+    "60 to 150 degrees (1e-11 m); a lens turned by a coordinate break together with "
+    "its light, also until the light runs along z, which gives the same rays "
+    "(1e-12 m).",
     "",
 ]
 
@@ -614,7 +677,9 @@ NOT_YET = [
     "above, and every analysis with the same system written with coordinate breaks. "
     "ray-optics' `.seq` reader fails on every file with a mirror; it is given these "
     "systems by its Python API.",
-    "- Fields of 90 degrees or more (ROADMAP.md, B1).",
+    "- The wavefront, MTF and spots of a field of 90 degrees or more against another "
+    "program: neither takes such a field. Its rays and optical paths, which they are "
+    "computed from, are compared above.",
     "",
 ]
 
@@ -815,7 +880,7 @@ def main() -> None:
         "",
     ]
     lines += published_section() + reference_section() + wavefront_section()
-    lines += tilts_section()
+    lines += tilts_section() + wide_section()
     lines += targets_section() + python_targets_section()
     lines += tolerances_section()
     lines += plots_section()

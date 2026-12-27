@@ -164,8 +164,9 @@ def field_curves(system: OpticalSystem, num_fields: int = 11) -> dict:
 
     Foci are along the axis from the paraxial image plane (positive = further
     in the direction of travel); distortion is the real chief-ray height
-    relative to the paraxial image height, as a fraction. The Petzval
-    surface is the third-order one from the Petzval sum.
+    relative to the paraxial image height, as a fraction (to the f-theta one
+    where the full field is at 90 degrees or more: ``distortion_reference``).
+    The Petzval surface is the third-order one from the Petzval sum.
     """
     seq0 = rt.build_sequence(system)
     fo0 = rt.first_order(system, seq=seq0)
@@ -211,6 +212,7 @@ def field_curves(system: OpticalSystem, num_fields: int = 11) -> dict:
         "medial_focus": med,
         "petzval": petz,
         "distortion": dist,
+        "distortion_reference": fo.ideal_image,
     }
 
 

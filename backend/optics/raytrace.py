@@ -47,7 +47,9 @@ Modelling conventions
   (:mod:`optics.placement`).
 - The object is treated as at infinity when it is more than
   ``INFINITE_OBJECT_DISTANCE`` from the first surface; the field angle is
-  then atan(height / distance).
+  then atan(height / distance), unless the object states one of 90 degrees
+  or more (``Object.field_angle``), which no height reaches: see
+  :mod:`optics.field_angles`.
 """
 
 from __future__ import annotations
@@ -62,7 +64,9 @@ from scipy.special import eval_jacobi, jacobi
 
 from .materials import refractive_index, F_LINE, C_LINE, D_LINE
 from .placement import axis_frame, rotation as _rotation, surface_frame
+from .field_angles import field_direction, relative_angle
 from .models import (
+    WIDE_FIELD,
     OpticalSystem,
     ThinLens,
     ThickLens,
@@ -645,6 +649,8 @@ class Sequence:
     n_object: float
     n_image: float
     stop_index: int
+    #: The full field angle when it is 90 degrees or more (Object.field_angle).
+    object_angle: Optional[float] = None
     # caches filled on first use (not part of the sequence's definition)
     _stop_sub: Any = field(default=None, repr=False, compare=False)
     _axis_side: Any = field(default=None, repr=False, compare=False)
@@ -1031,6 +1037,7 @@ def build_sequence(
         n_object=1.0,
         n_image=med_index(medium),
         stop_index=stop_index,
+        object_angle=system.object.field_angle if infinite else None,
     )
 
 
@@ -1187,6 +1194,14 @@ class FirstOrder:
     marginal: ParaxialRay
     chief: ParaxialRay
 
+    @property
+    def ideal_image(self) -> str:
+        """What ``image_height`` is the height of, and distortion is measured
+        against: "paraxial", f tan(theta) at infinity, or "f_theta" for a
+        field of 90 degrees or more, which has no such image."""
+        wide = self.object_infinite and abs(self.field_angle) >= WIDE_FIELD
+        return "f_theta" if wide else "paraxial"
+
 
 def _solve_linear(f0, f1, target):
     """Given values f(0)=f0 and f(1)=f1 of a linear function, return x with f(x)=target."""
@@ -1285,7 +1300,10 @@ def first_order(
         c1 = paraxial_trace(seq, 1.0, u_field)
         k = _solve_linear(c0.y[st], c1.y[st], 0.0)
         chief = paraxial_trace(seq, k, u_field)
-        field_angle = math.atan(u_field)
+        # From 90 degrees on the height is the distance times the angle
+        # itself, so the paraxial chief ray's slope is the angle (radians) and
+        # the paraxial image height f-theta: a tangent would mean nothing.
+        field_angle = seq.object_angle or math.atan(u_field)
     else:
         h = seq.object_height
         y1a, u0a = _ray_at_first_surface_from_object(seq, h, 0.0)
@@ -1444,8 +1462,137 @@ def _is_pure_conic(shape: Shape) -> TypeGuard["Conicoid"]:
     return type(shape) is Conicoid and not shape.even and not shape.odd
 
 
-def _intersect(shape: Shape, p, d):
-    """Intersect rays (local frame) with a shape; returns (t, point, ok)."""
+#: Cosine to the axis (along the travel) below which a ray is steep: it runs
+#: across the axis or against it, as those of a field of 90 degrees or more do
+#: at the first surface. Its point on the surface cannot be found from where it
+#: crosses the vertex plane, which it does far away, never, or beyond the
+#: surface (_steep_root).
+STEEP_COSINE = 0.01
+#: A ray of an ordinary field is taken as steep only down to this cosine (60
+#: degrees against the axis): beyond, the surface has been turned to face away
+#: from the light, and is met from behind.
+STEEP_TURNED = -0.5
+#: A ray of a wide field reaches a plane only if its cosine to the axis is
+#: above this; one that runs along the plane or against the axis does not.
+ALONG_PLANE = 1e-9
+
+
+def _steep(dz, wide, travel):
+    """Which rays (z directions dz in the surface's frame) are steep where the
+    light travels along ``travel`` z; ``wide``: those that start out steep."""
+    c = dz * travel
+    return (c < STEEP_COSINE) & (wide | (c > STEEP_TURNED))
+
+
+def _conic_steep_root(c: float, k: float, p, d, travel: float):
+    """
+    Distance from p along the unit direction d to the point where a steep ray
+    passes a conic from the side the light comes from to the other, or NaN.
+
+    Measured from the ray's nearest point to the vertex. Of the two points
+    where a line meets a sphere, one is on the way in and one on the way out:
+    the ray's direction along the normal (-cx, -cy, 1 - c(1+k)z) tells them
+    apart, wherever they lie on the surface.
+    """
+    m = -(p[0] * d[0] + p[1] * d[1] + p[2] * d[2])
+    x, y, z = p[0] + m * d[0], p[1] + m * d[1], p[2] + m * d[2]
+    k1 = 1.0 + k
+    A = c * (d[0] * d[0] + d[1] * d[1]) + c * k1 * d[2] * d[2]
+    B = c * (x * d[0] + y * d[1]) + c * k1 * z * d[2] - d[2]
+    C = c * (x * x + y * y) + c * k1 * z * z - 2.0 * z
+    disc = B * B - A * C
+    if not disc >= 0.0:
+        return math.nan
+    # A t + B = -(d . normal) = -travel sqrt(disc), by its stable form
+    s = travel * math.sqrt(disc)
+    if B * s > 0.0:
+        t = (-B - s) / A if A != 0.0 else math.nan
+    else:
+        t = C / (s - B) if s != B else math.nan
+    if not math.isfinite(t):
+        return math.nan
+    x, y, z = x + t * d[0], y + t * d[1], z + t * d[2]
+    # only the vertex's own half of a sphere is the surface
+    if 1.0 - c * k1 * z <= 0.0 or 1.0 - k1 * c * c * (x * x + y * y) < 0.0:
+        return math.nan
+    return m + t
+
+
+def _steep_root(shape: Shape, p, d, travel: float) -> float:
+    """Distance along a steep ray to the point where it passes the surface in
+    the sense the light travels, or NaN (see _conic_steep_root)."""
+    if _is_pure_conic(shape):
+        return _conic_steep_root(shape.c, shape.k, p, d, travel)
+
+    def f(t):
+        return (p[2] + t * d[2]) - float(
+            shape.sag(np.array([p[0] + t * d[0]]), np.array([p[1] + t * d[1]]))[0]
+        )
+
+    def polish(t):
+        """Newton's method on the whole sag; NaN unless it ends on the surface,
+        passing it the right way."""
+        for _ in range(30):
+            if not math.isfinite(t):
+                return math.nan
+            gx, gy = shape.grad(
+                np.array([p[0] + t * d[0]]), np.array([p[1] + t * d[1]])
+            )
+            df = d[2] - float(gx[0]) * d[0] - float(gy[0]) * d[1]
+            if not abs(df) > 1e-300:
+                return math.nan
+            step = f(t) / df
+            t -= step
+            if abs(step) < 1e-15:
+                break
+        return t if abs(f(t)) < 1e-9 and df * travel > 0.0 else math.nan
+
+    c, k = shape.conic_base()
+    t = polish(_conic_steep_root(c, k, p, d, travel) if c != 0.0 else math.nan)
+    if not math.isnan(t):
+        return t
+    # far from its base conic: the first passage the right way about the ray's
+    # nearest point to the vertex, as far on either side as the ray has come
+    m = -(p[0] * d[0] + p[1] * d[1] + p[2] * d[2])
+    half = abs(m) + 2.0 * math.sqrt(sum((p[i] + m * d[i]) ** 2 for i in range(3)))
+    h = 2.0 * half / STEEP_SCAN_STEPS
+    before = f(m - half) * travel
+    for i in range(1, STEEP_SCAN_STEPS + 1):
+        after = f(m - half + i * h) * travel
+        if before < 0.0 <= after:
+            lo, hi = m - half + (i - 1) * h, m - half + i * h
+            for _ in range(BRACKET_BISECT_STEPS):
+                mid = 0.5 * (lo + hi)
+                if f(mid) * travel < 0.0:
+                    lo = mid
+                else:
+                    hi = mid
+            t = polish(0.5 * (lo + hi))
+            if not math.isnan(t):
+                return t
+        before = after
+    return math.nan
+
+
+def _intersect(shape: Shape, p, d, travel: float, wide):
+    """Intersect rays (local frame) with a shape; returns (t, point, ok).
+    ``travel`` is the sense of z the light travels in before the surface and
+    ``wide`` marks rays of fields of 90 degrees or more (_steep)."""
+    t, pt, ok = _intersect_ahead(shape, p, d)
+    flat = shape.conic_base()[0] == 0.0 and _is_pure_conic(shape)
+    for i in np.flatnonzero(_steep(d[:, 2], wide, travel)):
+        if flat:  # met once: a ray against the axis meets it from behind
+            ok[i] &= d[i, 2] * travel > ALONG_PLANE or not wide[i]
+            continue
+        t[i] = _steep_root(shape, p[i], d[i], travel)
+        pt[i] = p[i] + t[i] * d[i]
+        ok[i] = np.isfinite(t[i])
+    return t, pt, ok
+
+
+def _intersect_ahead(shape: Shape, p, d):
+    """_intersect for rays that travel along the axis, more or less: the root
+    nearest to where they cross the vertex plane."""
     if _is_pure_conic(shape):
         return _intersect_conic(shape.c, shape.k, p, d)
     c, k = shape.conic_base()
@@ -1530,6 +1677,8 @@ def _intersect(shape: Shape, p, d):
 BRACKET_SCAN_STEPS = 64
 BRACKET_BISECT_STEPS = 60
 BRACKET_POLISH_STEPS = 5
+#: Steps in which a steep ray is searched for a surface far from its base conic.
+STEEP_SCAN_STEPS = 256
 
 
 def _bracket_span(s_q: float, t0: float, dz: float) -> float:
@@ -1632,7 +1781,8 @@ def trace_bundle(
     Args:
         seq: Surface sequence.
         p0: (N, 3) start points (global).
-        d0: (N, 3) start directions (global, unit; must travel +z).
+        d0: (N, 3) start directions (global, unit; +z, or for fields of 90
+            degrees or more across or against it: see _steep).
         clip: Mark rays outside any surface's semi-aperture as vignetted.
 
     Where two surfaces cross inside the beam, the next surface lies behind
@@ -1737,16 +1887,21 @@ def _trace_bundle(seq, p0, d0, clip):
     n_cur = seq.surfaces[0].n_before
     lam = seq.wavelength
     ideal_L = _ideal_object_distances(seq)
+    wide = d[:, 2] < STEEP_COSINE
 
     for i, s in enumerate(seq.surfaces):
+        # the sense in which the light arrives
+        along = -s.direction if s.kind == "reflect" else s.direction
         pl, dl = _to_local(s.origin, s.rotation, p, d)
         if s.kind in ("ideal", "stop", "dummy"):
             with np.errstate(divide="ignore", invalid="ignore"):
                 t = -pl[:, 2] / dl[:, 2]
             hit = pl + t[:, None] * dl
-            ok = np.isfinite(t)
+            # a ray of a wide field that runs against the axis comes to a
+            # plane from behind
+            ok = np.isfinite(t) & ~(wide & (dl[:, 2] * along <= ALONG_PLANE))
         else:
-            t, hit, ok = _intersect(s.shape, pl, dl)
+            t, hit, ok = _intersect(s.shape, pl, dl, along, wide)
         # t is negative where the surface lies behind the last one (the two
         # cross inside the beam): the ray is followed back to it
         ok &= np.isfinite(t)
@@ -1860,9 +2015,18 @@ def _cross(u, v) -> np.ndarray:
 def _collimated_frame(fo: FirstOrder, hx: float, hy: float):
     """Direction of the collimated beam of field (hx, hy), and two unit
     vectors e1, e2 along its wavefront."""
-    t = math.tan(fo.field_angle)
-    dvec = np.array([t * hx, t * hy, 1.0])
-    dvec /= np.linalg.norm(dvec)
+    dvec = field_direction(fo.field_angle, hx, hy)
+    if abs(fo.field_angle) >= WIDE_FIELD:
+        # x and y turned by the least rotation that takes z to the beam: the
+        # cross product below vanishes on the y axis at 90 degrees and turns
+        # round beyond, and aiming follows the frame from field to field
+        dx, dy, dz = dvec
+        k = 1.0 / (1.0 + dz)
+        return (
+            dvec,
+            np.array([1.0 - k * dx * dx, -k * dx * dy, -dx]),
+            np.array([-k * dx * dy, 1.0 - k * dy * dy, -dy]),
+        )
     e1 = _cross((0.0, 1.0, 0.0), dvec)
     e1 /= np.linalg.norm(e1)
     return dvec, e1, _cross(dvec, e1)
@@ -1963,6 +2127,8 @@ def _start_setback(seq: Sequence, fo: FirstOrder, dvec, z_ref: float) -> float:
         return 0.0
     z_hi = max([z_lo] + [s.z for s in seq.surfaces[: seq.stop_index + 1]])
     lateral = 4.0 * (span + z_hi - z_lo)
+    if cos_t < 0:  # from behind: clear the far end of that cylinder instead
+        return lateral * sin_t - (z_hi + span - z_ref) * cos_t
     # clear the points (lateral, z_lo - span): one semi-aperture of sag ahead
     return lateral * sin_t - (depth - span) * cos_t
 
@@ -2004,6 +2170,7 @@ def sequence_through(seq: Sequence, k: int) -> Sequence:
         seq.n_object,
         seq.n_image,
         seq.stop_index,
+        seq.object_angle,
     )
 
 
@@ -2303,10 +2470,14 @@ def _aim_chief(seq, fo, hx, hy, h, tol):
     if got is not None:
         return got
     if seq.object_infinite:
-        phi = math.atan(math.tan(fo.field_angle) * math.hypot(hx, hy))
+        # equal steps of the field angle
+        full = fo.field_angle
+        phi = relative_angle(full, math.hypot(hx, hy))
 
         def scale(t):
-            return math.tan(t * phi) / math.tan(phi) if phi else t
+            if not phi or abs(full) >= WIDE_FIELD:
+                return t
+            return math.tan(t * phi) / math.tan(phi)
 
     else:
 

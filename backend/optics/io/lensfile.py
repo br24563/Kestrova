@@ -103,6 +103,15 @@ from dataclasses import dataclass, field
 from typing import Any, Optional, Union
 
 from .. import raytrace as rt
+from ..field_angles import (
+    ANGLE_TYPES,
+    WIDE_FIELD,
+    as_type,
+    is_wide,
+    off_axis,
+    relative_angle,
+    scaled,
+)
 from ..lens_data import (
     APERTURE_KINDS,
     FieldPoint,
@@ -270,6 +279,9 @@ def _finish(
     if object_distance is None:
         if field_type == "object_height" and max_field > 0:
             raise ValueError("Object heights need a finite object distance")
+        if field_type == "angle" and max_field >= WIDE_FIELD:
+            # at such angles hypot(x, y) is no estimate of the angle off axis
+            max_field = max(off_axis(f, "angle")[0] for f in fields)
         kwargs["field_angle"] = max_field if field_type == "angle" else 0.0
     else:
         kwargs["object_height"] = max_field if field_type == "object_height" else 0.0
@@ -525,9 +537,9 @@ def _zoom_fields(
     """
     Field tables read per zoom position as Kestrova's one table plus a
     field_angle / object_height zoom row. Kestrova zooms the whole table by
-    one factor (the tangent of the angle for angle fields), so positions
-    must scale the first position's table uniformly; otherwise position 1
-    is used, with a warning.
+    one factor (the tangent of the angle for angle fields, or the angle where
+    it reaches 90 degrees), so positions must scale the first position's table
+    uniformly; otherwise position 1 is used, with a warning.
     """
     base = configs[0]
     top = max((math.hypot(f.x, f.y) for f in base), default=0.0)
@@ -536,6 +548,8 @@ def _zoom_fields(
             "Zoomed fields of this kind are not supported; position 1 is used"
         )
         return base, None
+    if ftype == "angle" and any(is_wide(fields, ftype) for fields in configs):
+        return _wide_zoom_fields(configs, warnings)
     scale = math.tan if ftype == "angle" else (lambda v: v)
     j = max(range(len(base)), key=lambda k: math.hypot(base[k].x, base[k].y))
     axis_ref = "x" if abs(base[j].x) > abs(base[j].y) else "y"
@@ -554,6 +568,28 @@ def _zoom_fields(
         values.append(math.atan(r * math.tan(top)) if ftype == "angle" else r * top)
     name = "field_angle" if ftype == "angle" else "object_height"
     return base, ZoomRow(parameter=name, values=values)
+
+
+def _wide_zoom_fields(
+    configs: list[list[FieldPoint]], warnings: list[str]
+) -> tuple[list[FieldPoint], Optional[ZoomRow]]:
+    """_zoom_fields for angles that reach 90 degrees in some position."""
+    base = configs[0]
+    angles = [off_axis(f, "angle")[0] for f in base]
+    j = max(range(len(base)), key=lambda k: angles[k])
+    values = [off_axis(fields[j], "angle")[0] for fields in configs]
+    for fields, value in zip(configs, values):
+        table, kind = scaled(base, "angle", angles[j], value)
+        for f0, f in zip(table, fields):
+            a, ax, ay = off_axis(f0, kind)
+            b, bx, by = off_axis(f, "angle")
+            if math.hypot(a * ax - b * bx, a * ay - b * by) > 1e-12:
+                warnings.append(
+                    "Zoomed fields that do not scale the whole table together "
+                    "are not supported; position 1 is used"
+                )
+                return base, None
+    return base, ZoomRow(parameter="field_angle", values=list(values))
 
 
 def _odd_order(key: str) -> Optional[int]:
@@ -1104,12 +1140,75 @@ def _field_table(lens: LensData) -> tuple[str, list[FieldPoint]]:
     fields = lens.fields
     if fields is None:
         top = lens.field_angle if lens.object_distance is None else lens.object_height
+        part = relative_angle(top, 0.7) if ftype == "angle" else 0.7 * top
         fields = (
-            [FieldPoint(y=0.0), FieldPoint(y=0.7 * top), FieldPoint(y=top)]
+            [FieldPoint(y=0.0), FieldPoint(y=part), FieldPoint(y=top)]
             if top
             else [FieldPoint()]
         )
     return ftype, fields
+
+
+def _fields_for_file(lens: LensData, fmt: str, warnings: list[str]) -> LensData:
+    """The lens with its angle fields as a lens file gives them, the angles of
+    their direction tangents. Fields those cannot state are left out."""
+    if lens.object_distance is not None:
+        return lens
+    if lens.fields and lens.field_type in ANGLE_TYPES:
+        lost = set()
+        for k in range(lens.num_configurations):
+            one = configured(lens, k) if lens.num_configurations > 1 else lens
+            assert one.fields is not None and one.field_type is not None
+            for i, f in enumerate(one.fields):
+                try:
+                    as_type(f, one.field_type, "angle")
+                except ValueError:
+                    lost.add(i)
+        kept = [
+            as_type(f, lens.field_type, "angle")
+            for i, f in enumerate(lens.fields)
+            if i not in lost
+        ]
+        if lost:
+            names = ", ".join(str(i + 1) for i in sorted(lost))
+            warnings.append(
+                f"Field{'s' if len(lost) > 1 else ''} {names} not written: {fmt} "
+                "files give fields as direction tangents, which cannot state 90 "
+                "degrees or more off axis in both x and y"
+            )
+        elif lens.field_type != "angle":
+            warnings.append(
+                "The polar field angles are written as the angles of their "
+                "direction tangents (the same directions)"
+            )
+        lens = lens.model_copy(
+            update={"fields": kept or [FieldPoint()], "field_type": "angle"}
+        )
+    reaches = [lens.field_angle] + [
+        v
+        for r in lens.zoom
+        if r.surface is None and r.parameter == "field_angle"
+        for v in r.values
+        if v is not None
+    ]
+    if lens.fields:
+        # the table, not the field angle, is what is written
+        tables = [
+            configured(lens, k) if lens.num_configurations > 1 else lens
+            for k in range(lens.num_configurations)
+        ]
+        reaches = [
+            off_axis(f, "angle")[0]
+            for one in tables
+            for f in one.fields or []
+            if one.field_type in (None, "angle")
+        ]
+    if any(abs(a) >= WIDE_FIELD for a in reaches):
+        warnings.append(
+            f"Fields of 90 degrees or more are written to the {fmt} file as they "
+            "are. Kestrova reads them back; other programs may not take them"
+        )
+    return lens
 
 
 def _codev_aperture_command(kind: str) -> str:
@@ -1231,6 +1330,7 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
         if all(d is None for d in distances):
             held.append("image_f_number")  # FNO is then the same number
     lens = _aperture_for_file(lens, tuple(held), "Code V", warnings)
+    lens = _fields_for_file(lens, "Code V", warnings)
     zoomed = lens
     if n_zoom > 1:
         lens = configured(lens, 0).model_copy(update={"name": zoomed.name})
@@ -1777,6 +1877,12 @@ def write_zemax(lens: LensData) -> tuple[str, list[str]]:
         )
         lens = lens.model_copy(deep=True)
         set_aperture(lens, "working_f_number", 1 / (2 * n * slope))
+    # only configuration 1 is written, which is what the table shows
+    first = lens.model_copy(update={"zoom": [], "configuration_names": []})
+    first = _fields_for_file(first, "Zemax", warnings)
+    lens = lens.model_copy(
+        update={"fields": first.fields, "field_type": first.field_type}
+    )
     resolved = resolve(lens, fill_apertures=False)
     mm = 1e3
     lines = [

@@ -80,11 +80,27 @@ def reference_lens(lens: LensData) -> LensData:
     return out
 
 
+#: Half fields (degrees) for the lenses whose own field the other programs
+#: cannot take: both state an angle by its tangent, which ends at 90 degrees.
+#: US 7,046,458 covers 92.5; tools/reference_wide.py compares its rays there.
+WITHIN_90 = {"us7046458-ex1": 89.0}
+
+
+def compared_lenses() -> list[tuple[str, LensData]]:
+    """(id, lens) for every corpus lens position and sample, with a field that
+    the other programs can take."""
+    from tests.corpus import all_lenses, build_lens, corpus_entries
+
+    entries = {e["id"]: e for e in corpus_entries()}
+    lenses = dict(all_lenses())
+    for lens_id, half in WITHIN_90.items():
+        lenses[lens_id] = build_lens({**entries[lens_id], "field_deg": half})
+    return list(lenses.items())
+
+
 def reference_lenses() -> list[tuple[str, LensData]]:
     """(id, reference lens) for every corpus lens position and sample."""
-    from tests.corpus import all_lenses
-
-    return [(lens_id, reference_lens(lens)) for lens_id, lens in all_lenses()]
+    return [(lens_id, reference_lens(lens)) for lens_id, lens in compared_lenses()]
 
 
 _MODEL = re.compile(r"(?<=\s)(\d)\.(\d+):(\d+(?:\.\d+)?)(?=\s|$)")
@@ -188,11 +204,9 @@ OFF_AXIS = ("us4265510-sys10",)
 def design_lenses() -> list[tuple[str, LensData]]:
     """(id, design lens) for every corpus lens position and sample but the
     OFF_AXIS ones."""
-    from tests.corpus import all_lenses
-
     return [
         (lens_id, design_lens(lens))
-        for lens_id, lens in all_lenses()
+        for lens_id, lens in compared_lenses()
         if lens_id not in OFF_AXIS
     ]
 

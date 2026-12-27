@@ -56,8 +56,10 @@ conic and the stop flag. Thickness is the distance to the next surface.
   - a thin-film coating (layers by material or index, or a quarter-wave
     AR layer).
 - Object distance, object height and entrance pupil diameter sit above
-  the table. The field table and wavelengths come with the lens or a
-  sample.
+  the table. For an object at infinity the field is its half angle to the
+  axis, below 180 degrees: a fisheye for 185 degrees has 92.5. From 90 degrees
+  distortion is against f·θ instead of f·tan θ, and the plots say so. The
+  field table and wavelengths come with the lens or a sample.
 
 ### Files
 
@@ -315,7 +317,7 @@ prompts the parser does not understand (see
 |---------|------------|
 | "Failed to fetch default system" or nothing loads | The backend must be running on port 8000 (the desktop app starts its own) |
 | An analysis says the image space is afocal | Image-plane analyses need a focusing lens. Telescopes in afocal mode have no image |
-| No rays reach the image | Check the semi-diameters (fixed apertures can block the beam) and the field size |
+| No rays reach the image | Check the semi-diameters (fixed apertures can block the beam) and the field size. Light from 90 degrees or more needs a front surface that curves towards it: it never meets a flat one |
 | The first analysis after starting is slow | The compiled ray trace compiles once and is then cached |
 | Optimization does not improve the merit | Check the variables are free to move (constraints may pin them), or try Global search |
 | A file opens with warnings | The warnings list what was not carried over from the Code V or Zemax file |
