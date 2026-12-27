@@ -336,6 +336,30 @@ class TestApi:
         lens = doublet().model_dump()
         d = client.post("/api/lens/tolerance/defaults", json={"lens": lens})
         assert d.status_code == 200 and len(d.json()["tolerances"]) == 17
+        figure = {"irregularity": 1.0, "symmetric_irregularity": 0.5}
+        more = client.post("/api/lens/tolerance/defaults",
+                           json={"lens": lens, **figure}).json()["tolerances"]
+        added = [(t["kind"], t["surface"], t["limit"]) for t in more
+                 if t["kind"] in ("DFA", "DFS")]
+        assert len(more) == 17 + len(added) and sorted(added) == [
+            (kind, i, v) for kind, v in (("DFA", 1.0), ("DFS", 0.5)) for i in (1, 2, 3)]
+        assert client.post("/api/lens/tolerance/defaults",
+                           json={"lens": lens, "irregularity": 0}).status_code == 422
+        r = client.post("/api/lens/tolerance", json={
+            "lens": lens, "trials": 200, "rings": 3, "rss_budget": 0.01,
+            "tolerances": [{"kind": "DFA", "surface": 1, "limit": 1.0},
+                           {"kind": "DFA", "surface": 1, "limit": 1.0,
+                            "orientation": math.radians(30)},
+                           {"kind": "DFS", "surface": 3, "limit": 1.0}]})
+        assert r.status_code == 200
+        rows = r.json()["sensitivities"]
+        assert [row["tolerance"] for row in rows] == ["DFA S1", "DFA S1 (30 deg)", "DFS S3"]
+        assert ["orientation" in row for row in rows] == [True, True, False]
+        assert rows[1]["orientation"] == pytest.approx(math.radians(30))
+        mc = client.post("/api/lens/tolerance/monte-carlo", json={
+            "lens": lens, "trials": 3, "rings": 3,
+            "tolerances": [{"kind": "DFA", "surface": 1, "limit": 1.0}]})
+        assert mc.status_code == 200 and mc.json()["trials"] == 3
         tols = [{"kind": "DLT", "surface": 1, "limit": 1e-4},
                 {"kind": "BTX", "surface": 1, "last_surface": 3, "limit": 3e-4}]
         r = client.post("/api/lens/tolerance", json={"lens": lens, "tolerances": tols,

@@ -196,7 +196,7 @@ section with the centre and edge thickness, the clear aperture and the
 outer diameter, plus the data table:
 
 - radii with CX/CC and ⌀e;
-- 3/ surface form, in fringes of power from the tolerance set;
+- 3/ surface form, in fringes of power and irregularity from the tolerance set;
 - 4/ centring, in arc minutes from the surface and element tilts;
 - 5/ surface imperfections;
 - the coating;
@@ -204,8 +204,8 @@ outer diameter, plus the data table:
 - 0/, 1/, 2/ material imperfections;
 - the centre thickness tolerance.
 
-The design does not set 5/, 0/, 1/, 2/ or the irregularity. They print
-as "—" unless you fill them in (the `notes` argument, or the fields in
+The design does not set 5/, 0/, 1/ or 2/, nor the irregularity unless there
+is a tolerance for it (DFA, DFS). They print as "—" unless you fill them in (the `notes` argument, or the fields in
 the Drawings tab). Past its clear aperture, an element is drawn with a
 flat land out to the outer diameter. The outer diameter is the clear
 diameter plus the edge margin, 1 mm by default.

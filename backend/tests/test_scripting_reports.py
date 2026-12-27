@@ -246,6 +246,29 @@ def test_tolerance_codes_come_from_the_tolerance_set():
     assert mat["1/"] == "1/2×0.1" and mat["0/"] == "—"
 
 
+@pytest.mark.parametrize(
+    "limits, note, code",
+    [
+        ({"DLF": 3.0, "DFA": 1.0, "DFS": 0.5}, None, "3/3(1/0.5)"),
+        ({"DLF": 3.0, "DFA": 1.0}, "0.2", "3/3(1)"),  # the tolerance goes first
+        # the symmetric part is of the whole, never more
+        ({"DLF": 3.0, "DFA": 0.5, "DFS": 1.0}, None, "3/3(0.5/0.5)"),
+        ({"DLF": 3.0, "DFS": 0.5}, None, "3/3(—/0.5)"),
+        ({"DLF": 3.0, "DFS": 0.5}, "1", "3/3(1/0.5)"),
+        ({"DFA": 0.25}, None, "3/—(0.25)"),  # as of a flat surface
+        ({"DLF": 3.0}, None, "3/3(—)"),
+        ({}, "1", "—"),
+    ],
+)
+def test_irregularity_on_the_drawing(limits, note, code):
+    tols = [Tolerance(kind=k, surface=0, limit=v) for k, v in limits.items()]
+    notes = {"irregularity": note} if note else {}
+    (d,) = element_drawings(_singlet(), tolerances=tols, notes=notes)
+    assert dict(d["left"])["3/"] == code
+    assert dict(d["right"])["3/"] == "—"
+    assert code in d["html"]
+
+
 def test_cemented_groups_give_one_drawing_per_glass():
     drawings = ks.sample("double-gauss-us2784643").drawings()
     assert [d["surfaces"] for d in drawings] == [
@@ -314,8 +337,10 @@ def test_report_options_leave_sections_out():
 def test_report_footprints_share_the_zoom_lens_apertures():
     """As in the footprint panel: apertures are sized for every position."""
     zoom = relay_lens(
-        zoom=[ZoomRow(surface=1, parameter="focal_length", values=[F, 2 * F]),
-              ZoomRow(surface=0, parameter="thickness", values=[D, 2 * D])],
+        zoom=[
+            ZoomRow(surface=1, parameter="focal_length", values=[F, 2 * F]),
+            ZoomRow(surface=0, parameter="thickness", values=[D, 2 * D]),
+        ],
         configuration_names=["near", "far"],
     )
     zoom.surfaces.pop()  # the last surface is then the lens
@@ -324,7 +349,7 @@ def test_report_footprints_share_the_zoom_lens_apertures():
         html = lens_report_html(
             zoom, configuration=k, mtf=False, tolerances=False, drawings=False
         )
-        section = html[html.index("Beam footprints"):]
+        section = html[html.index("Beam footprints") :]
         assert f">{clear}<" in section
         assert f">{(reach * math.tan(THETA) + A) * 1e3:.3f}<" in section
 

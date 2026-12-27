@@ -970,11 +970,30 @@ def _toleranced(request: LensToleranceRequest | LensMonteCarloRequest) -> dict:
     }
 
 
+class LensToleranceDefaultsRequest(LensRequest):
+    irregularity: Optional[float] = Field(
+        None,
+        gt=0,
+        description="Also an astigmatic irregularity (DFA) of this many fringes "
+        "on every surface of glass and every mirror",
+    )
+    symmetric_irregularity: Optional[float] = Field(
+        None, gt=0, description="The same, rotationally symmetric (DFS)"
+    )
+
+
 @app.post("/api/lens/tolerance/defaults")
-def lens_tolerance_defaults(request: LensRequest):
-    """A starting tolerance set for every element (edit before use)."""
+def lens_tolerance_defaults(request: LensToleranceDefaultsRequest):
+    """A starting tolerance set for every element (edit before use). Surface
+    irregularity is in it only when asked for."""
     lens = _configured(request.lens, request.configuration)
-    return {"tolerances": _tol.default_tolerances(lens)}
+    return {
+        "tolerances": _tol.default_tolerances(
+            lens,
+            irregularity=request.irregularity,
+            symmetric_irregularity=request.symmetric_irregularity,
+        )
+    }
 
 
 @app.post("/api/lens/tolerance")

@@ -360,6 +360,7 @@ def test_kernel_source_matches_numpy_in_python(name, clip, monkeypatch):
     rng = np.random.default_rng(11)
     px, py = rng.uniform(-1.3, 1.3, 150), rng.uniform(-1.3, 1.3, 150)
     p0, d0, _ = rt.aim_rays(seq, fo, 0.0, 0.8, px, py)
+    monkeypatch.setattr(ft, "_shape_sag_grad", ft._shape_sag_grad_impl)
     monkeypatch.setattr(ft, "_sag_grad", ft._sag_grad_impl)
     monkeypatch.setattr(ft, "_first_root", ft._first_root_impl)
     monkeypatch.setattr(ft, "_bracket_root", ft._bracket_root_impl)
@@ -443,8 +444,8 @@ def aim_three_fields(system):
 
 def uncompiled(monkeypatch):
     monkeypatch.setattr(ft, "numba", SimpleNamespace(prange=range))
-    for name in ("_sag_grad", "_first_root", "_bracket_root", "_ideal_opl", "_trace_range",
-                 "_outputs", "_aim_range"):  # fmt: skip
+    for name in ("_shape_sag_grad", "_sag_grad", "_first_root", "_bracket_root",
+                 "_ideal_opl", "_trace_range", "_outputs", "_aim_range"):  # fmt: skip
         monkeypatch.setattr(ft, name, getattr(ft, name + "_impl"))
     monkeypatch.setattr(ft, "_signed_len", getattr(ft._signed_len, "py_func", ft._signed_len))
     monkeypatch.setattr(ft, "_aim_serial", ft._aim_serial_impl, raising=False)

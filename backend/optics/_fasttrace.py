@@ -9,7 +9,8 @@ aperture stop or a dummy, in any frames (coordinate breaks included):
 - an even or odd asphere, or a Forbes Q asphere;
 - an XY polynomial or a Zernike surface;
 - a toroid or cylinder;
-- a diffractive surface (a radial phase on a conic or asphere).
+- a diffractive surface (a radial phase on a conic or asphere);
+- any of these with a figure error (``raytrace.FiguredShape``).
 
 The kernel performs the operations of the NumPy trace, ray by ray and in
 parallel: the stable small root of the conic quadratic (then Newton's
@@ -57,7 +58,7 @@ def supports(seq) -> bool:
     if not AVAILABLE:
         return False
     from .raytrace import (
-        Conicoid, QAsphere, XYPolynomialShape, YToroid, ZernikeShape,
+        Conicoid, FiguredShape, QAsphere, XYPolynomialShape, YToroid, ZernikeShape,
     )  # fmt: skip
 
     shapes = (Conicoid, QAsphere, XYPolynomialShape, YToroid, ZernikeShape)
@@ -66,7 +67,8 @@ def supports(seq) -> bool:
             continue
         if s.kind not in ("refract", "reflect"):
             return False
-        if type(s.shape) not in shapes:
+        shape = s.shape.base if type(s.shape) is FiguredShape else s.shape
+        if type(shape) not in shapes:
             return False
     return True
 
@@ -90,61 +92,72 @@ def _pack(seq):
     n1 = np.zeros(M)
     n2 = np.zeros(M)
     from .raytrace import (
-        QAsphere, XYPolynomialShape, YToroid, _ideal_object_distances,
+        FiguredShape, QAsphere, XYPolynomialShape, YToroid, _ideal_object_distances,
     )  # fmt: skip
 
     # ideal lenses: the focal length and the paraxial object distance
     ideal = np.full((M, 2), np.inf)
     ideal_L = _ideal_object_distances(seq)
     powered = [s for s in seq.surfaces if s.kind in ("refract", "reflect")]
+    # the shapes under any figure errors, and these (all 0: none)
+    shapes = {
+        id(s): s.shape.base if type(s.shape) is FiguredShape else s.shape
+        for s in powered
+    }
+    figure = np.zeros((M, 4))
 
     def width(get):
-        return max([len(get(s)) for s in powered] + [1])
+        return max([len(get(shapes[id(s)])) for s in powered] + [1])
 
-    def radial_terms(s):  # even terms, or a Q asphere's polynomial
-        return getattr(s.shape, "even", None) or getattr(s.shape, "poly", ())
+    def radial_terms(shape):  # even terms, or a Q asphere's polynomial
+        return getattr(shape, "even", None) or getattr(shape, "poly", ())
 
     # shape kind per surface, then the number of even (or Q), odd, XY and
     # phase terms; rn is the normalisation radius (a toroid's x curvature)
     skind = np.zeros(M, dtype=np.int64)
     cnt = np.zeros((M, 4), dtype=np.int64)
     even = np.zeros((M, width(radial_terms)))
-    odd = np.zeros((M, width(lambda s: getattr(s.shape, "odd", ()))))
-    n_xy = width(lambda s: getattr(s.shape, "terms", ()))
+    odd = np.zeros((M, width(lambda shape: getattr(shape, "odd", ()))))
+    n_xy = width(lambda shape: getattr(shape, "terms", ()))
     xyij = np.zeros((M, n_xy, 2), dtype=np.int64)
     xya = np.zeros((M, n_xy))
     rn = np.ones(M)
-    phase = np.zeros((M, width(lambda s: s.phase[0] if s.phase else ())))
+    phases = [len(s.phase[0]) for s in powered if s.phase]
+    phase = np.zeros((M, max([*phases, 1])))
     pord = np.zeros(M)
     hasph = np.zeros(M, dtype=np.bool_)
     for j, s in enumerate(seq.surfaces):
         kind[j] = {"refract": _REFRACT, "reflect": _REFLECT, "ideal": _IDEAL}.get(
             s.kind, _PLANE
         )
+        shape = shapes.get(id(s))
+        if shape is not None and s.shape is not shape:
+            figure[j] = s.shape.figure
         if kind[j] == _IDEAL:
             ideal[j] = s.focal_length, ideal_L.get(j, np.inf)
-        elif kind[j] != _PLANE and type(s.shape) is YToroid:
+        elif kind[j] != _PLANE and type(shape) is YToroid:
             skind[j] = _TOROID
-            c[j], k[j], rn[j] = s.shape.cy, s.shape.k, s.shape.cx
+            c[j], k[j], rn[j] = shape.cy, shape.k, shape.cx
         elif kind[j] != _PLANE:
-            c[j], k[j] = s.shape.c, s.shape.k
-            if type(s.shape) is QAsphere:
-                skind[j] = _QBFS if s.shape.qbfs else _QCON
-                rn[j] = s.shape.rn
-                cnt[j, 0] = len(s.shape.poly)
-                even[j, : cnt[j, 0]] = s.shape.poly
-            elif isinstance(s.shape, XYPolynomialShape):
+            c[j], k[j] = shape.c, shape.k
+            if type(shape) is QAsphere:
+                skind[j] = _QBFS if shape.qbfs else _QCON
+                rn[j] = shape.rn
+                cnt[j, 0] = len(shape.poly)
+                even[j, : cnt[j, 0]] = shape.poly
+            elif isinstance(shape, XYPolynomialShape):
                 skind[j] = _XY
-                rn[j] = s.shape.rn
-                cnt[j, 2] = len(s.shape.terms)
-                for m, (pi, pj, a) in enumerate(s.shape.terms):
+                rn[j] = shape.rn
+                cnt[j, 2] = len(shape.terms)
+                for m, (pi, pj, a) in enumerate(shape.terms):
                     xyij[j, m] = pi, pj
                     xya[j, m] = a
-            elif s.shape.even or s.shape.odd:
+            elif shape.even or shape.odd or figure[j].any():
+                # a figure error makes a sphere one of these, without terms
                 skind[j] = _RADIAL
-                cnt[j, 0], cnt[j, 1] = len(s.shape.even), len(s.shape.odd)
-                even[j, : cnt[j, 0]] = s.shape.even
-                odd[j, : cnt[j, 1]] = s.shape.odd
+                cnt[j, 0], cnt[j, 1] = len(shape.even), len(shape.odd)
+                even[j, : cnt[j, 0]] = shape.even
+                odd[j, : cnt[j, 1]] = shape.odd
         if kind[j] == _REFRACT and s.phase is not None:
             coeffs, order = s.phase
             hasph[j] = True
@@ -165,7 +178,7 @@ def _pack(seq):
         n1[j], n2[j] = s.n_before, s.n_after
     packed = (
         kind, c, k, origin, rot, ident, semi, ap, n1, n2,
-        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal,
+        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal, figure,
     )  # fmt: skip
     try:
         seq._fast_pack = packed
@@ -179,7 +192,7 @@ def _pack(seq):
 PARALLEL_MIN_WORK = 1500
 
 
-def _sag_grad_impl(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn, j):
+def _shape_sag_grad_impl(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn, j):
     """Sag and its x and y derivatives for a shape that is not a pure
     conic: the operations of Conicoid._radial, QAsphere._radial,
     XYPolynomialShape and YToroid in optics.raytrace. The coefficient
@@ -259,6 +272,22 @@ def _sag_grad_impl(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn, j):
     return s, gx, gy
 
 
+_shape_sag_grad = _shape_sag_grad_impl
+
+
+def _sag_grad_impl(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn, fg, j):
+    """The same with the surface's figure error, as raytrace.FiguredShape."""
+    s, gx, gy = _shape_sag_grad(sk, cj, kj, x, y, ev, od, ij, xa, rnj, cn, j)
+    a, b, s2, s4 = fg[j, 0], fg[j, 1], fg[j, 2], fg[j, 3]
+    if a != 0.0 or b != 0.0 or s2 != 0.0 or s4 != 0.0:
+        r2 = x * x + y * y
+        s += a * (x * x - y * y) + 2.0 * b * x * y + r2 * (s2 + s4 * r2)
+        ds = 2.0 * s2 + 4.0 * s4 * r2
+        gx += 2.0 * (a * x + b * y) + ds * x
+        gy += 2.0 * (b * x - a * y) + ds * y
+    return s, gx, gy
+
+
 _sag_grad = _sag_grad_impl
 
 
@@ -301,19 +330,19 @@ _POLISH_STEPS = 5
 
 
 def _first_root_impl(
-    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, ta, tb, ev, od, ij, xa, rnj, cn, j
+    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, ta, tb, ev, od, ij, xa, rnj, cn, fg, j
 ):
     """First root of z(t) - sag(t) along the ray from ta towards tb (see
     raytrace._first_root); NaN when there is none."""
     h = (tb - ta) / _SCAN_STEPS
     sg, _, _ = _sag_grad(
-        sk, cj, kj, lx + ta * ldx, ly + ta * ldy, ev, od, ij, xa, rnj, cn, j
+        sk, cj, kj, lx + ta * ldx, ly + ta * ldy, ev, od, ij, xa, rnj, cn, fg, j
     )
     fa = (lz + ta * ldz) - sg
     for k in range(1, _SCAN_STEPS + 1):
         tk = ta + k * h
         sg, _, _ = _sag_grad(
-            sk, cj, kj, lx + tk * ldx, ly + tk * ldy, ev, od, ij, xa, rnj, cn, j
+            sk, cj, kj, lx + tk * ldx, ly + tk * ldy, ev, od, ij, xa, rnj, cn, fg, j
         )
         fk = (lz + tk * ldz) - sg
         if np.isfinite(fa) and np.isfinite(fk) and (fa < 0.0) != (fk < 0.0):
@@ -324,7 +353,7 @@ def _first_root_impl(
                 mid = 0.5 * (lo + hi)
                 sg, _, _ = _sag_grad(
                     sk, cj, kj, lx + mid * ldx, ly + mid * ldy,
-                    ev, od, ij, xa, rnj, cn, j,
+                    ev, od, ij, xa, rnj, cn, fg, j,
                 )  # fmt: skip
                 fm = (lz + mid * ldz) - sg
                 if not np.isfinite(fm):
@@ -343,13 +372,13 @@ _first_root = _first_root_impl
 
 
 def _bracket_root_impl(
-    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t0, ev, od, ij, xa, rnj, cn, j
+    sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t0, ev, od, ij, xa, rnj, cn, fg, j
 ):
     """First root of z(t) - sag(t) along the ray about the vertex-plane
     crossing t0, ahead of the ray's start if there is one, else behind it
     (see raytrace._bracket_root); NaN when there is none."""
     sq_, _, _ = _sag_grad(
-        sk, cj, kj, lx + t0 * ldx, ly + t0 * ldy, ev, od, ij, xa, rnj, cn, j
+        sk, cj, kj, lx + t0 * ldx, ly + t0 * ldy, ev, od, ij, xa, rnj, cn, fg, j
     )
     if np.isfinite(sq_) and abs(ldz) > 1e-12:
         span = (2.0 * abs(sq_) + 1e-12) / abs(ldz)
@@ -360,12 +389,12 @@ def _bracket_root_impl(
     if hi > 0.0:
         t = _first_root(
             sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, max(0.0, lo), hi,
-            ev, od, ij, xa, rnj, cn, j,
+            ev, od, ij, xa, rnj, cn, fg, j,
         )  # fmt: skip
     if np.isnan(t) and lo < 0.0:
         t = _first_root(
             sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, min(0.0, hi), lo,
-            ev, od, ij, xa, rnj, cn, j,
+            ev, od, ij, xa, rnj, cn, fg, j,
         )  # fmt: skip
     return t
 
@@ -379,7 +408,7 @@ def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, o
     the arrays ``out``."""
     (
         kind, c, k, origin, rot, ident, semi, ap, n1, n2,
-        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal,
+        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal, figure,
     ) = lens  # fmt: skip
     pts, dout, opl_out, valid, img, sopl = out
     for i in rays:
@@ -436,7 +465,7 @@ def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, o
                 for _ in range(30):
                     sg, gxs, gys = _sag_grad(
                         sk, cj, kj, lx + t * ldx, ly + t * ldy,
-                        even, odd, xyij, xya, rn[j], cnt, j,
+                        even, odd, xyij, xya, rn[j], cnt, figure, j,
                     )  # fmt: skip
                     df = ldz - gxs * ldx - gys * ldy
                     step = (lz + t * ldz - sg) / df if abs(df) > 1e-300 else 0.0
@@ -448,7 +477,7 @@ def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, o
                 hx, hy, hz = lx + t * ldx, ly + t * ldy, lz + t * ldz
                 sg, gxs, gys = _sag_grad(
                     sk, cj, kj, hx, hy,
-                    even, odd, xyij, xya, rn[j], cnt, j,
+                    even, odd, xyij, xya, rn[j], cnt, figure, j,
                 )  # fmt: skip
                 if not (np.isfinite(sg) and abs(hz - sg) < 1e-9):
                     ok = False
@@ -456,14 +485,14 @@ def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, o
                     # Newton did not converge: bracket the first crossing
                     tb = _bracket_root(
                         sk, cj, kj, lx, ly, lz, ldx, ldy, ldz, t0,
-                        even, odd, xyij, xya, rn[j], cnt, j,
+                        even, odd, xyij, xya, rn[j], cnt, figure, j,
                     )  # fmt: skip
                     for _ in range(_POLISH_STEPS):  # Newton from the bracket
                         if not np.isfinite(tb):
                             break
                         sb, gbx, gby = _sag_grad(
                             sk, cj, kj, lx + tb * ldx, ly + tb * ldy,
-                            even, odd, xyij, xya, rn[j], cnt, j,
+                            even, odd, xyij, xya, rn[j], cnt, figure, j,
                         )  # fmt: skip
                         dfb = ldz - gbx * ldx - gby * ldy
                         fb = (lz + tb * ldz) - sb
@@ -476,7 +505,7 @@ def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, o
                         bx, by, bz = lx + tb * ldx, ly + tb * ldy, lz + tb * ldz
                         sb, gbx, gby = _sag_grad(
                             sk, cj, kj, bx, by,
-                            even, odd, xyij, xya, rn[j], cnt, j,
+                            even, odd, xyij, xya, rn[j], cnt, figure, j,
                         )  # fmt: skip
                         if np.isfinite(sb) and abs(bz - sb) < 1e-9:
                             t, hx, hy, hz, gxs, gys = tb, bx, by, bz, gbx, gby
@@ -804,6 +833,9 @@ _LOCK = threading.Lock()
 if AVAILABLE:  # pragma: no branch
     # error_model "numpy": a division by zero gives inf or nan, as in the
     # NumPy trace, where the kernel does not guard it
+    _shape_sag_grad = numba.njit(cache=_CACHE, error_model="numpy")(
+        _shape_sag_grad_impl
+    )
     _sag_grad = numba.njit(cache=_CACHE, error_model="numpy")(_sag_grad_impl)
     _first_root = numba.njit(cache=_CACHE, error_model="numpy")(_first_root_impl)
     _bracket_root = numba.njit(cache=_CACHE, error_model="numpy")(_bracket_root_impl)

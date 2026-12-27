@@ -6,6 +6,25 @@ All notable changes to this project will be documented in this file.
 
 Project files are now **format 3**; 0.7.1 and earlier do not open them.
 
+### Added (surface irregularity)
+
+- Two new kinds of tolerance, in fringes of 546 nm peak to valley over the
+  clear aperture: **DFA**, an astigmatic irregularity, and **DFS**, a
+  rotationally symmetric one. Neither changes the power, which DLF has.
+  [OPTICS.md](OPTICS.md#tolerancing) says exactly what sag a fringe is.
+- They work in the sensitivities, the estimate with its cross terms, inverse
+  limits, the yield and the exact Monte Carlo, for every metric, at all zoom
+  positions, on spheres, aspheres, toroids and mirrors. The surface is traced
+  with the error in its shape, not by a correction of the wavefront.
+- An astigmatic error has a random direction in every build, the same at every
+  zoom position. Its sensitivity is the one along the direction that does most
+  harm, which the table names.
+- **Add irregularity** in the Tolerancing panel puts one on every surface.
+  The default tolerances have none, so **results with them do not change**.
+- ISO 10110 drawings made with your own tolerances (API, scripts) take the
+  irregularity in 3/A(B/C) from them. The Drawings tab uses the default
+  tolerances, as before: fill the irregularity in there.
+
 ### Added (tolerances that act together)
 
 - The quick estimate of tolerancing now has the **cross terms**: what two

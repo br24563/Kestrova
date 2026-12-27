@@ -13,11 +13,17 @@ cemented group gives one drawing per glass) gets:
 
 Design values come from the lens. Tolerance values come from the
 tolerance set (``optics.tolerancing``, default_tolerances unless given):
-DLF -> 3/ power in fringes, DLT -> thickness, DLN/DLV -> index and Abbe
-tolerance, TRX/TRY and the element tilts -> 4/ centring (arc minutes).
-Codes the design does not set (surface imperfections, bubbles,
-inhomogeneity, stress birefringence, irregularity) print as "—" unless
-supplied in ``notes``, keyed "5/", "1/", "2/", "0/", "irregularity".
+DLF -> 3/ power in fringes, DFA and DFS -> its irregularity, DLT ->
+thickness, DLN/DLV -> index and Abbe tolerance, TRX/TRY and the element
+tilts -> 4/ centring (arc minutes). Codes the design does not set (surface
+imperfections, bubbles, inhomogeneity, stress birefringence, and the
+irregularity without a tolerance for it) print as "—" unless supplied in
+``notes``, keyed "5/", "1/", "2/", "0/", "irregularity".
+
+3/A(B/C) allows A fringes of power, an irregularity of B fringes in all and,
+of those, C that are rotationally symmetric. DFA is B and DFS is C, but no
+more than B: with both, the drawing allows less than the tolerance analysis,
+where a surface has the two at once. DFS alone leaves B open.
 """
 
 from __future__ import annotations
@@ -76,6 +82,23 @@ def _tolerance_index(tolerances: list) -> dict:
         if d.get("last_surface") is not None:
             out.setdefault((d["kind"], "element", d["surface"]), d["limit"])
     return out
+
+
+def _form(tix: dict, k: int, note: Optional[str]) -> str:
+    """The 3/ entry of a surface: power(irregularity/symmetric part). What the
+    tolerances do not have comes from the note, or is "—"."""
+    dash = "—"
+    power, astigmatic, symmetric = (tix.get((x, k)) for x in ("DLF", "DFA", "DFS"))
+    irregularity = note or dash
+    if astigmatic is not None:
+        irregularity = f"{astigmatic:g}"
+        if symmetric is not None:
+            irregularity += f"/{min(symmetric, astigmatic):g}"
+    elif symmetric is not None:
+        irregularity = f"{irregularity.split('/')[0]}/{symmetric:g}"
+    elif not power:
+        return dash
+    return f"3/{f'{power:g}' if power else dash}({irregularity})"
 
 
 def _minutes(rad: float) -> str:
@@ -179,7 +202,7 @@ def element_drawings(
         tolerances: Tolerance set (default: tolerancing.default_tolerances).
         edge_margin: Added to the clear diameter for the outer diameter (m).
         notes: Values for codes the design does not set: "0/", "1/",
-            "2/", "5/", "irregularity".
+            "2/", "5/", "irregularity" (of surfaces without a DFA).
 
     Returns:
         Per element: name, surfaces, glass, centre/edge thickness, clear and
@@ -195,7 +218,6 @@ def element_drawings(
         tolerances = tol.default_tolerances(lens)
     tix = _tolerance_index(tolerances)
     notes = notes or {}
-    irr = notes.get("irregularity", "—")
     dash = "—"
     out = []
     for n, (i, j) in enumerate(_glass_elements(lens), start=1):
@@ -210,7 +232,6 @@ def element_drawings(
         element_tilt = tix.get(("BTX", "element", i)) or tix.get(("BTY", "element", i))
 
         def surface_rows(s: LensSurface, k: int, is_front: bool) -> list:
-            fr = tix.get(("DLF", k))
             r_tol = tix.get(("DLR", k))
             tilt = tix.get(("TRX", k)) or tix.get(("TRY", k)) or element_tilt
             radius = (
@@ -223,7 +244,7 @@ def element_drawings(
                 ("Surface", f"S{k}" + (f" {s.label}" if s.label else "")),
                 ("Radius (mm)", radius),
                 ("⌀e (mm)", f"{2 * _semi(s) * 1e3:.3f}"),
-                ("3/", f"3/{fr:g}({irr})" if fr else dash),
+                ("3/", _form(tix, k, notes.get("irregularity"))),
                 ("4/", f"4/{_minutes(tilt)}" if tilt else dash),
                 ("5/", notes.get("5/", dash)),
                 ("Coating", _coating_text(s)),
@@ -287,7 +308,7 @@ def _html(name: str, svg: str, left: list, material: list, right: list) -> str:
         '<div class="iso-columns">'
         f"{_column('Left surface', left)}{_column('Material', material)}"
         f"{_column('Right surface', right)}</div>"
-        '<p class="note">Dimensions in mm. ISO 10110: 3/ power (irregularity) in '
-        "fringes at 546 nm; 4/ centring tilt; — = not specified by the design.</p>"
+        '<p class="note">Dimensions in mm. ISO 10110: 3/ power (irregularity / '
+        "rotationally symmetric part of it) in fringes at 546 nm; 4/ centring tilt; — = not specified by the design.</p>"
         "</section>"
     )

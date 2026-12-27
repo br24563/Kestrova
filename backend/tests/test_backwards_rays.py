@@ -96,19 +96,23 @@ def test_bracketing_searches_backwards_only_when_nothing_lies_ahead():
 @pytest.mark.parametrize("name", [
     pytest.param("_bracket_root", marks=needs_numba), "_bracket_root_impl",
 ])
-def test_the_compiled_bracketing_does_the_same(name, monkeypatch):
+@pytest.mark.parametrize("figure", [None, (0.3, 0.2, -0.5, 40.0)], ids=["", "figured"])
+def test_the_compiled_bracketing_does_the_same(name, figure, monkeypatch):
     if name.endswith("_impl"):
         monkeypatch.setattr(ft, "_sag_grad", ft._sag_grad_impl)
         monkeypatch.setattr(ft, "_first_root", ft._first_root_impl)
     seq = crossing_lens(surface_type="even_asphere", aspheric_coefficients=[-20.0])
+    if figure:  # an error of the surface, as tolerancing gives it
+        seq.surfaces[1].shape = rt.FiguredShape(seq.surfaces[1].shape, figure)
     y = 1.2 * CROSSING
     sag = float(seq.surfaces[1].shape.sag(np.zeros(1), np.array([y]))[0])
     c, k = ft._pack(seq)[1:3]
     skind, cnt, even, odd, xyij, xya, rn = ft._pack(seq)[10:17]
+    errors = ft._pack(seq)[-1]
     with np.errstate(all="ignore"):
         t = getattr(ft, name)(
             skind[1], c[1], k[1], 0.0, y, -T, 0.0, 0.0, 1.0, T,
-            even, odd, xyij, xya, rn[1], cnt, 1,
+            even, odd, xyij, xya, rn[1], cnt, errors, 1,
         )  # fmt: skip
     assert t == pytest.approx(T + sag, abs=1e-12)
     assert t < 0

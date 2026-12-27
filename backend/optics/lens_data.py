@@ -38,7 +38,15 @@ import math
 from typing import Any, Callable, Literal, Optional
 
 import numpy as np
-from pydantic import BaseModel, Field, TypeAdapter, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    TypeAdapter,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from . import raytrace as rt
 from .coating_spec import CoatingSpec
@@ -268,6 +276,20 @@ class LensSurface(BaseModel):
     semi_diameter_auto: bool = Field(
         default=False, description="Set by resolve when the semi-diameter was computed"
     )
+    #: A manufacturing error of the figure (raytrace.FiguredShape), which
+    #: optics.tolerancing.apply gives a perturbed lens. A prescription has none.
+    _figure: Optional[tuple[float, float, float, float]] = PrivateAttr(default=None)
+
+    @model_serializer(mode="wrap")
+    def _as_prescription(self, handler):
+        """Nothing that is saved or sent has a place for a figure error:
+        better no file than one without it."""
+        if self._figure is not None:
+            raise ValueError(
+                "A surface with a figure error, as tolerancing makes it, "
+                "cannot be saved as a prescription"
+            )
+        return handler(self)
 
     @model_validator(mode="after")
     def _check(self):
@@ -1154,11 +1176,12 @@ _NEW_SHAPES = ("q_asphere", "toroid", "zernike", "xy_polynomial", "diffractive")
 
 def _has_aperture_extras(s: LensSurface) -> bool:
     """Whether the surface carries properties a component holds per surface
-    (obscuration, shaped aperture, coating)."""
+    (obscuration, shaped aperture, coating, figure error)."""
     return (
         bool(s.obscuration_semi)
         or s.aperture_shape != "circular"
         or s.coating is not None
+        or s._figure is not None
     )
 
 
@@ -1262,8 +1285,14 @@ def _shaped_mirror(s: LensSurface, cid: str, z: float, semi: float, shape) -> Mi
     )
 
 
-def surface_shape(s: LensSurface):
+def surface_shape(s: LensSurface) -> rt.Shape:
     """The traced shape (local sag) of a surface row with a shape."""
+    shape = _designed_shape(s)
+    return shape if s._figure is None else rt.FiguredShape(shape, s._figure)
+
+
+def _designed_shape(s: LensSurface) -> rt.Shape:
+    """:func:`surface_shape` without a figure error."""
     if s.surface_type not in SHAPED_TYPES:
         raise ValueError(f"A {s.surface_type} surface has no sag")
     if s.surface_type in _NEW_SHAPES:
@@ -1303,7 +1332,7 @@ def _stop_plane_offset(s: LensSurface, semi: float, back: bool) -> float:
     if s.surface_type not in SHAPED_TYPES or semi <= 0:
         return 0.0
     try:
-        shape = surface_shape(s)
+        shape = _designed_shape(s)  # the stop does not follow a figure error
         sags = [
             float(shape.sag(np.array(0.0), np.array(semi))),
             float(shape.sag(np.array(semi), np.array(0.0))),
@@ -1604,6 +1633,7 @@ def _build_rows(
     for i, k in owner.items():
         if _has_aperture_extras(surfaces[i]):
             comps[k] = comps[k].model_copy(update=_aperture_fields(surfaces[i]))
+            comps[k]._figure = surfaces[i]._figure
 
     obj_dist, obj_height = _object(lens)
     z0 = lens.first_surface_position

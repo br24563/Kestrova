@@ -314,7 +314,7 @@ class _Slopes:
         c = 1.0 / s.radius if s.radius else 0.0
         if t.kind == "DLR":
             return c, s.conic, -c * c
-        semi = t.test_diameter / 2 if t.test_diameter else self.run.apertures[t.surface]
+        semi = tl._test_semi(t, self.run.apertures, s)
         # fringes count from the nominal radius, to which errors of the radius
         # itself are added
         nominal = self.run.nominal.surfaces[t.surface].radius
@@ -529,7 +529,8 @@ class _Slopes:
         self, lens: _Lens, seq: rt.Sequence, wavelength: float
     ) -> np.ndarray:
         """How far a unit of each error moves the paraxial exit pupil, where
-        the reference sphere is, against the image plane."""
+        the reference sphere is, against the image plane. (An irregularity has
+        no power and moves none.)"""
         out = np.zeros(len(self.changes))
         signed, last = np.array(rt.signed_indices(seq)), len(seq.surfaces) - 1
         z = np.array([s.z for s in seq.surfaces])
@@ -592,6 +593,16 @@ class _Slopes:
                 x, y = ((b.points[:, m + 1] - s.origin) @ s.rotation[:, :2]).T
                 c, conic, bend = self._curvature_slope(k, lens.numbered)
                 sag = bend * _sag_by_curvature(c, conic, x * x + y * y).reshape(shape)
+                push = np.einsum("c,cnr->nr", s.rotation[:, 2], kick[m, :3])
+                yield k, m, sag * push, sag[0]
+            elif t.kind in tl.FIGURE_KINDS:
+                s = seq.surfaces[m]
+                x, y = ((b.points[:, m + 1] - s.origin) @ s.rotation[:, :2]).T
+                semi = tl._test_semi(
+                    t, self.run.apertures, lens.numbered.surfaces[t.surface]
+                )
+                fringe = tl._figure_of(t, semi)
+                sag = rt.FiguredShape.added(fringe, x, y).reshape(shape)
                 push = np.einsum("c,cnr->nr", s.rotation[:, 2], kick[m, :3])
                 yield k, m, sag * push, sag[0]
 

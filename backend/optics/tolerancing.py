@@ -6,6 +6,11 @@ Tolerances are named as in Code V:
 - DLF radius error in fringes of power at ``test_wavelength`` over
   ``test_diameter`` (default: the surface's clear aperture): the conic sag
   at D/2 changes by exactly N lambda / 2 (paraxially dc = 4 N lambda / D^2);
+- DFA, DFS irregularity of the surface, what its error is beyond one of the
+  radius, in the same fringes over the same diameter D, as the
+  peak-to-valley value: N fringes are N lambda / 2 of sag between the highest
+  and the lowest point. DFA is astigmatic along a random direction, DFS
+  symmetric about the axis (see :func:`_figure_of`);
 - DLR radius error (m); DLT thickness after the surface (m);
 - DLN, DLV index and Abbe-number errors of the glass after the surface
   (the catalog dispersion is kept, see ``materials.perturbed_glass_name``);
@@ -15,10 +20,11 @@ Tolerances are named as in Code V:
 
 Decenters and tilts are applied with a coordinate break before the surfaces
 and an exact inverse after them, so everything after is on the original
-axis. Before tolerancing, solves and pickups are frozen at their values:
-each surface is made independently, and only compensators move. The
-compensators are the back focus (the thickness to the image) and any other
-thicknesses.
+axis. An irregularity is added to the sag of the surface, whatever its type,
+and rays meet the whole shape. Before tolerancing, solves and pickups are
+frozen at their values: each surface is made independently, and only
+compensators move. The compensators are the back focus (the thickness to the
+image) and any other thicknesses.
 
 Performance is by default the RMS wavefront error in waves, piston and tilt
 removed, over the field table and wavelengths (their weights) on a Gaussian
@@ -49,11 +55,14 @@ sum_k d_k F_k z + z H z / 2. The cross terms c, F and H are those of all
 pairs: they come from the rays of the lens with each error alone, by the
 theory in :mod:`optics.tolerance_pairs`, and no pair is traced or picked. A
 tolerance to which that theory does not apply has none
-(``without_cross_terms`` names it). Compensators are set by least squares
-within their limits. The sensitivity table uses the traced wavefronts at the
-limits; the statistics come from Monte Carlo on the model, which needs no
-further tracing. :func:`monte_carlo` is the reference: it perturbs, traces and
-re-optimizes the compensators exactly for every trial.
+(``without_cross_terms`` names it). An astigmatic irregularity of any
+direction is the sum of two, along x and 45 degrees from it: these are two of
+the d_k (:class:`_Errors`), and a build draws its size and its direction. The
+sensitivity table has it at the direction that does most harm. Compensators
+are set by least squares within their limits. The sensitivity table uses the
+traced wavefronts at the limits; the statistics come from Monte Carlo on the
+model, which needs no further tracing. :func:`monte_carlo` is the reference: it
+perturbs, traces and re-optimizes the compensators exactly for every trial.
 
 For another metric the lens is traced again at every limit, with the
 compensators where that model puts them, and what is interpolated in the same
@@ -116,6 +125,7 @@ from .fields import (
 )
 from .lens_data import (
     MTF_PROPERTIES,
+    SHAPED_TYPES,
     LensData,
     LensSurface,
     _build,
@@ -145,6 +155,8 @@ if TYPE_CHECKING:
 
 ToleranceKind = Literal[
     "DLF",
+    "DFA",
+    "DFS",
     "DLR",
     "DLT",
     "DLN",
@@ -160,6 +172,8 @@ ToleranceKind = Literal[
 ]
 #: Tolerances that move a group of surfaces (an element).
 ELEMENT_KINDS = ("DLX", "DLY", "BTX", "BTY")
+#: Irregularities of a surface.
+FIGURE_KINDS = ("DFA", "DFS")
 #: Tolerances applied with coordinate breaks: kind -> (break field, sign).
 _MISALIGN = {
     "DSX": "decenter_x",
@@ -190,9 +204,17 @@ class Tolerance(BaseModel):
         description="uniform in +-limit; gaussian with sigma = limit/2, truncated "
         "at the limit; end_point at +-limit",
     )
-    test_wavelength: float = Field(default=546.07e-9, description="DLF only")
+    test_wavelength: float = Field(
+        default=546.07e-9, description="DLF, DFA and DFS only (m)"
+    )
     test_diameter: Optional[float] = Field(
-        default=None, description="DLF only (default: the clear aperture)"
+        default=None,
+        description="DLF, DFA and DFS only (m; default: the clear aperture)",
+    )
+    orientation: Optional[float] = Field(
+        default=None,
+        description="DFA only: the direction, from x towards y (rad), in which "
+        "a positive error is highest (default: random in every build)",
     )
 
     @model_validator(mode="after")
@@ -204,13 +226,23 @@ class Tolerance(BaseModel):
                 raise ValueError("last_surface precedes surface")
         elif self.last_surface is not None:
             raise ValueError(f"{self.kind} applies to one surface (no last_surface)")
+        if self.orientation is not None and self.kind != "DFA":
+            raise ValueError(f"{self.kind} has no orientation")
         return self
 
     @property
     def label(self) -> str:
         if self.kind in ELEMENT_KINDS:
             return f"{self.kind} S{self.surface}..S{self.last_surface}"
+        if self.orientation is not None:
+            angle = math.degrees(self.orientation)
+            return f"{self.kind} S{self.surface} ({angle:.6g} deg)"
         return f"{self.kind} S{self.surface}"
+
+    @property
+    def turns(self) -> bool:
+        """Whether every build has it along another direction."""
+        return self.kind == "DFA" and self.orientation is None
 
 
 class Compensator(BaseModel):
@@ -276,6 +308,8 @@ def _check(lens: LensData, t: Tolerance) -> None:
         "odd_asphere",
     ):
         raise ValueError(f"{t.label}: not a refracting or reflecting surface")
+    if t.kind in FIGURE_KINDS and s.surface_type not in SHAPED_TYPES:
+        raise ValueError(f"{t.label}: a {s.surface_type} surface has no figure")
     if t.kind in ("DLN", "DLV") and (s.material is None or s.material == "MIRROR"):
         raise ValueError(f"{t.label}: no glass after surface {t.surface}")
     if t.kind in ELEMENT_KINDS and any(
@@ -300,6 +334,47 @@ def _radius_for_sag(z: float, conic: float, h: float) -> float:
     return (h * h + (1.0 + conic) * z * z) / (2.0 * z) if z else 0.0
 
 
+def _test_semi(
+    t: Tolerance, apertures: Optional[Sequence[Optional[float]]], surface: LensSurface
+) -> float:
+    """Half the diameter over which the fringes of ``t`` count."""
+    semi = (
+        t.test_diameter / 2
+        if t.test_diameter
+        else (apertures[t.surface] if apertures else surface.semi_diameter)
+    )
+    if not semi:
+        raise ValueError(f"{t.label}: needs a test diameter")
+    return semi
+
+
+def _figure_of(t: Tolerance, semi: float) -> tuple[float, float, float, float]:
+    """
+    The figure error (:class:`~optics.raytrace.FiguredShape`) of one fringe of
+    an irregularity. With rho the height over ``semi``, half the test diameter,
+    and theta the direction from x towards y, N fringes add to the sag
+
+    - DFA: N lambda / 4 rho^2 cos 2 (theta - orientation), the Zernike term of
+      astigmatism: highest at the edge along the orientation, lowest at the
+      edge across it, and without any power;
+    - DFS: 2 N lambda (rho^4 - rho^2), the Zernike term of spherical
+      aberration less a constant, so that the vertex stays: lowest for N > 0
+      at rho^2 = 1/2, with the edge as high as the vertex.
+
+    Either way the highest and the lowest point differ by N lambda / 2, which
+    a double-pass interferometer shows as N fringes, and the sphere that fits
+    the surface best over the test diameter stays the same.
+    """
+    if t.kind == "DFS":
+        edge = 2.0 * t.test_wavelength
+        return 0.0, 0.0, -edge / semi**2, edge / semi**4
+    if t.orientation is None:
+        raise ValueError(f"{t.label}: an astigmatic error needs its orientation")
+    size = t.test_wavelength / 4 / semi**2
+    along = 2.0 * t.orientation
+    return size * math.cos(along), size * math.sin(along), 0.0, 0.0
+
+
 def _direction(thickness: float) -> float:
     """+1, or -1 for a thickness measured backwards (after a mirror): a
     positive error lengthens the gap either way."""
@@ -319,8 +394,12 @@ def apply(
     """
     The (frozen) lens with each tolerance set to its value and each
     compensator moved. ``apertures`` are the clear semi-diameters used by
-    DLF when no test diameter is given. Tilts and decenters add rows; see
-    :func:`_applied` for where the others go.
+    DLF, DFA and DFS when no test diameter is given. A DFA must have its
+    orientation here. Tilts and decenters add rows; see :func:`_applied` for
+    where the others go.
+
+    A lens with an irregularity is one to trace: no prescription has a place
+    for it, so it cannot be written to a file (``model_dump`` refuses).
     """
     return _applied(lens, tolerances, compensators, apertures)[0]
 
@@ -342,17 +421,20 @@ def _applied(
         _check(lens, t)
         s = rows[t.surface]
         if t.kind == "DLF":
-            semi = (
-                t.test_diameter / 2
-                if t.test_diameter
-                else (apertures[t.surface] if apertures else s.semi_diameter)
-            )
-            if not semi:
-                raise ValueError(f"{t.label}: needs a test diameter")
+            semi = _test_semi(t, apertures, s)
             s.radius = _radius_for_sag(
                 _conic_sag(s.radius, s.conic, semi) + v * t.test_wavelength / 2,
                 s.conic,
                 semi,
+            )
+        elif t.kind in FIGURE_KINDS:
+            fringe = _figure_of(t, _test_semi(t, apertures, s))
+            a, b, s2, s4 = s._figure or (0.0,) * 4
+            s._figure = (
+                a + v * fringe[0],
+                b + v * fringe[1],
+                s2 + v * fringe[2],
+                s4 + v * fringe[3],
             )
         elif t.kind == "DLR":
             if not s.radius:
@@ -660,7 +742,7 @@ def _compensator_cases(
 def _clear_apertures(
     lens: LensData, positions: Sequence[tuple[LensData, _Probe]]
 ) -> list[Optional[float]]:
-    """Clear semi-diameters over which DLF counts fringes: those of the whole
+    """Clear semi-diameters over which fringes count: those of the whole
     lens, whatever zoom ``positions`` (the lens at each, and its probe) are
     toleranced. A listed aperture can reach past the end of its sphere or
     conic, where there is no surface to test: the height of the probes' rays
@@ -743,6 +825,69 @@ def _draw(t: Tolerance, rng: np.random.Generator, n: int) -> np.ndarray:
     return out
 
 
+class _Errors:
+    """
+    The tolerances of a run as the numbers that say what a build is, each in
+    its own column. Most tolerances are one number. A DFA of random
+    orientation is two: its parts along x and along 45 degrees, N cos 2 phi and
+    N sin 2 phi for N fringes along phi, whose sum it is exactly.
+    """
+
+    def __init__(self, tolerances: Sequence[Tolerance]):
+        self.tolerances = list(tolerances)
+        #: the tolerance that each column is of, with an orientation
+        self.terms: list[Tolerance] = []
+        #: the columns of each tolerance
+        self.columns: list[list[int]] = []
+        for t in self.tolerances:
+            parts = [t]
+            if t.turns:
+                parts = [
+                    t.model_copy(update={"orientation": phi})
+                    for phi in (0.0, math.pi / 4)
+                ]
+            first = len(self.terms)
+            self.terms += parts
+            self.columns.append(list(range(first, first + len(parts))))
+
+    def draw(self, rng: np.random.Generator, trials: int) -> np.ndarray:
+        """(builds, columns): random builds."""
+        out = np.zeros((trials, len(self.terms)))
+        for t, columns in zip(self.tolerances, self.columns):
+            size = _draw(t, rng, trials)
+            if t.turns:
+                out[:, columns] = _parts(size, rng.uniform(0.0, math.pi, trials))
+            else:
+                out[:, columns[0]] = size
+        return out
+
+    def alone(self, k: int, d, orientation=0.0) -> np.ndarray:
+        """Builds with the error k only, at each of ``d``, along each
+        ``orientation`` if it turns."""
+        d = np.asarray(d, dtype=float)
+        out = np.zeros((len(d), len(self.terms)))
+        if self.tolerances[k].turns:
+            out[:, self.columns[k]] = _parts(d, orientation)
+        else:
+            out[:, self.columns[k][0]] = d
+        return out
+
+    def named(self, columns: Sequence[int]) -> list[str]:
+        """The labels of the tolerances that any of these columns is of."""
+        some = set(columns)
+        return [
+            t.label
+            for t, own in zip(self.tolerances, self.columns)
+            if some.intersection(own)
+        ]
+
+
+def _parts(size: np.ndarray, orientation) -> np.ndarray:
+    """(builds, 2): the parts of astigmatic errors along x and 45 degrees."""
+    along = 2.0 * np.asarray(orientation)
+    return np.stack([size * np.cos(along), size * np.sin(along)], axis=1)
+
+
 def _compensate(R, G, limits, start=None):
     """Rows of R, which have the compensators at ``start`` (default 0),
     compensated by least squares over G's columns within limits; returns
@@ -774,8 +919,11 @@ def sensitivity_residuals(
     compensated mean-square wavefront (waves^2) when it is set to +limit
     and to -limit: the sum of squares is the predicted mean-square
     degradation at the limits, the quantity a desensitized design keeps
-    small (in the spirit of Code V's SAB optimization).
+    small (in the spirit of Code V's SAB optimization). Of an astigmatic
+    irregularity it is the mean over all directions, which that over its two
+    parts is.
     """
+    errors = _Errors(tolerances)
     compensators = list(compensators if compensators is not None else [Compensator()])
     nominal = freeze(lens)
     probe = _Probe(nominal, rings)
@@ -787,7 +935,7 @@ def sensitivity_residuals(
     cases = _compensator_cases(nominal, compensators, step, start)
     n = len(cases)
     apertures = _clear_apertures(lens, [(lens, probe)])
-    cases += _limit_cases(nominal, tolerances, apertures, moved)
+    cases += _limit_cases(nominal, errors.terms, apertures, moved)
     r0, *traced = _traced(apply(nominal, [], moved), cases, probe)
     G = np.zeros((r0.size, len(compensators)))
     for k, (rp, rm) in enumerate(zip(traced[:n:2], traced[1:n:2])):
@@ -799,8 +947,13 @@ def sensitivity_residuals(
     for rp, rm in zip(traced[n::2], traced[n + 1 :: 2]):
         comp, _ = _compensate(np.stack([rp, rm]), G, limits, start)
         d = 0.5 * float(np.sum(comp[0] ** 2) + np.sum(comp[1] ** 2)) - ms0
-        out.append(math.sqrt(max(d, 0.0)))
-    return np.array(out)
+        out.append(d)
+    return np.array(
+        [
+            math.sqrt(max(sum(out[c] for c in columns) / len(columns), 0.0))
+            for columns in errors.columns
+        ]
+    )
 
 
 #: How much worse each position gets with tolerance number k alone at d.
@@ -967,11 +1120,11 @@ class _Run:
     process."""
 
     nominal: LensData  # frozen
-    tolerances: list[Tolerance]
+    tolerances: list[Tolerance]  # one for each number: _Errors.terms
     compensators: list[Compensator]
     metric: ToleranceMetric
     probe: _Probe
-    apertures: list[Optional[float]]  # over which DLF counts fringes
+    apertures: list[Optional[float]]  # over which fringes count
     semi_diameters: list[Optional[float]]  # of the glass, for edge thicknesses
     configuration: int = 0
     measured: Optional[LensData] = None  # the nominal lens as targets see it
@@ -1756,11 +1909,13 @@ def _compensated(
     focus: _Focus,
     D: np.ndarray,
     rows: Optional[Sequence[np.ndarray]] = None,
+    only: Optional[int] = None,
 ) -> Iterator[tuple[np.ndarray, np.ndarray]]:
     """At each position the residuals of builds with the errors ``D`` and
     their compensators where they are best, and these. ``rows`` are the
     residuals with the compensators at the start where they are known from
-    tracing."""
+    tracing. With ``only`` one position is given: of the others the rows count
+    where they share a compensator with it."""
     n, blocks = len(focus.limits), range(0, len(D), _BLOCK)
 
     def at_start(p: int) -> list[np.ndarray]:
@@ -1802,6 +1957,8 @@ def _compensated(
                 along[:, columns] += weight * g
             Z = _settle(whole, along, Z, focus.limits)
     for p, columns in enumerate(focus.columns):
+        if only not in (None, p):
+            continue
         some = at_start(p)
         if len(columns) and not focus.shared:
             limits = [focus.limits[c] for c in columns]
@@ -1958,8 +2115,9 @@ def analyze(
     """
     metric = metric or RMS_WAVEFRONT
     compensators = list(compensators if compensators is not None else [Compensator()])
+    errors = _Errors(tolerances)
     builds, numbers = _begin(
-        lens, tolerances, compensators, metric, rings, configuration, configurations
+        lens, errors.terms, compensators, metric, rings, configuration, configurations
     )
     focus, waves = builds.focus, []
     # The wavefront is taken as linear in the compensators, which holds near
@@ -1985,31 +2143,21 @@ def analyze(
         for run, w, pairs in zip(builds.runs, waves, found):
             w.join(pairs, run.probe)
 
-    def focused(D: np.ndarray, rows: Optional[Sequence[np.ndarray]] = None):
-        return _compensated(waves, focus, D, rows)
+    def focused(D: np.ndarray, rows: Optional[Sequence[np.ndarray]] = None, **only):
+        return _compensated(waves, focus, D, rows, **only)
 
-    def alone(k: int, d: Sequence[float]) -> np.ndarray:
-        """Builds with one error only, at each of ``d``."""
-        out = np.zeros((len(d), len(tolerances)))
-        out[:, k] = d
-        return out
-
-    still = list(focused(np.zeros((1, len(tolerances)))))
-    ends = [
-        list(focused(alone(k, (t.limit, -t.limit)), [w.at_limits[k] for w in waves]))
-        for k, t in enumerate(tolerances)
-    ]
+    still = list(focused(np.zeros((1, len(errors.terms)))))
+    ends = []
+    for k, t in enumerate(errors.terms):
+        single = np.zeros((2, len(errors.terms)))
+        single[:, k] = t.limit, -t.limit
+        ends.append(list(focused(single, [w.at_limits[k] for w in waves])))
     # Monte Carlo on the model: the same errors at every position
-    rng = np.random.default_rng(seed)
-    D = (
-        np.stack([_draw(t, rng, trials) for t in tolerances], axis=1)
-        if tolerances
-        else np.zeros((trials, 0))
-    )
+    D = errors.draw(np.random.default_rng(seed), trials)
     parts = []
     for p, (Rc, Z) in enumerate(focused(D)):
         if p in builds.measured:
-            part = _Part(builds.runs[p], still[p], [e[p] for e in ends])
+            part = _Part(builds.runs[p], still[p], [e[p] for e in ends], errors)
             parts.append(part.drawn(Rc, Z))
         del Rc
     models: list[_Model] = []
@@ -2027,7 +2175,7 @@ def analyze(
         # terms to help
         smooth = metric.kind not in (*MTF_PROPERTIES, *RMS_PROPERTIES)
         for p, part, model in zip(builds.measured, parts, models):
-            if cross_terms and len(tolerances) > 1 and smooth and not model.C:
+            if cross_terms and len(errors.terms) > 1 and smooth and not model.C:
                 _join_values(builds, p, model, D, focused, workers)
             part.model(model, D)
     values = np.stack([part.values for part in parts], axis=1)
@@ -2038,15 +2186,26 @@ def analyze(
     built = list(_for_each(_traced_build, builds, D[:checked], workers))
     base = [part.value0 for part in parts]
 
+    def losses_of(rows: np.ndarray) -> np.ndarray:
+        """(positions, builds) by the model."""
+        out: list[list[float]] = []
+        for p, (Rc, Z) in enumerate(focused(rows)):
+            if p in builds.measured:
+                i = len(out)
+                v = models[i].values(rows, Z) if models else np.linalg.norm(Rc, axis=1)
+                out.append([float(metric.loss(float(one), base[i])) for one in v])
+        return np.array(out)
+
+    turned = _worst_orientations(errors, losses_of)
+    for (k, i), phi in turned.items():
+        _at_orientation(builds, errors, k, i, phi, parts[i], focused, models)
+
     def losses(k: int, d: float) -> list[float]:
-        row = alone(k, [d])
-        at = list(focused(row))
-        out = []
-        for i, p in enumerate(builds.measured):
-            Rc, Z = at[p]
-            v = models[i].values(row, Z)[0] if models else np.linalg.norm(Rc[0])
-            out.append(float(metric.loss(float(v), base[i])))
-        return out
+        if not errors.tolerances[k].turns:
+            return losses_of(errors.alone(k, [d]))[:, 0].tolist()
+        # along any direction: those of the table are the worst at the limit
+        phi = np.array([*_AROUND, *(turned[k, i] for i in range(len(builds.measured)))])
+        return losses_of(errors.alone(k, np.full(len(phi), d), phi)).max(1).tolist()
 
     def losses_at(i: int) -> _Losses:
         return lambda k, d: [losses(k, d)[i]]
@@ -2110,12 +2269,92 @@ def analyze(
     )
 
 
+#: Directions of an astigmatic error that are tried first, and around the best
+#: of these again: the loss is then that of the worst within 1e-4 of itself.
+_AROUND = np.radians(np.arange(0.0, 180.0, 5.0))
+_BESIDE = np.radians(np.arange(-4.5, 5.0, 0.5))
+
+
+def _worst_orientations(
+    errors: _Errors, losses_of: Callable[[np.ndarray], np.ndarray]
+) -> dict[tuple[int, int], float]:
+    """For each (tolerance that turns, measured position) the direction, in
+    -90..90 degrees, along which it does most harm at its limit. An error of the
+    other sign is one across it, so all are tried. Of directions that hardly
+    differ the first, whatever the last digits: on the axis all are alike."""
+    out = {}
+    for k, t in enumerate(errors.tolerances):
+        if not t.turns:
+            continue
+        coarse = losses_of(errors.alone(k, np.full(len(_AROUND), t.limit), _AROUND))
+        for i, loss in enumerate(coarse):
+            little = 1e-4 * np.abs(loss).max()
+            first = int(np.argmax(loss >= loss.max() - little))
+            phi = _AROUND[first]
+            near = phi + _BESIDE
+            fine = losses_of(errors.alone(k, np.full(len(near), t.limit), near))[i]
+            if fine.max() > loss[first] + little:
+                phi = near[int(np.argmax(fine))]
+            out[k, i] = float(phi if phi <= math.pi / 2 else phi - math.pi)
+    return out
+
+
+def _at_orientation(
+    builds: _Builds,
+    errors: _Errors,
+    k: int,
+    i: int,
+    phi: float,
+    part: "_Part",
+    focused: Callable,
+    models: Sequence[_Model],
+) -> None:
+    """Gives ``part``, of the measured position number i, its row of the
+    sensitivity table for the tolerance k along ``phi``, traced like those of
+    the others."""
+    p, limit = builds.measured[i], errors.tolerances[k].limit
+    D = errors.alone(k, [limit, -limit], phi)
+    rows = []
+    for q, run in enumerate(builds.runs):
+        if q == p or builds.focus.shared:
+            start = builds.focus.start[builds.focus.columns[q]]
+            with _named(builds.names[q]):
+                rows.append(np.stack([run.residuals(d, start) for d in D]))
+        else:  # its focus has no part in that of the others
+            rows.append(np.zeros((2, 1)))
+    ((R, Z),) = focused(D, rows, only=p)
+    if models:
+        label = f"{errors.tolerances[k].label} at {limit:g}"
+        values = []
+        for d, z in zip(D, Z):
+            sample = _sample(builds, (p, d, z, label))
+            if isinstance(sample, PupilBlocked):
+                raise sample
+            fields = [r.value(s[None])[0] for r, s in zip(models[i].parts, sample)]
+            values.append(np.array(fields))
+        ends = part.run.metric.combine(np.stack(values), models[i].weights).tolist()
+    else:
+        ends = [float(np.linalg.norm(r)) for r in R]
+    part.turned[k] = (ends, Z, phi)
+
+
 class _Part:
     """The analysis of one position, as it is worked out."""
 
-    def __init__(self, run: _Run, still: tuple[np.ndarray, np.ndarray], ends: list):
+    def __init__(
+        self,
+        run: _Run,
+        still: tuple[np.ndarray, np.ndarray],
+        ends: list,
+        errors: _Errors,
+    ):
         """``still`` has the residuals and compensators of the nominal lens
-        (one row), ``ends`` those at the two limits of each tolerance."""
+        (one row), ``ends`` those at the two limits of each of the
+        ``errors``."""
+        self.errors = errors
+        #: of the tolerances that turn: the metric and the compensators at the
+        #: two limits, and along which direction
+        self.turned: dict[int, tuple[list[float], np.ndarray, float]] = {}
         R0, self.Z0 = still
         self.run = run
         self._fidx = _field_index(run.probe)
@@ -2164,12 +2403,20 @@ class _Part:
         self.per_field = model.fields(D, self.Z)
         self.values = metric.combine(self.per_field, model.weights)
 
-    def _alone(self, waves: _Wavefronts) -> list[int]:
+    def _alone(self, waves: _Wavefronts) -> list[str]:
         """The tolerances whose products with others are not in the model."""
         K = len(self.run.tolerances)
         if K > 1 and (waves.pairs is None or not self.complete):
-            return list(range(K))
-        return waves.pairs.without if waves.pairs is not None else []
+            return self.errors.named(range(K))
+        return self.errors.named(waves.pairs.without) if waves.pairs else []
+
+    def _end(self, k: int) -> tuple[list[float], np.ndarray, Optional[float]]:
+        """Of the tolerance k: the metric at its limits, the compensators
+        there, and the direction if it is one of many."""
+        if k in self.turned:
+            return self.turned[k]
+        (column,) = self.errors.columns[k]
+        return self.ends[column], self.Z_limits[column], None
 
     def report(
         self,
@@ -2179,9 +2426,10 @@ class _Part:
         losses: _Losses,
     ) -> ToleranceAnalysis:
         metric, value0, probe = self.run.metric, self.value0, self.run.probe
-        tolerances = self.run.tolerances
+        tolerances = self.errors.tolerances
         rows = []
-        for t, (plus, minus), Zt in zip(tolerances, self.ends, self.Z_limits):
+        for k, t in enumerate(tolerances):
+            (plus, minus), Zt, phi = self._end(k)
             row = {
                 "tolerance": t.label,
                 "kind": t.kind,
@@ -2196,6 +2444,8 @@ class _Part:
                 "compensation_plus": Zt[0].tolist(),
                 "compensation_minus": Zt[1].tolist(),
             }
+            if t.kind == "DFA":
+                row["orientation"] = t.orientation if phi is None else phi
             if metric.is_rms_wavefront:
                 row.update(rms_plus=plus, rms_minus=minus)
             rows.append(row)
@@ -2239,7 +2489,7 @@ class _Part:
             fields=self.fields,
             nominal_fields=self.nominal_fields,
             check=check,
-            without_cross_terms=[tolerances[k].label for k in self._alone(waves)],
+            without_cross_terms=self._alone(waves),
             _losses=losses,
             _r0=waves.r0,
             _A=waves.A,
@@ -2341,11 +2591,12 @@ def monte_carlo(
     """
     metric = metric or RMS_WAVEFRONT
     compensators = list(compensators if compensators is not None else [Compensator()])
+    errors = _Errors(tolerances)
     builds, numbers = _begin(
-        lens, tolerances, compensators, metric, rings, configuration, configurations
+        lens, errors.terms, compensators, metric, rings, configuration, configurations
     )
     for run in builds.runs:
-        for t in tolerances:
+        for t in errors.terms:
             try:
                 for label, L in _limit_cases(run.nominal, [t], run.apertures):
                     _fitted_residuals(label, L, run.probe)
@@ -2354,14 +2605,13 @@ def monte_carlo(
         run.finish()
     nominal = [math.nan] * len(builds.measured)
     if metric.better == "nominal":  # what the percentiles are counted from
-        still = np.zeros(len(tolerances))
+        still = np.zeros(len(errors.terms))
         Z = builds.refocus(still)
         for i, p in enumerate(builds.measured):
             with _named(builds.names[p]):
                 run = builds.runs[p]
                 nominal[i] = run.values(run.state(still, Z[p]))[0]
-    rng = np.random.default_rng(seed)
-    D = np.stack([_draw(t, rng, trials) for t in tolerances], axis=1)
+    D = errors.draw(np.random.default_rng(seed), trials)
     built = list(_for_each(_traced_build, builds, D, workers))
     positions = []
     for i, p in enumerate(builds.measured):
@@ -2441,6 +2691,10 @@ def elements(lens: LensData) -> list[tuple[int, int]]:
     return out
 
 
+#: Irregularity that goes with the default tolerances, fringes.
+IRREGULARITY = 1.0
+
+
 def default_tolerances(
     lens: LensData,
     fringes: float = 3.0,
@@ -2450,12 +2704,27 @@ def default_tolerances(
     element_decenter: float = 0.025e-3,
     element_tilt: float = math.radians(1 / 60),
     surface_tilt: float = math.radians(1 / 60),
+    irregularity: Optional[float] = None,
+    symmetric_irregularity: Optional[float] = None,
 ) -> list[Tolerance]:
     """
     A starting tolerance set for every element. The default values are
     editable starting points of the kind used for commercial-precision
     optics, not a standard: set them from the fabricator's capabilities.
+
+    Irregularities are left out unless asked for: ``irregularity`` (DFA) and
+    ``symmetric_irregularity`` (DFS) are their limits in fringes, for every
+    surface of the elements and every mirror. One fringe
+    (:data:`IRREGULARITY`) goes with the default power of 3.
     """
+
+    def figure(i: int) -> list[Tolerance]:
+        limits: tuple[tuple[ToleranceKind, Optional[float]], ...] = (
+            ("DFA", irregularity),
+            ("DFS", symmetric_irregularity),
+        )
+        return [Tolerance(kind=kind, surface=i, limit=v) for kind, v in limits if v]
+
     from .materials import abbe_number
 
     out: list[Tolerance] = []
@@ -2464,6 +2733,7 @@ def default_tolerances(
             s = lens.surfaces[i]
             if s.radius:
                 out.append(Tolerance(kind="DLF", surface=i, limit=fringes))
+            out += figure(i)
             if i < last:
                 out.append(Tolerance(kind="DLT", surface=i, limit=thickness))
                 if s.material != "MIRROR":
@@ -2488,4 +2758,8 @@ def default_tolerances(
             out.append(
                 Tolerance(kind=kind, surface=first, last_surface=last, limit=lim)
             )
+    within = {i for first, last in elements(lens) for i in range(first, last + 1)}
+    for i, s in enumerate(lens.surfaces):
+        if s.material == "MIRROR" and i not in within:
+            out += figure(i)
     return out

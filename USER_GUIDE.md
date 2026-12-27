@@ -157,6 +157,11 @@ network. So:
 - **Default tolerances:** for each element, power in fringes, thickness,
   index, Abbe number, surface tilt, element decentre and element tilt.
   **Load default tolerances** puts them in the table to edit.
+- **Irregularity:** how far a surface may be from its shape besides the
+  power, in fringes. It is not in the default set: **Add irregularity** puts it
+  on every surface, astigmatic or rotationally symmetric. An astigmatic one
+  lies along a random direction in every build; the list of sensitivities says
+  along which it does most harm.
 - **Sensitivity:** how much each tolerance changes what is measured, the
   worst offender first. Every build is refocused for the least RMS wavefront
   over the field (**Refocus limit**), also when an MTF is measured.

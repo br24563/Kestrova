@@ -704,14 +704,16 @@ export async function snapLensGlasses(
   );
 }
 
-/** A starting tolerance set for every element (edit before use). */
+/** A starting tolerance set for every element (edit before use), with
+ * irregularities (fringes) only where asked for. */
 export async function lensToleranceDefaults(
   lens: LensData,
   configuration: number = 0,
+  figure: { irregularity?: number; symmetric_irregularity?: number } = {},
 ): Promise<{ tolerances: LensTolerance[] }> {
   return postJson(
     "/lens/tolerance/defaults",
-    { lens, configuration },
+    { lens, configuration, ...figure },
     "build default tolerances",
   );
 }
