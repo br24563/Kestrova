@@ -737,7 +737,9 @@ export type ToleranceKind =
   | "DLX"
   | "DLY"
   | "BTX"
-  | "BTY";
+  | "BTY"
+  | "DFA"
+  | "DFS";
 
 /** Tolerances that move a group of surfaces (an element). */
 export const ELEMENT_TOLERANCES: ToleranceKind[] = ["DLX", "DLY", "BTX", "BTY"];
@@ -749,11 +751,15 @@ export interface LensTolerance {
   kind: ToleranceKind;
   surface: number;
   last_surface?: number | null;
-  /** fringes (DLF), m (DLR, DLT, decenters), rad (tilts), index, Abbe */
+  /** fringes (DLF, DFA, DFS), m (DLR, DLT, decenters), rad (tilts), index,
+   * Abbe */
   limit: number;
   distribution?: ToleranceDistribution;
   test_wavelength?: number;
   test_diameter?: number | null;
+  /** Of a DFA (rad): the direction, from x toward y, where the surface is
+   * highest. Without one it is random. */
+  orientation?: number | null;
 }
 
 export interface LensCompensator {
@@ -798,6 +804,9 @@ export interface ToleranceSensitivity {
   change_minus: number;
   /** How much worse the metric gets at the worse limit (< 0: better). */
   loss: number;
+  /** Of a DFA: the direction the row is of (rad, from x toward y). It is the
+   * one that harms most, unless the tolerance has its own. */
+  orientation?: number;
   /** Of several zoom positions: the one it harms most, whose numbers these are. */
   configuration?: number;
 }

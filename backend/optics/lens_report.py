@@ -613,7 +613,7 @@ def _tolerance_section(lens: LensData, trials: int) -> str:
         + "<h3>Largest sensitivities (change of RMS wavefront at the limits, waves)</h3>"
         + _table(["Tolerance", "Limit", "+ limit", "− limit"], rows)
         + f'<p class="note">Default tolerance set with back-focus compensation; '
-        f"{result['trials']} Monte Carlo builds from the fitted model. Units: DLF fringes, "
+        f"{result['trials']} Monte Carlo builds from the fitted model. Units: DLF/DFA/DFS fringes, "
         "DLT/DLX/DLY m, DLN index, DLV Abbe, TRX/TRY/BTX/BTY rad.</p>"
     )
 

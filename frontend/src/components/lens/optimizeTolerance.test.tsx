@@ -756,4 +756,79 @@ describe("LensTolerancePanel", () => {
     ).toBe("1");
     expect(screen.getByText("Analyse (2 tolerances)")).toBeTruthy();
   });
+
+  it("adds an irregularity to the tolerances, in place of an earlier one", async () => {
+    const plain = [{ kind: "DLF", surface: 1, limit: 3 }];
+    const reply = (kind: string, limit: number) =>
+      mockFetch({
+        tolerances: [
+          ...plain,
+          { kind, surface: 1, limit },
+          { kind, surface: 2, limit },
+        ],
+      });
+    let fetchMock = reply("DFA", 1);
+    render(<LensTolerancePanel lens={makeLens()} displayUnit="mm" />);
+    const add = async (tolerances: number) => {
+      fireEvent.click(screen.getByText("Add irregularity"));
+      await waitFor(() =>
+        screen.getByText(`Analyse (${tolerances} tolerances)`),
+      );
+      return JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    };
+    // with none loaded, on top of the default ones
+    expect(await add(3)).toMatchObject({ irregularity: 1 });
+    const table = screen.getByLabelText("Tolerances");
+    expect(table.textContent).toContain("Irregularity, astigmatic");
+    const limit = (kind: string) =>
+      screen.getByLabelText(`${kind} surface 2 limit`) as HTMLInputElement;
+    expect(limit("DFA").value).toBe("1");
+    expect(limit("DFA").parentElement?.textContent).toContain("fringes");
+
+    // the other shape is one more
+    fireEvent.change(screen.getByLabelText("Irregularity shape"), {
+      target: { value: "DFS" },
+    });
+    const size = screen.getByLabelText("Irregularity (fringes)");
+    fireEvent.change(size, { target: { value: "0.5" } });
+    fetchMock = reply("DFS", 0.5);
+    const body = await add(5);
+    expect(body.symmetric_irregularity).toBe(0.5);
+    expect(body.irregularity).toBeUndefined();
+
+    // and once more takes the place of the first
+    fireEvent.change(size, { target: { value: "0.25" } });
+    fetchMock = reply("DFS", 0.25);
+    fireEvent.click(screen.getByText("Add irregularity"));
+    await waitFor(() => expect(limit("DFS").value).toBe("0.25"));
+    expect(screen.getByText("Analyse (5 tolerances)")).toBeTruthy();
+    expect(limit("DFA").value).toBe("1");
+
+    fireEvent.change(size, { target: { value: "0" } });
+    fireEvent.click(screen.getByText("Add irregularity"));
+    expect(screen.getByRole("alert").textContent).toContain("more than 0");
+  });
+
+  it("says along which direction an irregularity does most harm", async () => {
+    const result = mtfResult();
+    const row = result.sensitivities[0];
+    result.sensitivities = [
+      { ...row, tolerance: "DFA S3", kind: "DFA", orientation: Math.PI / 4 },
+      {
+        ...row,
+        tolerance: "DFA S4 (30 deg)",
+        kind: "DFA",
+        orientation: Math.PI / 6,
+      },
+      { ...row, tolerance: "DFS S3", kind: "DFS" },
+    ];
+    mockFetch(result);
+    render(<LensTolerancePanel lens={makeLens()} displayUnit="mm" />);
+    fireEvent.click(screen.getByText("Analyse with default tolerances"));
+    await waitFor(() => screen.getByTestId("tolerance-result"));
+    const names = [
+      ...screen.getByLabelText("Sensitivities").querySelectorAll("tbody tr"),
+    ].map((tr) => tr.querySelector("td")?.textContent);
+    expect(names).toEqual(["DFA S3at 45°", "DFA S4 (30 deg)", "DFS S3"]);
+  });
 });

@@ -67,7 +67,12 @@ export const TOLERANCE_LABELS: Record<ToleranceKind, string> = {
   DLY: "Element decenter y",
   BTX: "Element tilt x",
   BTY: "Element tilt y",
+  DFA: "Irregularity, astigmatic",
+  DFS: "Irregularity, symmetric",
 };
+
+/** The kinds that count in fringes. */
+const FRINGE_KINDS: ToleranceKind[] = ["DLF", "DFA", "DFS"];
 
 const LENGTH_KINDS: ToleranceKind[] = [
   "DLR",
@@ -102,7 +107,7 @@ export function limitFromDisplay(
 }
 
 export function limitUnit(kind: ToleranceKind, unit: LengthUnit): string {
-  if (kind === "DLF") return "fringes";
+  if (FRINGE_KINDS.includes(kind)) return "fringes";
   if (LENGTH_KINDS.includes(kind)) return LENGTH_UNIT_LABELS[unit];
   if (TILT_KINDS.includes(kind)) return "arcmin";
   return "";
@@ -154,6 +159,8 @@ export function LensTolerancePanel({
   const [together, setTogether] = useState(true);
   const all = together && names.length > 1;
   const [refocused, setRefocused] = useState<"once" | "each">("once");
+  const [figure, setFigure] = useState("1");
+  const [figureKind, setFigureKind] = useState<"DFA" | "DFS">("DFA");
   const [compLimit, setCompLimit] = useState("");
   const [trials, setTrials] = useState("20000");
   const [budget, setBudget] = useState("");
@@ -213,6 +220,35 @@ export function LensTolerancePanel({
     );
     if (out) {
       setTolerances(out.tolerances);
+      setWhole(null);
+      setWholeMc(null);
+    }
+  };
+
+  /** The irregularity on every surface, with the tolerances there are (or the
+   * default ones), in place of an earlier one of its kind. */
+  const addIrregularity = async () => {
+    const v = Number(figure);
+    if (figure.trim() === "" || !Number.isFinite(v) || v <= 0) {
+      setError("The irregularity must be more than 0 fringes");
+      return;
+    }
+    const out = await run("defaults", () =>
+      lensToleranceDefaults(
+        lens,
+        configuration,
+        figureKind === "DFA"
+          ? { irregularity: v }
+          : { symmetric_irregularity: v },
+      ),
+    );
+    if (out) {
+      const added = out.tolerances.filter((t) => t.kind === figureKind);
+      setTolerances(
+        tolerances
+          ? [...tolerances.filter((t) => t.kind !== figureKind), ...added]
+          : out.tolerances,
+      );
       setWhole(null);
       setWholeMc(null);
     }
@@ -437,6 +473,34 @@ export function LensTolerancePanel({
         >
           {busy === "defaults" ? "Loading..." : "Load default tolerances"}
         </button>
+        <span
+          className="flex items-center gap-1 text-gray-600"
+          title="On every surface of glass and every mirror: how far apart its highest and lowest point may be from the right shape besides the power, in fringes of 546 nm (half a wavelength each) over the clear aperture. Astigmatic: along a random direction"
+        >
+          <button
+            onClick={addIrregularity}
+            disabled={busy !== null}
+            className="px-2 py-1 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-40"
+          >
+            Add irregularity
+          </button>
+          <input
+            aria-label="Irregularity (fringes)"
+            value={figure}
+            onChange={(e) => setFigure(e.target.value)}
+            className="w-10 px-1 py-0.5 border border-gray-200 rounded text-right"
+          />
+          fringes
+          <select
+            aria-label="Irregularity shape"
+            value={figureKind}
+            onChange={(e) => setFigureKind(e.target.value as "DFA" | "DFS")}
+            className="py-0.5 border border-gray-200 rounded bg-white"
+          >
+            <option value="DFA">astigmatic</option>
+            <option value="DFS">rotationally symmetric</option>
+          </select>
+        </span>
         <label className="flex items-center gap-1 text-gray-600">
           Refocus limit ({unit})
           <input
@@ -898,6 +962,15 @@ export function LensTolerancePanel({
                       <span className="font-mono text-gray-400 mr-1">
                         {r.tolerance}
                       </span>
+                      {r.orientation !== undefined &&
+                        !r.tolerance.includes("(") && (
+                          <span
+                            className="text-gray-500"
+                            title="The direction that does most harm, from x toward y; builds have random ones"
+                          >
+                            at {Math.round((r.orientation * 180) / Math.PI)}°
+                          </span>
+                        )}
                     </td>
                     {r.configuration !== undefined && (
                       <td className="text-gray-600">
