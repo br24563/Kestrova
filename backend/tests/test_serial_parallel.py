@@ -1,20 +1,29 @@
 """
 Results do not depend on how the work is shared out, to the last bit.
 
-Two things run in parallel, each of which could change the rounding:
+Three things run in parallel, each of which could change the rounding:
 
 - Numba's threads trace the rays of a large bundle (optics/_fasttrace.py).
   A bundle is traced by the serial kernel, by the parallel one on one thread
   and by the parallel one on all of them.
 - Processes trace the builds of a tolerance run and the starts of a global
-  search. They run linear algebra on one thread, this process on as many as
-  the library likes: OPENBLAS_NUM_THREADS is therefore left alone here, since
-  setting it would hide a difference between the two.
+  search. Those of a tolerance run do linear algebra on one thread, this
+  process on as many as the library likes. OPENBLAS_NUM_THREADS is therefore
+  left alone here: setting it would hide a difference between the two.
+- The linear algebra library's own threads. Every sum they share comes out a
+  little different on another number of them.
 
 Tolerancing with other metrics, cross terms, zoom positions, irregularity and
 compensators in several processes is tested where each of these is.
 """
 
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
 import pytest
 
 from optics import _fasttrace as ft
@@ -22,9 +31,11 @@ from optics import python_targets as pt
 from optics import tolerancing as tl
 from optics.lens_data import Constraint, LensData, Operand, PythonTarget
 from optics.lens_optimize import optimize
+from optics.mtf_analysis import _product
 from optics.tolerance_metric import ToleranceMetric
 from tests.corpus import build_lens, corpus_entries
 
+BACKEND = Path(__file__).resolve().parents[1]
 CODE = """
 def target(lens):
     return lens.value("efl") + lens.value("wavefront_rms", field=0)
@@ -113,3 +124,54 @@ def test_tolerances_of_a_wide_field_begun_here_and_ended_by_others(monkeypatch):
     monkeypatch.setattr(tl, "_PATIENCE", 0.0)
     monkeypatch.setattr(tl.os, "cpu_count", lambda: 4)
     assert tl.monte_carlo(lens, errors, trials=5, workers=None) == one
+
+
+# -- threads of the linear algebra library -------------------------------------
+
+
+@pytest.mark.parametrize("shape", [(64, 90, 700), (2, 3, 5), (1, 300, 1000)])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_the_product_in_blocks_is_the_product(shape, dtype):
+    rng = np.random.default_rng(0)
+    rows, inner, columns = shape
+    a = rng.standard_normal((rows, inner)).astype(dtype)
+    b = rng.standard_normal((inner, columns)).astype(dtype)
+    got = _product(a, b)
+    assert got.dtype == dtype
+    size = np.abs(a) @ np.abs(b)
+    assert np.all(np.abs(got - a @ b) <= inner * np.finfo(dtype).eps * size)
+
+
+THREADS = """
+import json
+import numpy as np
+from optics.lens_data import Target
+from optics.targets import LensState
+from optics.mtf_analysis import OverlapSampling
+from tests.test_tolerance_metric import doublet
+
+target = Target(kind="mtf_average", frequency=50.0, field=1)
+system, tracing, field = LensState(doublet(), targets=[target]).mtf_pupil(target)
+sampling = OverlapSampling.of(tracing, field, 50e3, pv_waves=6.0)
+row = sampling.sample(tracing, field)
+rows = row * (1 + 0.1 * np.random.default_rng(0).standard_normal((64, len(row))))
+rows[:, -sampling.shifts.size:] = row[-sampling.shifts.size:]
+n = len(system.wavelengths)
+print(json.dumps([v.hex() for v in sampling.mtf(rows, [1 / n] * n).ravel().tolist()]))
+"""
+
+
+def test_the_mtf_of_builds_does_not_depend_on_the_library_s_threads():
+    """Its phases are sums in single precision, which other threads changed
+    by 1e-8 of the MTF."""
+    results = []
+    for threads in ("1", "2", "4"):
+        env = dict(os.environ, OPENBLAS_NUM_THREADS=threads)
+        out = subprocess.run(
+            [sys.executable, "-W", "ignore", "-c", THREADS],
+            capture_output=True, text=True, cwd=BACKEND, env=env, check=True,
+            timeout=300,
+        )  # fmt: skip
+        results.append(json.loads(out.stdout.splitlines()[-1]))
+    assert len(results[0]) == 128
+    assert results[0] == results[1] == results[2]

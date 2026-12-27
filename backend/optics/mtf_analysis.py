@@ -293,6 +293,38 @@ def _fit_terms(order: int) -> tuple:
     return np.nonzero(np.add.outer(range(order + 1), range(order + 1)) <= order)
 
 
+#: Rows, terms and columns of the blocks of :func:`_product`: OpenBLAS shares
+#: a matrix product among its threads from twice as many multiplications on.
+_ROWS, _TERMS, _COLUMNS = 64, 128, 32
+
+
+def _product(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """
+    a @ b by blocks so small that the linear algebra library works them out on
+    the thread that asks for them. Shared among its own threads the sums are
+    rounded otherwise on another number of them, by 1e-7 in single precision,
+    and several threads that each ask for shared products wait for one
+    another and take several times as long.
+    """
+    n = b.shape[1]
+    whole = n - n % _COLUMNS
+
+    def blocks(x: np.ndarray) -> np.ndarray:  # a view (block, row, column)
+        return x[:, :whole].reshape(len(x), -1, _COLUMNS).transpose(1, 0, 2)
+
+    out = np.zeros((len(a), n), np.result_type(a, b))
+    for i in range(0, len(a), _ROWS):
+        into = out[i : i + _ROWS]
+        sums = np.empty_like(into)
+        for k in range(0, len(b), _TERMS):
+            some, by = a[i : i + _ROWS, k : k + _TERMS], b[k : k + _TERMS]
+            if whole:
+                np.matmul(some, blocks(by), out=blocks(sums))
+            np.matmul(some, by[:, whole:], out=sums[:, whole:])
+            into += sums
+    return out
+
+
 def _factorize(columns: np.ndarray) -> tuple:
     """
     Q (transposed) and R of the columns, by Gram-Schmidt done twice, which is
@@ -891,7 +923,7 @@ class OverlapSampling:
             # most are nothing, the more so of the higher powers
             some = np.flatnonzero(np.abs(parts).max(axis=0) * sizes > _NO_PHASE)
             # single precision is 1e-7 of a wave, at half the time
-            phases = parts[:, some].astype(np.float32) @ table[some]
+            phases = _product(parts[:, some].astype(np.float32), table[some])
             phases += colour[:, a, k, None].astype(np.float32)
             half = self.nodes // 2
             yield a, k, s, phases.reshape(len(rows), half, self.nodes, 2)
@@ -928,7 +960,8 @@ def _phase_tables(order: int, shift: float, nodes: int) -> tuple:
     and half the second by the shift; and the largest number in each row."""
     i, j = _fit_terms(order)
     _, _, _, R = _fit_design(order)
-    into = solve_triangular(R, np.eye(len(R)))
+    # column by column: together they are shared among threads
+    into = np.stack([solve_triangular(R, e) for e in np.eye(len(R))], axis=1)
     x = _gauss_rule(nodes)[0]
     step = _APART * max(shift, _APART)
     mid = min(shift, 1.0 - step)
@@ -941,7 +974,7 @@ def _phase_tables(order: int, shift: float, nodes: int) -> tuple:
         by_u = np.stack([line[half:], line[:half]], axis=-1)[:, i]
         by_v = chebvander(H[:, None] * x, order)[:, :, j]
         table = np.einsum("uts,uvt->tuvs", by_u, by_v).reshape(len(i), -1)
-        tables.append(into.T @ table)
+        tables.append(_product(into.T, table))
     low, here, high = tables
     slope, bend = (high - low) / (2 * step), (high - 2 * here + low) / (2 * step**2)
     out = np.concatenate([here, slope, bend])

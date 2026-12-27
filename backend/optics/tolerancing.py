@@ -151,7 +151,7 @@ from .lens_data import (
 from .placement import angles, axis_frame, surface_frame
 from .materials import parse_perturbed_glass, perturbed_glass_name
 from .models import FieldPoint
-from .mtf_analysis import PupilBlocked
+from .mtf_analysis import PupilBlocked, _product
 from .pupil import vignetted_pupil
 from .targets import LensState
 from .tolerance_centring import AT_LIMIT, Hold, all_sides
@@ -1965,7 +1965,7 @@ class _Model:
                 by_error = np.concatenate([slope[k] for slope in slopes])
 
                 def values(start: int) -> np.ndarray:
-                    rows = moved[start : start + size] @ by_error
+                    rows = _product(moved[start : start + size], by_error)
                     rows += self.zero[k]
                     return part.value(rows)
 
