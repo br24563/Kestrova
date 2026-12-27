@@ -158,4 +158,5 @@ def test_parallel_workers_give_the_same_designs():
     parallel = global_optimize(lens, workers=2, **kw)
     assert [s["start"] for s in serial["solutions"]] == [s["start"] for s in parallel["solutions"]]
     for a, b in zip(serial["solutions"], parallel["solutions"]):
-        assert a["merit"] == pytest.approx(b["merit"], rel=1e-9, abs=1e-30)
+        assert a["merit"] == b["merit"] and a["variables"] == b["variables"]
+        assert a["lens"] == b["lens"]
