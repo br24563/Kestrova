@@ -133,14 +133,14 @@ def set_aiming(lens, mode: str) -> None:
     lens.ray_tracer.set_aiming(mode, max_iter=60, tol=1e-11)
 
 
-def trace(lens, hy: float, px, py, wavelength: float):
+def trace(lens, hy: float, px, py, wavelength: float, hx: float = 0.0):
     """Optiland's rays aimed at the real stop: one call, or ray by ray where
     a ray that cannot be aimed fails the call. NaN for such a ray. Rows: x,
     y, z, L, M, N, path at the image; x, y, z, L, M, N at the start; the
     shortest signed distance travelled between two surfaces of the lens."""
 
     def call(x, y):
-        return lens.trace_generic(0.0, hy, x, y, wavelength, retain_launch=True)
+        return lens.trace_generic(hx, hy, x, y, wavelength, retain_launch=True)
 
     def unpack(r):
         s, g = r._launch_state, lens.surfaces

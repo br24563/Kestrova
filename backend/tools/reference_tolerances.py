@@ -7,7 +7,8 @@ says how to make it), after python -m tools.reference_inputs:
 
     .venv-references/Scripts/python tools/reference_tolerances.py [lens ids]
 
-With --figures only the part of that name is worked out and put in the file.
+With --figures or --centring only the part of that name is worked out and put
+in the file.
 
 The lenses and the MTF are those of tools/reference_targets.py: Hopkins'
 integral over rays Optiland (MIT) traces, no FFT. The errors are applied here
@@ -38,6 +39,14 @@ then is Optiland's XY polynomial, with the terms of its asphere if it is one
 and those of the error: N fringes of 546.07 nm are N / 2 waves of sag between
 its highest and its lowest point, astigmatic (DFA) or in the fourth and second
 power of the height (DFS), with no change of the best-fitting sphere.
+
+Under "centring" the lens has all its errors, and is then centred: its image is
+moved and tilted, one element moved sideways and another tilted, each both
+ways, to where the mean square of the wavefront is least over the fields listed
+and as many at 90, 180 and 270 degrees from them, by a search in Optiland (its
+seven settings, in mm and rad). "rms" is the root of that mean square (waves),
+and "rms_before" the same before any of it. The MTFs are at the last field there and on
+the opposite side.
 """
 
 from __future__ import annotations
@@ -60,7 +69,7 @@ from reference_wavefront import (
     load,
     on_reference_sphere,
 )
-from scipy.optimize import minimize_scalar
+from scipy.optimize import least_squares, minimize_scalar
 
 OUT = OUT.parent / "tolerances"
 
@@ -90,6 +99,8 @@ LENSES = {
             ("DFS", 1, 1, 1.0, 9.0, 0.0),
             ("DFS", 5, 5, -1.5, 8.3, 0.0),
         ],
+        # what is moved sideways, and what is tilted, besides the image
+        "centring": [("DLX", 2, 3), ("DLY", 2, 3), ("BTX", 4, 5), ("BTY", 4, 5)],
     },
     "hubble-ota": {  # two hyperbolic mirrors
         "frequency": 20.0,
@@ -253,24 +264,25 @@ def position(lens_id: str, design: dict, todo: dict) -> SimpleNamespace:
     pupil = float(np.ravel(nominal.paraxial.EPD())[0])
     infinite = bool(nominal.object_surface.is_infinite)
 
-    def wavefront(lens, k, px, py, w):
-        rays = aimed(lens, heights[k], px, py, w)
+    def wavefront(lens, k, px, py, w, hx=0.0, hy=None):
+        rays = aimed(lens, heights[k] if hy is None else hy, px, py, w, hx)
         n_image = abs(float(np.ravel(lens.image_surface.material_pre.n(w))[0]))
         n_object = float(np.ravel(lens.object_surface.material_post.n(w))[0])
         pupil_z = vertex(lens.image_surface)[2] + exit_pupil_distance(lens, w)
         W = on_reference_sphere(rays, pupil_z, n_image, infinite, n_object)
         return W / (w * 1e-3), rays
 
-    def mtf(lens, k, name) -> float:
-        about = aimed(lens, heights[k], [], [], design["primary_um"])[0:2, 0]
+    def mtf(lens, k, name, side=1.0) -> float:
+        hy = side * heights[k]
+        about = aimed(lens, hy, [], [], design["primary_um"])[0:2, 0]
         before = None
         for n in GAUSS:
             otf = [
                 complex(
                     *overlap_integral(
                         n,
-                        lambda *a: wavefront(lens, k, *a),
-                        lambda *a: aimed(lens, heights[k], *a),
+                        lambda *a: wavefront(lens, k, *a, hy=hy),
+                        lambda *a: aimed(lens, hy, *a),
                         name,
                         nu,
                         w,
@@ -324,9 +336,65 @@ def position(lens_id: str, design: dict, todo: dict) -> SimpleNamespace:
                 total += share * float(left @ left)
         return total
 
+    def all_round(lens) -> np.ndarray:
+        """What the mean square wavefront is the sum of squares of: the average
+        over the fields, each on all sides of the axis."""
+        rows = []
+        for h in heights:
+            sides = [(0, h), (-h, 0), (0, -h), (h, 0)] if h else [(0.0, 0.0)]
+            for hx, hy in sides:
+                for w, share in zip(waves, weights):
+                    W = wavefront(lens, None, x, y, w, hx, hy)[0] * root
+                    left = W - plane @ np.linalg.lstsq(plane, W, rcond=None)[0]
+                    rows.append(left * math.sqrt(share / len(sides) / len(heights)))
+        return np.concatenate(rows)
+
     return SimpleNamespace(
-        nominal=nominal, build=build, measured=measured, mean_square=mean_square
+        nominal=nominal,
+        build=build,
+        measured=measured,
+        mean_square=mean_square,
+        mtf=mtf,
+        all_round=all_round,
+        last=len(ys) - 1,
     )
+
+
+def centring(p: SimpleNamespace, todo: dict) -> dict:
+    """The lens with all errors, focused and centred."""
+    scale = np.array([0.1] + [0.01] * 2 + [1e-3] * 4)  # mm, mm, rad
+
+    def built(settings):
+        moves = [
+            (*what, v * (1e-3 if what[0].startswith("DL") else 1.0))
+            for what, v in zip(todo["centring"], settings[1:5])
+        ]
+        lens = p.build([*todo["errors"], *moves])
+        move(lens.image_surface, (0, 0, settings[0]), *settings[5:])
+        return lens
+
+    best = least_squares(
+        lambda s: p.all_round(built(s * scale)),
+        np.zeros(7),
+        jac="3-point",
+        diff_step=1e-2,
+        xtol=1e-9,
+        ftol=1e-13,
+        gtol=1e-12,
+    )
+    lens = built(best.x * scale)
+    return {
+        "errors": todo["errors"],
+        "moved": todo["centring"],
+        "settings": (best.x * scale).tolist(),
+        "rms_before": float(np.linalg.norm(p.all_round(built(np.zeros(7))))),
+        "rms": float(np.linalg.norm(p.all_round(lens))),
+        "mtf": [
+            [p.last, side]
+            + [p.mtf(lens, p.last, name, side) for name in ("tangential", "sagittal")]
+            for side in (1, -1)
+        ],
+    }
 
 
 def refocus(positions: list, lenses: list, reach: float = 0.5) -> float:
@@ -434,8 +502,8 @@ def main() -> None:
     warnings.simplefilter("ignore")
     designs = json.loads((INPUTS / "design.json").read_text(encoding="utf-8"))
     OUT.mkdir(parents=True, exist_ok=True)
-    only = "--figures" in sys.argv
-    for lens_id in [a for a in sys.argv[1:] if a != "--figures"] or LENSES:
+    part = next((a for a in sys.argv[1:] if a.startswith("--")), "")
+    for lens_id in [a for a in sys.argv[1:] if a != part] or LENSES:
         names = LENSES[lens_id].get("positions")
         path = OUT / f"{lens_id}.json"
         data = {
@@ -448,15 +516,18 @@ def main() -> None:
                 else digest(lens_id, designs)
             ),
         }
-        if only and path.exists():
+        if part and path.exists():
             before = json.loads(path.read_text(encoding="utf-8"))
             if {k: before[k] for k in data} != data:
                 raise SystemExit(f"{lens_id}: the rest of the file is out of date")
             data = before
         else:
             data |= results(lens_id, designs)
-        if "figures" in LENSES[lens_id]:
+        if "figures" in LENSES[lens_id] and part != "--centring":
             data["figures"] = figures(lens_id, designs)
+        if "centring" in LENSES[lens_id] and part != "--figures":
+            p = position(lens_id, designs[lens_id], LENSES[lens_id])
+            data["centring"] = centring(p, LENSES[lens_id])
         path.write_text(dumps(data, 1) + "\n", encoding="utf-8", newline="\n")
         print(lens_id, "ok", flush=True)
 
