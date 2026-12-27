@@ -73,7 +73,7 @@ function NumberField({
       className="flex items-center gap-1 text-xs text-gray-600"
       title={title}
     >
-      <span className="w-16 shrink-0 font-mono">{label}</span>
+      <span className="w-20 shrink-0 font-mono whitespace-nowrap">{label}</span>
       <input
         key={text}
         defaultValue={text}
@@ -175,7 +175,7 @@ function Position({
             : "(moves this surface alone)"}
         </span>
       </legend>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1 mt-1">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-x-4 gap-y-1 mt-1">
         {PLACEMENT_PARAMETERS.map((p) => {
           const factor = p.startsWith("tilt")
             ? DEGREE
