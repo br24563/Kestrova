@@ -39,6 +39,33 @@ export function project(p: P3, yaw: number, pitch: number): [number, number] {
   return [z1, y2];
 }
 
+/**
+ * Rays from infinity, each starting no further from the first surface than
+ * the rest of the drawing is large. A steep ray meets the front of a
+ * wide-angle lens far from where it starts: drawn whole, it would leave
+ * hardly any room for the lens.
+ */
+export function shortened(rays: P3[][]): P3[][] {
+  const inside = rays.flatMap((points) => points.slice(1));
+  if (!inside.length) return rays;
+  const size = Math.hypot(
+    ...[0, 1, 2].map((i) => {
+      const values = inside.map((p) => p[i]);
+      return Math.max(...values) - Math.min(...values);
+    }),
+  );
+  return rays.map((points) => {
+    if (points.length < 2) return points;
+    const [start, first] = points;
+    const length = Math.hypot(...start.map((v, i) => v - first[i]));
+    if (length <= size) return points;
+    const from = first.map(
+      (v, i) => v + ((start[i] - v) * size) / length,
+    ) as P3;
+    return [from, ...points.slice(1)];
+  });
+}
+
 /** Scale and offset mapping (u, v) bounds into the drawing (equal axes). */
 function fit(us: number[], vs: number[]) {
   const u0 = Math.min(...us);
@@ -108,6 +135,8 @@ export function LensLayoutPanel({
 
   const drawing = useMemo(() => {
     if (!data) return null;
+    const whole = data.rays.map((r) => r.points as P3[]);
+    const paths = lens?.object_distance == null ? shortened(whole) : whole;
     if (mode === "2d") {
       const us: number[] = [];
       const vs: number[] = [];
@@ -125,12 +154,10 @@ export function LensLayoutPanel({
         us.push(p[2]);
         vs.push(p[1]);
       });
-      data.rays.forEach((r) =>
-        r.points.forEach((p) => {
-          us.push(p[2]);
-          vs.push(p[1]);
-        }),
-      );
+      paths.flat().forEach((p) => {
+        us.push(p[2]);
+        vs.push(p[1]);
+      });
       const xy = fit(us, vs);
       const line = (pts: P3[]) => pts.map((p) => xy(p[2], p[1])).join(" ");
       return (
@@ -150,7 +177,7 @@ export function LensLayoutPanel({
           {data.rays.map((r, k) => (
             <polyline
               key={k}
-              points={r.points.map((p) => xy(p[2], p[1])).join(" ")}
+              points={line(paths[k])}
               fill="none"
               stroke={FIELD_COLORS[r.field % FIELD_COLORS.length]}
               strokeWidth={0.8}
@@ -175,7 +202,6 @@ export function LensLayoutPanel({
     const wires = data.elements.flatMap((e) =>
       wireframe(e.outline).map((w) => w.map((p) => placed(p, e.frame))),
     );
-    const paths = data.rays.map((r) => r.points as P3[]);
     const flat = [...wires.flat(), ...paths.flat()].map((p) =>
       project(p, yaw, pitch),
     );
@@ -205,7 +231,7 @@ export function LensLayoutPanel({
         {data.rays.map((r, k) => (
           <polyline
             key={`r${k}`}
-            points={line(r.points as P3[])}
+            points={line(paths[k])}
             fill="none"
             stroke={FIELD_COLORS[r.field % FIELD_COLORS.length]}
             strokeWidth={0.7}
@@ -213,7 +239,7 @@ export function LensLayoutPanel({
         ))}
       </>
     );
-  }, [data, mode, yaw, pitch]);
+  }, [data, lens?.object_distance, mode, yaw, pitch]);
 
   if (!lens)
     return (

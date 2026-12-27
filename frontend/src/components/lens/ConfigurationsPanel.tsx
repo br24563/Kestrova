@@ -23,7 +23,7 @@ import type {
   ZoomRow,
 } from "../../types";
 import { APERTURE_LABELS, apertureKind } from "./aperture";
-import { SURFACE_PARAMETERS } from "./lensEdit";
+import { fieldAngleError, SURFACE_PARAMETERS } from "./lensEdit";
 
 const LENGTHS = new Set([
   "thickness",
@@ -385,6 +385,15 @@ export function ConfigurationsPanel({
                             if (parsed === undefined) {
                               e.target.value = text;
                               setError(`'${typed}' is not a number`);
+                              return;
+                            }
+                            const refused =
+                              row.parameter === "field_angle"
+                                ? fieldAngleError(Number(typed))
+                                : null;
+                            if (refused) {
+                              e.target.value = text;
+                              setError(refused);
                               return;
                             }
                             setValue(k, c, parsed);

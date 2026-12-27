@@ -51,6 +51,7 @@ import {
 import {
   countVariables,
   deleteSurface,
+  fieldAngleError,
   getModifier,
   GLASS_PARAMETERS,
   hasParameter,
@@ -709,6 +710,8 @@ export function LensDataEditor({
     const v = parseNumber(text);
     if (v === undefined || v === null)
       return setError(`'${text}' is not a number`);
+    const refused = lens.object_distance === null ? fieldAngleError(v) : null;
+    if (refused) return setError(refused);
     update(
       lens.object_distance === null
         ? { ...lens, field_angle: (v * Math.PI) / 180 }
