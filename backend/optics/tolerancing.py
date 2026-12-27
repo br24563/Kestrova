@@ -1405,15 +1405,21 @@ def _least_squares(
     z, G = np.zeros(len(limits)), first
     if not limits:
         return z
+    moved, slow = 0.0, True
     for k in range(12):
         r = residuals(z)
-        if k:
+        # with several compensators the slopes are most of the work, and those
+        # near the end do as long as steps get much shorter with them
+        if k and (hold is None or slow):
             G = slopes(z)
         at = z if hold is None else hold.along(z)
         new = _solve(r - np.einsum("ij,j->i", G, at), G, limits, hold)
-        moved, z = _norm(G @ (new - z)), new
-        # a step leaves an error of the order of its square
-        if k and moved < 1e-4 * max(1.0, _norm(r)):
+        before, moved, z = moved, _norm(G @ (new - z)), new
+        slow = k < 1 or moved > 0.1 * before
+        # a step leaves an error of the order of its square, or with slopes of
+        # an earlier one of a share of it
+        near = 1e-4 if hold is None else 1e-5
+        if k and moved < near * max(1.0, _norm(r)):
             break
     return z
 

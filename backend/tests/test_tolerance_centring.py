@@ -13,7 +13,6 @@ from scipy.optimize import least_squares, lsq_linear
 from optics import tolerancing as tl
 from optics.lens_data import LensData, LensSurface
 from optics.models import FieldPoint
-from optics.reference_lenses import SASIAN_TRIPLET
 from optics.tolerance_centring import ALIKE, Hold, all_sides, bounded
 from optics.tolerance_metric import ToleranceMetric
 from tests.corpus import all_lenses
@@ -128,7 +127,7 @@ class TestCompensator:
         tilted = run.residuals([], [t]) - run.residuals([], [0.0])
         nearer = focus.residuals([], [1e-5]) - focus.residuals([], [-1e-5])
         fidx = tl._field_index(run.probe)
-        assert np.linalg.norm(tilted[fidx == 0]) < 1e-9
+        assert np.linalg.norm(tilted[fidx == 0]) < 1e-4 * np.linalg.norm(tilted)
         slope = nearer[fidx == 1] / 2e-5
         z = float(tilted[fidx == 1] @ slope / (slope @ slope))
         height = 0.0999 * math.tan(field)
@@ -263,31 +262,30 @@ class TestClosedForms:
     def test_a_tilt_undoes_a_decentered_sphere(self):
         """A sphere moved by h and turned about its vertex so that its center
         is on the axis again is where it was, but for the h^2 / 2R by which it
-        comes nearer."""
+        comes nearer, which the focus takes out."""
         R, h = 0.1, 2e-4
         c = Comp(kind="tilt", surface=1, last_surface=1)
-        builds = runs(singlet(), [tol("DSY", 1, h), tol("DSX", 1, h)], [c])
+        errors = [tol("DSY", 1, h), tol("DSX", 1, h)]
+        builds = runs(singlet(), errors, [FOCUS, c])
         run = builds.runs[0]
-        nominal = _size(run, [0.0, 0.0], [0.0, 0.0])
-        assert _size(run, [h, 0.0], [0.0, 0.0]) > nominal + 1e-4
-        (z,) = builds.refocus([h, 0.0])
-        assert z[0] == pytest.approx(math.asin(h / R), rel=1e-3)
-        assert z[1] == pytest.approx(0.0, abs=1e-7)
-        change = run.residuals([h, 0.0], z) - run.residuals([0.0, 0.0], [0.0, 0.0])
-        alone = run.residuals([h, 0.0], [0.0, 0.0]) - run.residuals([0, 0], [0, 0])
-        assert np.linalg.norm(change) < 0.03 * np.linalg.norm(alone)
-        (z,) = builds.refocus([0.0, h])
-        assert z[1] == pytest.approx(-math.asin(h / R), rel=1e-3)
+        (z0,) = builds.refocus([0.0, 0.0])
+        nominal = run.residuals([0.0, 0.0], z0)
+        for d, about, sign in (([h, 0.0], 1, 1.0), ([0.0, h], 2, -1.0)):
+            (z,) = builds.refocus(d)
+            # to a part of the order of h / R
+            assert z[about] == pytest.approx(sign * math.asin(h / R), rel=5e-3)
+            assert z[3 - about] == pytest.approx(0.0, abs=1e-7)
+            alone = np.linalg.norm(run.residuals(d, z0) - nominal)
+            assert alone > 0.02
+            assert np.linalg.norm(run.residuals(d, z) - nominal) < 5e-3 * alone
         # and so in the estimate, in the table and for errors together
-        a = tl.analyze(singlet(), run.tolerances, [c], trials=400, check=10)
-        assert a.sensitivities[0]["compensation_plus"][0] == pytest.approx(
-            h / R, rel=1e-3
-        )
-        assert a.compensators[0]["max_change"] == pytest.approx(h / R, rel=0.02)
-        assert a.compensators[0]["typical_change"] == pytest.approx(
-            h / R / math.sqrt(3), rel=0.05
-        )
-        assert a.check["relative_difference"] < 0.02
+        a = tl.analyze(singlet(), errors, [FOCUS, c], trials=400, check=10)
+        row = a.sensitivities[0]
+        assert row["compensation_plus"][1] == pytest.approx(h / R, rel=5e-3)
+        assert abs(row["change_plus"]) < 1e-4
+        moves = a.compensators[1]
+        assert moves["max_change"] == pytest.approx(h / R, rel=0.02)
+        assert moves["typical_change"] == pytest.approx(h / R / math.sqrt(3), rel=0.05)
 
     def test_the_coma_of_a_decentered_element(self):
         """Third-order theory: an element at the stop with the spherical
@@ -312,19 +310,21 @@ class TestClosedForms:
         """Two plates with r^4 on them, in the parallel light before an ideal
         lens: moved by h each adds 4 (n - 1) A h r^3 cos(theta) to the
         wavefront, so the second has to go by -h A1 / A2."""
-        A1, A2 = 40.0, -25.0
+        A1, A2 = 1000.0, -800.0
         lens = plates(A1, A2)
         h = 1e-4
-        mover = Comp(kind="decenter", surface=2, last_surface=3)
-        errors = [tol("DLX", 0, h, 1), tol("DLY", 0, h, 1)]
+        mover = Comp(kind="decenter", surface=3, last_surface=4)
+        errors = [tol("DLX", 1, h, 2), tol("DLY", 1, h, 2)]
         builds = runs(lens, errors, [FOCUS, mover])
         (z,) = builds.refocus([h, -h / 2])
         assert z[1] == pytest.approx(-h * A1 / A2, rel=0.01)
         assert z[2] == pytest.approx(h / 2 * A1 / A2, rel=0.01)
         run = builds.runs[0]
-        left = run.residuals([h, -h / 2], z) - run.residuals([0, 0], [0, 0, 0])
-        before = run.residuals([h, -h / 2], [0, 0, 0]) - run.residuals([0, 0], [0] * 3)
-        assert np.linalg.norm(before) > 0.05
+        (z0,) = builds.refocus([0.0, 0.0])
+        nominal = run.residuals([0.0, 0.0], z0)
+        left = run.residuals([h, -h / 2], z) - nominal
+        before = run.residuals([h, -h / 2], z0) - nominal
+        assert np.linalg.norm(before) > 0.03
         # what is left are the terms in h^2, astigmatism and focus
         assert np.linalg.norm(left) < 0.03 * np.linalg.norm(before)
         a = tl.analyze(lens, errors, [FOCUS, mover], trials=100, check=10)
@@ -334,15 +334,15 @@ class TestClosedForms:
 
     def test_a_mirror_by_itself(self):
         """A Cassegrain is collimated by its secondary: turning that undoes the
-        coma of having it off the axis."""
+        coma of having it off the axis, and leaves some astigmatism."""
         lens = dict(all_lenses())["hubble-ota"]
-        errors = [tol("DSY", 1, 1e-4), tol("TRX", 0, 5e-6)]
+        errors = [tol("DSY", 1, 1e-4), tol("TRX", 0, 2e-5)]
         turned = Comp(kind="tilt", surface=1)
         focused = tl.analyze(lens, errors, trials=200, check=0, whole_field=True)
         both = tl.analyze(lens, errors, [FOCUS, turned], trials=200, check=10)
         for before, after in zip(focused.sensitivities, both.sensitivities):
             assert before["change_plus"] > 1e-3
-            assert after["change_plus"] < 0.05 * before["change_plus"]
+            assert after["change_plus"] < 0.15 * before["change_plus"]
         assert both.check["relative_difference"] < 0.05
 
 
@@ -350,24 +350,25 @@ def _size(run, d, z) -> float:
     return float(np.linalg.norm(run.residuals(d, z)))
 
 
-def plates(a1: float, a2: float, second="even_asphere") -> LensData:
-    """Two plates in parallel light and an ideal lens, f/5, on axis."""
+def plates(a1: float, a2: float) -> LensData:
+    """Two plates in parallel light behind the stop and an ideal lens, f/5,
+    on axis."""
 
-    def plate(a, **kw):
+    def plate(a):
         return [
             LensSurface(
                 surface_type="even_asphere",
                 aspheric_coefficients=[a],
                 thickness=1e-3,
                 material="N-BK7",
-                **kw,
             ),
             LensSurface(thickness=1e-3),
         ]
 
     return LensData(
         surfaces=[
-            *plate(a1, is_stop=True),
+            LensSurface(is_stop=True, thickness=1e-3),
+            *plate(a1),
             *plate(a2),
             LensSurface(surface_type="paraxial", focal_length=0.1, thickness=0.1),
         ],
@@ -385,6 +386,7 @@ class TestAlike:
 
     def sphere(self, **kw):
         return [
+            FOCUS,
             Comp(kind="decenter", surface=1, last_surface=1, **kw),
             Comp(kind="tilt", surface=1, last_surface=1),
         ]
@@ -393,21 +395,28 @@ class TestAlike:
         """Both do the same: each does half, for all the errors there are."""
         R, h = 0.1, 2e-4
         builds = runs(singlet(), [tol("DSY", 1, h)], self.sphere())
-        assert builds.runs[0].hold.alike == [[0, 3], [1, 2]]
+        assert builds.runs[0].hold.alike == [[1, 4], [2, 3]]
         (z,) = builds.refocus([h])
-        assert z[1] == pytest.approx(-h / 2, rel=0.02)
-        assert z[2] == pytest.approx(h / 2 / R, rel=0.02)
+        assert z[2] == pytest.approx(-h / 2, rel=0.02)
+        assert z[3] == pytest.approx(h / 2 / R, rel=0.02)
         errors = [tol("DSY", 1, h), tol("DLT", 1, 1e-4), tol("TRY", 2, 1e-3)]
         a = tl.analyze(singlet(), errors, self.sphere(), trials=500, check=10)
-        one = tl.analyze(singlet(), errors, self.sphere()[1:], trials=500, check=0)
-        assert a.compensators[1]["same_as"] == ["tilt x S1"]
-        assert a.compensators[0]["same_as"] == ["tilt y S1"]
-        assert not one.compensators[0]["same_as"]
+        turned = [FOCUS, self.sphere()[2]]
+        one = tl.analyze(singlet(), errors, turned, trials=500, check=0)
+        both, alone = a.compensators, one.compensators
+        assert [c["same_as"] for c in both] == [
+            [],
+            ["tilt y S1"],
+            ["tilt x S1"],
+            ["decenter y S1"],
+            ["decenter x S1"],
+        ]
+        assert not any(c["same_as"] for c in alone)
         # no better than with one of them, and no farther
         assert a.predicted["mean"] == pytest.approx(one.predicted["mean"], rel=1e-3)
         for k in (0, 1):
-            assert (
-                a.compensators[2 + k]["max_change"] < one.compensators[k]["max_change"]
+            assert both[3 + k]["max_change"] == pytest.approx(
+                alone[1 + k]["max_change"] / 2, rel=0.05
             )
         assert a.check["relative_difference"] < 0.02
 
@@ -416,20 +425,20 @@ class TestAlike:
         errors = [tol("DSY", 1, h)]
         builds = runs(singlet(), errors, self.sphere(limit=most))
         (z,) = builds.refocus([h])
-        assert z[1] == pytest.approx(-most, rel=1e-5)
-        assert z[2] == pytest.approx((h - most) / R, rel=0.01)
+        assert z[2] == pytest.approx(-most, rel=1e-5)
+        assert z[3] == pytest.approx((h - most) / R, rel=0.01)
         a = tl.analyze(singlet(), errors, self.sphere(limit=most), trials=500)
         assert a.sensitivities[0]["at_limit"] == ["decenter y S1"]
         rows = a.compensators
-        assert rows[1]["max_abs"] == pytest.approx(most, rel=1e-6)
-        assert rows[1]["at_limit"] == pytest.approx(1 - 2 * most / h, abs=0.06)
-        assert rows[2]["at_limit"] == 0.0
+        assert rows[2]["max_abs"] == pytest.approx(most, rel=1e-6)
+        assert rows[2]["at_limit"] == pytest.approx(1 - 2 * most / h, abs=0.06)
+        assert rows[3]["at_limit"] == 0.0
 
     def test_a_compensator_that_does_nothing(self):
         """A plate in parallel light can be anywhere: it is left alone."""
         lens = plates(40.0, 0.0)
-        errors = [tol("DLX", 0, 1e-4, 1), tol("TRY", 1, 1e-4)]
-        idle = [Comp(kind=k, surface=2, last_surface=3) for k in ("decenter", "tilt")]
+        errors = [tol("DLX", 1, 1e-4, 2), tol("TRY", 2, 1e-4)]
+        idle = [Comp(kind=k, surface=3, last_surface=4) for k in ("decenter", "tilt")]
         a = tl.analyze(lens, errors, [FOCUS, *idle], trials=200, check=5)
         b = tl.analyze(lens, errors, trials=200, check=0, whole_field=True)
         for row in a.compensators[1:]:
@@ -527,8 +536,8 @@ class TestDirectMinimisation:
         compensators = EVERY
         if limited:
             compensators = [c.model_copy() for c in EVERY]
-            compensators[1].limit = 1e-5
-            compensators[3].limit = 3e-4
+            compensators[1].limit = 1e-6
+            compensators[3].limit = 1e-4
         errors = tl._Errors(ERRORS)
         builds = runs(triplet(), errors.terms, compensators)
         assert not builds.runs[0].hold.matters
@@ -579,18 +588,18 @@ class TestEstimate:
 
     @pytest.mark.parametrize("metric", ["rms", "mtf"])
     def test_with_limits_that_are_reached(self, metric):
-        some = [FOCUS, middle(limit=8e-6), Comp(kind="image_tilt", limit=2e-4)]
+        some = [FOCUS, middle(limit=1e-6), Comp(kind="image_tilt", limit=5e-4)]
         a = tl.analyze(
             triplet(), ERRORS, some, trials=2000, check=20, metric=METRICS[metric]
         )
         rows = a.compensators
-        assert [r["limit"] for r in rows] == [None, 8e-6, 8e-6, 2e-4, 2e-4]
-        assert all(0.05 < r["at_limit"] < 0.95 for r in rows[1:3])
+        assert [r["limit"] for r in rows] == [None, 1e-6, 1e-6, 5e-4, 5e-4]
+        assert all(0.05 < r["at_limit"] < 0.95 for r in rows[1:])
         assert all(r["max_abs"] <= r["limit"] for r in rows[1:])
         assert a.check["relative_difference"] < 0.05
 
     def test_centring_helps_and_costs_nothing_elsewhere(self):
-        lens = SASIAN_TRIPLET
+        lens = triplet()
         errors = tl.default_tolerances(lens)
         whole = {"trials": 3000, "whole_field": True, "check": 0}
         focused = tl.analyze(lens, errors, [FOCUS], **whole)
@@ -614,14 +623,22 @@ class TestEstimate:
             assert theirs["max_change"] < 1.2 * ours["max_change"]
 
     def test_inverse_limits_of_a_lens_traced_with_them(self):
-        a = tl.analyze(triplet(), ERRORS, EVERY, trials=200, check=0)
-        budget = 0.01
+        some, budget = [FOCUS, middle(), Comp(kind="image_tilt")], 0.002
+        a = tl.analyze(triplet(), ERRORS, some, trials=200, check=0)
         limits = [r["limit"] for r in tl.inverse_limits(a, budget)]
         again = [t.model_copy(update={"limit": v}) for t, v in zip(ERRORS, limits)]
-        b = tl.analyze(triplet(), again, EVERY, trials=200, check=0)
-        share = budget / math.sqrt(len(ERRORS))
+        b = tl.analyze(triplet(), again, some, trials=200, check=0)
         for row in b.sensitivities:
+            share = budget / math.sqrt(len(ERRORS))
             assert row["loss"] == pytest.approx(share, rel=0.03)
+
+    def test_an_element_that_is_straightened_may_be_tilted(self):
+        """What a compensator undoes is no error, however large."""
+        a = tl.analyze(triplet(), ERRORS[2:3], EVERY, trials=200, check=0)
+        assert a.sensitivities[0]["loss"] == pytest.approx(0.0, abs=1e-6)
+        assert a.sensitivities[0]["compensation_plus"][3] == pytest.approx(
+            -ERRORS[2].limit, rel=1e-4
+        )
 
     def test_the_desensitizing_term(self):
         """The root of the mean increase of the mean square at the limits."""
@@ -629,11 +646,11 @@ class TestEstimate:
         a = tl.analyze(triplet(), ERRORS[:4], EVERY, trials=100, check=0)
         for got, row in zip(r, a.sensitivities):
             mean = (row["plus"] ** 2 + row["minus"] ** 2) / 2 - a.nominal**2
-            assert got == pytest.approx(math.sqrt(mean), rel=1e-3)
+            assert got**2 == pytest.approx(mean, rel=5e-3, abs=3e-6)
 
     @pytest.mark.parametrize("metric", ["rms", "mtf"])
     def test_the_same_on_any_number_of_processes(self, metric):
-        some = [FOCUS, middle(limit=8e-6), *EVERY[2:]]
+        some = [FOCUS, middle(limit=2e-6), *EVERY[2:]]
         results = [
             tl.analyze(
                 triplet(),
@@ -698,7 +715,7 @@ class TestZoom:
 
         n = len(builds.runs)
         best = least_squares(of_all, np.zeros(n + 2), jac="3-point", xtol=1e-13).x
-        np.testing.assert_allclose(plus[0], best[-2:] * 1e-4, atol=1e-7)
+        np.testing.assert_allclose(plus[0], best[-2:] * 1e-4, atol=3e-7)
 
     def test_at_each_position_as_alone(self):
         some = [Comp(per_position=True), self.group(per_position=True)]

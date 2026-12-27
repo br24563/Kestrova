@@ -763,9 +763,13 @@ export interface LensTolerance {
 }
 
 export interface LensCompensator {
-  kind: "back_focus" | "thickness";
+  kind: "back_focus" | "thickness" | "decenter" | "tilt" | "image_tilt";
   surface?: number | null;
-  limit?: number | null; // m
+  /** decenter, tilt: the last surface that moves with the first. */
+  last_surface?: number | null;
+  /** decenter, tilt, image_tilt: along or about one axis (default: both). */
+  axis?: "x" | "y" | null;
+  limit?: number | null; // m, or rad for tilts
   /** Set anew at each zoom position toleranced, not once for all. */
   per_position?: boolean;
 }
@@ -807,6 +811,8 @@ export interface ToleranceSensitivity {
   /** Of a DFA: the direction the row is of (rad, from x toward y). It is the
    * one that harms most, unless the tolerance has its own. */
   orientation?: number;
+  /** Compensators that are at their limit at one of these two. */
+  at_limit?: string[];
   /** Of several zoom positions: the one it harms most, whose numbers these are. */
   configuration?: number;
 }
@@ -870,13 +876,26 @@ export interface LensToleranceResult {
     mean: number;
     std: number;
     max_abs: number;
-    max_change?: number; // largest change from nominal over the builds (m)
+    max_change?: number; // largest change from nominal over the builds
+    /** "m", or "rad" for a tilt; left out by an older engine (m). */
+    units?: string;
+    limit?: number | null;
+    typical_change?: number; // RMS change from nominal over the builds
+    /** Share of the builds in which it reaches its limit. */
+    at_limit?: number;
+    /** Others that do the same to this lens: they share what there is to do. */
+    same_as?: string[];
+    /** It does nothing to this lens, and stays where it is. */
+    idle?: boolean;
   }[];
   trials: number;
   /** Vignetting factors [vux, vlx, vuy, vly] of the pupil used, per field. */
   vignetting?: [number, number, number, number][];
   /** Fields (from 1) analysed on the part of the pupil the lens passes. */
   reduced_fields?: number[];
+  /** Fields added on the other sides of the axis: their numbers (from 0) after
+   * those listed, and of which listed one each is an image. */
+  added_fields?: { field: number; x: number; y: number; of: number }[];
   /** Tolerances whose joint effect with the others is not in the estimate. */
   without_cross_terms?: string[];
   inverse_limits?: {

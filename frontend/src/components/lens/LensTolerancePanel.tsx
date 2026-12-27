@@ -6,7 +6,8 @@
  * the sensitivity to each tolerance at its limits (with refocus), the
  * predicted distribution over random builds and the yield. "Check with Monte
  * Carlo" traces and refocuses real random builds to confirm the prediction; a
- * budget gives the limit each tolerance may have.
+ * budget gives the limit each tolerance may have. Besides the focus elements
+ * can be centred when a lens is built (CentringSettings).
  *
  * A zoom lens is toleranced at all its positions together, as one lens with
  * one set of errors, or at the one shown. The results are then of the lens as
@@ -40,6 +41,12 @@ import {
 } from "../../api";
 import { LinePlot } from "../analysis/LinePlot";
 import type { PlotSeries } from "../analysis/LinePlot";
+import {
+  ARCMIN,
+  CentringSettings,
+  centringCompensators,
+} from "./CentringSettings";
+import type { Centring } from "./CentringSettings";
 import {
   DEFAULT_METRIC,
   ToleranceMetricSettings,
@@ -83,7 +90,6 @@ const LENGTH_KINDS: ToleranceKind[] = [
   "DLY",
 ];
 const TILT_KINDS: ToleranceKind[] = ["TRX", "TRY", "BTX", "BTY"];
-const ARCMIN = Math.PI / (180 * 60);
 
 /** A tolerance limit in display units (fringes, length unit, arcmin, ...). */
 export function limitToDisplay(
@@ -133,6 +139,58 @@ function Failures({ failures }: { failures: BuildFailure[] }) {
   );
 }
 
+/** How far a compensator went over the builds. */
+function Adjusted({
+  row,
+  displayUnit,
+  where,
+}: {
+  row: LensToleranceResult["compensators"][number];
+  displayUnit: LengthUnit;
+  where: string;
+}) {
+  const tilt = row.units === "rad";
+  const unit = tilt ? "arcmin" : LENGTH_UNIT_LABELS[displayUnit];
+  const show = (v: number) =>
+    `${(tilt ? v / ARCMIN : fromMeters(v, displayUnit)).toPrecision(3)} ${unit}`;
+  const focus = !/tilt|decenter/.test(row.compensator);
+  return (
+    <div className="text-gray-600" data-testid="refocus">
+      <div className="font-medium">
+        {focus
+          ? `Refocus (${row.compensator}${where})`
+          : `Centring (${row.compensator}${where})`}
+      </div>
+      {row.idle ? (
+        <div>does nothing to this lens, and is left alone</div>
+      ) : (
+        <>
+          {row.nominal !== undefined &&
+            (focus || Math.abs(row.nominal) > 1e-8) && (
+              <div title="Where the nominal lens is best, relative to the prescription">
+                nominal {show(row.nominal)}
+              </div>
+            )}
+          <div>
+            per build ±{show(row.std)} (1σ)
+            {row.max_change !== undefined && `, up to ${show(row.max_change)}`}
+          </div>
+          {!!row.at_limit && (
+            <div className="text-amber-700">
+              at its limit in {percent(row.at_limit)} of the builds
+            </div>
+          )}
+          {!!row.same_as?.length && (
+            <div title="Any of one can be undone by the other, so they share what there is to do. One of them is enough">
+              does the same as {row.same_as.join(", ")}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 interface Props {
   lens: LensData;
   displayUnit: LengthUnit;
@@ -162,6 +220,7 @@ export function LensTolerancePanel({
   const [figure, setFigure] = useState("1");
   const [figureKind, setFigureKind] = useState<"DFA" | "DFS">("DFA");
   const [compLimit, setCompLimit] = useState("");
+  const [centring, setCentring] = useState<Centring[]>([]);
   const [trials, setTrials] = useState("20000");
   const [budget, setBudget] = useState("");
   const [mcTrials, setMcTrials] = useState("50");
@@ -175,7 +234,17 @@ export function LensTolerancePanel({
   const [error, setError] = useState<string | null>(null);
   const unit = LENGTH_UNIT_LABELS[displayUnit];
 
-  const settings = (): Settings => {
+  const settings = (): Settings | null => {
+    const last = lens.surfaces.length - 1;
+    const moved = centringCompensators(
+      // surfaces may have been deleted since
+      centring.filter((c) => (c.last_surface ?? 0) <= last),
+      displayUnit,
+    );
+    if (moved === null) {
+      setError("The limit of a centring adjustment must be more than 0");
+      return null;
+    }
     const v = Number(compLimit);
     const focus: LensCompensator = {
       kind: "back_focus",
@@ -187,7 +256,7 @@ export function LensTolerancePanel({
     if (all) focus.per_position = refocused === "each";
     const at = metric.configuration;
     return {
-      compensators: [focus],
+      compensators: [focus, ...moved],
       // a metric can be of one position only while others are toleranced too
       metric:
         at == null || (all && at < names.length)
@@ -258,6 +327,7 @@ export function LensTolerancePanel({
     const n = parseInt(trials, 10);
     const b = Number(budget);
     const chosen = settings();
+    if (!chosen) return;
     const out = await run("run", () =>
       toleranceLens(lens, tolerances, chosen.compensators, {
         trials: Number.isFinite(n) && n >= 100 ? n : 20000,
@@ -282,6 +352,7 @@ export function LensTolerancePanel({
     const n = parseInt(mcTrials, 10);
     // the check is of what was analysed, whatever has been changed since
     const same = ran ?? settings();
+    if (!same) return;
     const out = await run("mc", () =>
       monteCarloLens(
         lens,
@@ -380,8 +451,8 @@ export function LensTolerancePanel({
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <h4 className="font-semibold text-gray-700">Tolerancing</h4>
         <span className="text-[11px] text-gray-400">
-          Every build refocused for the least RMS wavefront error over the
-          field; solves and pickups frozen
+          Every build refocused{centring.length > 0 && " and centred"} for the
+          least RMS wavefront error over the field; solves and pickups frozen
         </span>
       </div>
 
@@ -544,6 +615,13 @@ export function LensTolerancePanel({
               : "Analyse with default tolerances"}
         </button>
       </div>
+
+      <CentringSettings
+        lens={lens}
+        displayUnit={displayUnit}
+        rows={centring}
+        onChange={setCentring}
+      />
 
       {tolerances && tolerances.length > 0 && (
         <div className="mt-2 max-h-56 overflow-y-auto border border-gray-200 rounded">
@@ -731,6 +809,13 @@ export function LensTolerancePanel({
                 </p>
               ),
           )}
+          {!!(result.added_fields ?? positions[0]?.added_fields)?.length && (
+            <p className="text-gray-600" data-testid="added-fields">
+              Built lenses are not the same on all sides of the axis: the fields
+              listed are also taken on the other sides, for the adjustments and
+              for these results.
+            </p>
+          )}
           {!!result.without_cross_terms?.length && (
             <p className="text-gray-600" data-testid="without-cross-terms">
               The estimate leaves out how{" "}
@@ -780,29 +865,18 @@ export function LensTolerancePanel({
               </tbody>
             </table>
             {result.compensators.map((c) => (
-              <div
+              <Adjusted
                 key={`${c.compensator}-${c.configuration}`}
-                className="text-gray-600"
-                data-testid="refocus"
-              >
-                <div className="font-medium">
-                  Refocus ({c.compensator}
-                  {c.configuration === null && ", once for all positions"}
-                  {c.configuration != null && `, ${nameOf(c.configuration)}`})
-                </div>
-                {c.nominal !== undefined && (
-                  <div title="Best focus of the nominal lens relative to the image plane">
-                    nominal {fromMeters(c.nominal, displayUnit).toPrecision(3)}{" "}
-                    {unit}
-                  </div>
-                )}
-                <div>
-                  per build ±{fromMeters(c.std, displayUnit).toPrecision(3)}{" "}
-                  {unit} (1σ)
-                  {c.max_change !== undefined &&
-                    `, up to ${fromMeters(c.max_change, displayUnit).toPrecision(3)} ${unit}`}
-                </div>
-              </div>
+                row={c}
+                displayUnit={displayUnit}
+                where={
+                  c.configuration === null
+                    ? ", once for all positions"
+                    : c.configuration !== undefined
+                      ? `, ${nameOf(c.configuration)}`
+                      : ""
+                }
+              />
             ))}
             {mc && (
               <table data-testid="monte-carlo-result">
@@ -971,6 +1045,14 @@ export function LensTolerancePanel({
                             at {Math.round((r.orientation * 180) / Math.PI)}°
                           </span>
                         )}
+                      {!!r.at_limit?.length && (
+                        <span
+                          className="ml-1 text-amber-700"
+                          title={`At its limit: ${r.at_limit.join(", ")}`}
+                        >
+                          (adjustment at its limit)
+                        </span>
+                      )}
                     </td>
                     {r.configuration !== undefined && (
                       <td className="text-gray-600">
