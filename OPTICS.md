@@ -176,6 +176,79 @@ its circular semi-diameter; rays outside are vignetted in every analysis.
 The aperture stop stays circular. A chief ray stopped by an obscuration
 still serves as the wavefront reference.
 
+### Tilted and decentered surfaces
+
+A **coordinate break** is a row without a surface that moves everything after
+it. Any other row can be tilted and decentered **by itself**
+(`optics/placement.py`), and says with `axis_after` where the axis goes then:
+
+- **`return`** (decenter-and-return, the default): the axis after the surface
+  is the one before it, as if the surface had not been moved. The thickness
+  after it is measured along that axis from where the undisturbed vertex was.
+- **`bend`** (mirrors only): the axis goes on from the mirror's own vertex,
+  along the reflection of the axis that came in. A fold mirror is then one
+  row, and not a mirror between two coordinate breaks.
+
+**The move**, the same as a coordinate break's. In the axes before the surface
+(x, y, z), D = (`decenter_x`, `decenter_y`, `decenter_z`), and
+T = Rz(`tilt_z`) Ry(`tilt_y`) Rx(`tilt_x`): the tilt about x acts first, each
+by the right-hand rule about the axes before the surface. So a positive
+`tilt_x` turns +y towards +z, clockwise in a drawing with z to the right and y
+up. `break_order` gives the order:
+
+| `break_order`                    | The vertex is at | The surface's axes are |
+| -------------------------------- | ---------------- | ---------------------- |
+| `decenter_then_tilt` (default)   | D                | T                      |
+| `tilt_then_decenter`             | T D              | T                      |
+
+**Return.** Written with breaks: one before the surface with D and T, and
+after it their inverse, which undoes them in the reverse order (decenter then
+tilt is undone by tilting back, then decentering back). The engine does not
+undo anything: it keeps the axis as it was, so nothing is lost to rounding.
+
+**Bend.** The axes after the mirror are the mirror images of those before it,
+with z reversed, because light travels towards -z after a mirror and
+thicknesses are negative there. With n the mirror's normal (T's z axis) and
+H = 1 - 2 n nᵀ, that is H diag(1, 1, -1), which equals
+
+T S Tᵀ S, S = diag(-1, -1, 1).
+
+- For a tilt about x or y alone this is the same tilt again (T T): a mirror at
+  45° turns the axis by 90°.
+- Turning a mirror in its own plane (`tilt_z`) does not turn the axis.
+- For tilts about several axes it is not the same tilt again. ray-optics'
+  `bend` does apply it again, so the two then differ.
+- Every decenter of the mirror stays with the axis: it goes on from the vertex.
+
+Only a mirror can bend the axis (a lens with another surface that does is
+refused): where refracted light goes depends on the index and so on the
+wavelength. Use a coordinate break to follow a prism.
+
+**First-order data** ignore tilts and x and y decenters, as they do for
+coordinate breaks: the focal length, the pupils and the solves are those of the
+unfolded, centred lens. A z decenter counts, as it moves the surface along the
+axis. For a system far off axis, such as US 4,265,510, they describe the
+parent system and not the image of the field used.
+
+**Elsewhere.** Everything that traces rays goes through these frames. Results
+"at a surface" (footprints, ray targets) are in the surface's own axes. In
+tolerancing the errors of a moved surface act in its own axes about its own
+vertex, and the axis after it stays where the design has it. At temperature a
+surface's own decenters grow with the mount. Two surfaces of one glass element
+that are moved apart from each other (a wedge) are traced but not drawn as a
+solid; the drawing, STEP and IGES files say so.
+
+**Files.** `.seq` and `.zmx` files get the equivalent coordinate breaks, with a
+warning that names the surfaces: reading the file back gives the same rays, but
+rows for the breaks. A tilt or decenter that is a variable or a pickup becomes a
+fixed value, which the warning says too. In a `.seq` file only coordinate
+breaks are read; a decenter on a surface with power is ignored, with a
+warning.
+
+`tests/test_tilted_surfaces.py` compares all this with the same systems written
+with coordinate breaks and with closed forms, and
+`tests/test_reference_tilts.py` with ray-optics and Optiland.
+
 ### Reference lenses
 
 `optics/reference_lenses.py` holds published designs with the results
@@ -895,7 +968,9 @@ checks:
   Edlen / Birch and Downs give the air index;
 - **glass:** elements grow with their glass CTE (radii, aspheric terms,
   apertures, centre thickness);
-- **air spaces:** grow with an optional housing CTE.
+- **air spaces:** grow with an optional housing CTE, and so do the
+  decenters of surfaces (not those of coordinate breaks, nor the thicknesses
+  written on them).
 
 The traced system carries the environment, so every analysis can run at
 temperature. `tests/test_environment_ghost_beam.py` checks:
@@ -961,7 +1036,9 @@ How each face is written:
   CAD kernels expect.
 - **IGES 5.3:** every face is a type 120 surface of revolution.
 
-Units are millimetres. Tilted, decentred or non-rotationally-symmetric
+Units are millimetres. An element that is tilted or decentred as a whole, or
+stands behind a fold mirror, is written where the rays meet it. Elements whose
+two surfaces are tilted against each other, non-rotationally-symmetric
 surfaces, and ideal lenses, are left out and listed.
 
 The tests check these against closed forms, not against the exporter:

@@ -3,9 +3,11 @@ A lens written with coordinate breaks alone.
 
 Lens files have no place for Kestrova's tilts and decenters of one surface
 (:mod:`optics.placement`), so a file gets the same geometry from coordinate
-breaks: one before the surface, and one after it that undoes the first (an
-axis that returns) or turns the axis on (a mirror that bends it). A z decenter
-becomes part of the thicknesses, which every format has.
+breaks: one before the surface, and after it what undoes the first (an axis
+that returns) or turns the axis on (a mirror that bends it). A decenter and
+tilt are undone by two breaks, first the tilt, then the decenter: some programs
+read a break's order from a file only as decenter first. A z decenter becomes
+part of the thicknesses, which every format has.
 
 The result is for a file: it has no merit function or constraints, and what
 varied or was picked up in a tilt or decenter of such a surface is written as
@@ -45,9 +47,12 @@ def _break(label: str, turn: Optional[np.ndarray] = None, **kw) -> LensSurface:
     return LensSurface(label=label, surface_type="coordinate_break", **kw)
 
 
-def _around(s: LensSurface, along: bool) -> tuple[list[LensSurface], LensSurface]:
-    """The breaks before a surface and the one after it, which takes the
-    surface's thickness. ``along`` keeps a place for a z decenter."""
+def _around(
+    s: LensSurface, along: bool, apart: bool
+) -> tuple[list[LensSurface], list[LensSurface]]:
+    """The breaks before a surface and those after it, of which the last takes
+    the surface's thickness. ``along`` keeps a place for a z decenter,
+    ``apart`` one for the tilt back before the decenter back."""
     turn, dz = _turn(s), s.decenter_z
     first = s.break_order == _DECENTER_FIRST
     before = []
@@ -66,19 +71,26 @@ def _around(s: LensSurface, along: bool) -> tuple[list[LensSurface], LensSurface
         enter.thickness = dz
     before.append(enter)
     if s.axis_after == "bend":
-        after = _break("", turn.T @ bent(turn), thickness=s.thickness)
+        after = [_break("", turn.T @ bent(turn), thickness=s.thickness)]
         s.thickness = 0.0
-    else:
-        after = _break(
-            "",
-            turn.T,
-            decenter_x=-s.decenter_x,
-            decenter_y=-s.decenter_y,
-            break_order=_TILT_FIRST if first else _DECENTER_FIRST,
-            thickness=s.thickness - (dz if first else 0.0),
-        )
-        s.thickness = 0.0 if first else -dz
-    return before, after
+        return before, after
+    back = _break(
+        "",
+        None if apart else turn.T,
+        decenter_x=-s.decenter_x,
+        decenter_y=-s.decenter_y,
+        thickness=s.thickness - (dz if first else 0.0),
+    )
+    s.thickness = 0.0 if first else -dz
+    return before, [_break("", turn.T), back] if apart else [back]
+
+
+def _shifted(s: LensSurface) -> bool:
+    return bool(s.decenter_x or s.decenter_y)
+
+
+def _tilted(s: LensSurface) -> bool:
+    return bool(s.tilt_x or s.tilt_y or s.tilt_z)
 
 
 def _decenter_first(s: LensSurface) -> None:
@@ -130,13 +142,18 @@ def with_coordinate_breaks(
                 new.append(one.surfaces[i].model_copy(deep=True))
             continue
         along = any(one.surfaces[i].decenter_z for one in each)
+        apart = s.break_order == _DECENTER_FIRST and any(
+            _shifted(one.surfaces[i]) and _tilted(one.surfaces[i]) for one in each
+        )
+        apart = apart and s.axis_after == "return"
         groups = []
         for new, one in zip(built, each):
             own = one.surfaces[i].model_copy(deep=True)
-            before, after = _around(own, along)
-            groups.append((before, after))
-            new += [*before, own, after]
-        before, after = groups[0]
+            before, behind = _around(own, along, apart)
+            groups.append((before, behind))
+            new += [*before, own, *behind]
+        before, behind = groups[0]
+        after = behind[-1]
         fixed = sorted((set(s.variables) | set(s.pickups)) & set(_CB_PARAMS))
         fixed += [
             r.parameter
@@ -151,7 +168,8 @@ def with_coordinate_breaks(
         )
         less = each[0].surfaces[i].thickness - after.thickness
         zoomed = {
-            one.surfaces[i].thickness - b.thickness for one, (_, b) in zip(each, groups)
+            one.surfaces[i].thickness - b[-1].thickness
+            for one, (_, b) in zip(each, groups)
         }
         if len(zoomed) > 1 and _picked_up(lens, i, ("thickness",)):
             raise ValueError(
@@ -167,7 +185,7 @@ def with_coordinate_breaks(
                 f"Surface {i}: a file cannot hold a pickup from its decenter"
             )
         where.append(len(rows) + len(before))
-        thickness[i] = where[i] + 1, less
+        thickness[i] = where[i] + len(behind), less
         kept.thickness = built[0][where[i]].thickness
         for held in (kept.solves, kept.pickups):
             if "thickness" in held:
@@ -180,7 +198,8 @@ def with_coordinate_breaks(
             v for v in kept.variables if v != "thickness" and v not in _CB_PARAMS
         ]
         kept.pickups = {k: p for k, p in kept.pickups.items() if k not in _CB_PARAMS}
-        rows += [*(b.model_copy(deep=True) for b in before), kept, after]
+        rows += [*(b.model_copy(deep=True) for b in before), kept]
+        rows += [b if b is after else b.model_copy(deep=True) for b in behind]
         if "thickness" in after.pickups:
             p = after.pickups["thickness"]
             after.pickups["thickness"] = p.model_copy(

@@ -48,7 +48,10 @@ conic and the stop flag. Thickness is the distance to the next surface.
 - Selecting a row opens its surface details:
   - aspheric, Q, Zernike, XY polynomial and diffractive terms;
   - toroid radii;
-  - decentres and tilts;
+  - its position: decentres and tilts of this surface alone. The axis after it
+    goes on as before; for a mirror, **Axis after it** can follow the
+    reflection instead, which makes a fold mirror one row. To move everything
+    after a point, insert a coordinate break;
   - obscurations and rectangular or elliptical apertures;
   - a thin-film coating (layers by material or index, or a quarter-wave
     AR layer).
@@ -64,7 +67,7 @@ conic and the stop flag. Thickness is the distance to the next surface.
 | **Open .seq / .zmx** | Reads Code V and Zemax files; anything not carried over is listed |
 | **My glass catalogs** | Imports AGF glass catalogs and looks up their glasses; type a glass's name in the Material column to use it |
 | **Save .seq / .zmx** | Writes them back, listing anything the format cannot hold |
-| **STEP / IGES** | The elements and mirrors as CAD solids (STEP) or surfaces (IGES) in millimetres. Each element has a flat land and a cylindrical edge 0.5 mm outside its clear aperture, and mirrors a substrate D/8 thick. Tilted and non-rotationally-symmetric surfaces are left out and listed |
+| **STEP / IGES** | The elements and mirrors as CAD solids (STEP) or surfaces (IGES) in millimetres. Each element has a flat land and a cylindrical edge 0.5 mm outside its clear aperture, and mirrors a substrate D/8 thick. Elements stand where the rays meet them, also behind fold mirrors. Elements whose surfaces are tilted against each other and non-rotationally-symmetric surfaces are left out and listed |
 
 ### Undo and redo
 

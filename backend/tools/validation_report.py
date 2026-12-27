@@ -133,11 +133,12 @@ def reference_section() -> list[str]:
                 continue
             if mine is None:
                 mine = kestrova(lens_id, data["pupil_points"])
-            fo = max(
+            compared = [
                 abs(mine["first_order"][k] - v) / abs(v)
                 for k, v in ref["first_order"].items()
                 if v
-            )
+            ]
+            fo = max(compared, default=0.0)
             worst, n, theirs_missing, mine_missing = 0.0, 0, 0, 0
             for a_row, b_row in zip(mine["rays"], ref["rays"]):
                 for a, b in zip(a_row, b_row):
@@ -159,7 +160,8 @@ def reference_section() -> list[str]:
                 "pass" if ok else ("known" if (lens_id, program) in KNOWN else "FAIL")
             )
             lines.append(
-                f"| {lens_id} | {program} | {ref['version']} | {fo:.1e} | {note} | "
+                f"| {lens_id} | {program} | {ref['version']} | "
+                f"{f'{fo:.1e}' if compared else 'has none'} | {note} | "
                 f"{worst:.1e} | {verdict} |"
             )
     lines.append("")
@@ -204,7 +206,8 @@ def wavefront_section() -> list[str]:
     lines = [
         "## Colour, wavefront and MTF against Optiland",
         "",
-        f"Every corpus lens and reference sample in Optiland {version}, at every "
+        f"Every corpus lens (but the off-axis us4265510-sys10, see the end) and "
+        f"reference sample in Optiland {version}, at every "
         "wavelength its design uses, with Kestrova's index of each medium at that "
         "wavelength (so this checks how a lens is traced in each colour, not the "
         "glass catalog). Optiland aims and traces its own rays. Compared, at every "
@@ -459,6 +462,73 @@ def python_targets_section() -> list[str]:
     ]
 
 
+def tilts_section() -> list[str]:
+    """Surfaces tilted by themselves: against coordinate breaks, ray-optics
+    and Optiland."""
+    import numpy as np
+
+    from optics.io.breaks import with_coordinate_breaks
+    from tests import test_reference_tilts as t
+    from tests.test_tilted_surfaces import moved, traced, two_mirrors_and_a_lens
+
+    worst, combinations = 0.0, 0
+    for order in ("decenter_then_tilt", "tilt_then_decenter"):
+        for first in ("return", "bend"):
+            for second in ("return", "bend"):
+                lens = two_mirrors_and_a_lens(
+                    moved(first, order), moved(second, order), moved("return", order)
+                )
+                pairs = zip(traced(lens)[:3], traced(with_coordinate_breaks(lens)[0]))
+                for i, (a, b) in enumerate(pairs):
+                    if i != 1:  # the directions have no length
+                        worst = max(worst, float(np.abs(a - b).max()) * 1e3)
+                combinations += 1
+    lines = [
+        "## Tilted and decentered surfaces",
+        "",
+        "Surfaces tilted and decentered by themselves (the axis returns) and mirrors "
+        "that bend the axis, as OPTICS.md defines them. The same rays go through "
+        "Kestrova, ray-optics (whose own features 'dec and return' and 'bend' are "
+        "used) and Optiland (every surface at a place and angles of its own in one "
+        "frame). Compared at the image surface, in its own axes: where each ray "
+        f"lands and its optical path (threshold {t.NEAR_MM:g} mm) and its direction "
+        f"cosines (threshold {t.NEAR_DIRECTION:g}). The programs are given the systems "
+        "by their Python API, not by a file (tools/reference_tilts.py).",
+        "",
+        "| System | Program | Rays | Points, worst (mm) | Directions, worst | "
+        "Paths, worst (mm) | |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    left_out = []
+    for name, system in t.SYSTEMS.items():
+        for program, r in t.compare(name).items():
+            if "error" in r:
+                left_out.append(f"- {name}, {program}: {r['error']}")
+                lines.append(f"| {system['about']} | {program} | | | | | left out |")
+                continue
+            ok = max(r["points"], r["paths"]) <= t.NEAR_MM
+            ok = ok and r["directions"] <= t.NEAR_DIRECTION
+            lines.append(
+                f"| {system['about']} | {program} | {r['rays']} | {r['points']:.1e} | "
+                f"{r['directions']:.1e} | {r['paths']:.1e} | {'pass' if ok else 'FAIL'} |"
+            )
+    lines += [
+        "",
+        "Left out, with the reason:",
+        "",
+        *left_out,
+        "",
+        "The same system written with explicit coordinate breaks: a lens and two "
+        f"mirrors, all tilted and decentered about every axis, in {combinations} "
+        "combinations of order, return and bend. Points and path differences of all "
+        f"rays agree within {worst:.1e} mm (threshold 1e-10 mm; "
+        "tests/test_tilted_surfaces.py, which also compares the tolerancing, the "
+        "analyses, the drawings and both file formats this way).",
+        "",
+    ]
+    return lines
+
+
 CLOSED_FORMS = [
     "## Closed forms",
     "",
@@ -482,6 +552,11 @@ CLOSED_FORMS = [
     "beam footprints of a perfect lens by similar triangles and the common area of two "
     "circles (tests/test_footprint.py); a perfect lens's undistorted grid, and "
     "tan(theta)/theta - 1 against f-theta (tests/test_distortion_grid.py).",
+    "- Tilted and decentered surfaces (tests/test_tilted_surfaces.py): the place and "
+    "direction of the image behind a 45 degree fold mirror; a mirror that deflects by "
+    "twice its tilt; a decentered ideal lens; a sphere tilted about its center; the "
+    "sideways shift of a tilted plate; an off-axis part of a paraboloid, also with a "
+    "fold mirror before its focus, that focuses a collimated beam to a point.",
     "",
 ]
 
@@ -533,8 +608,12 @@ NOT_YET = [
     "the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and "
     "the statistics and yield of tolerancing are checked against closed forms and "
     "Kestrova's own consistency checks (TESTING.md), not yet against another program.",
-    "- Tilted and decentered systems: the off-axis three-mirror anastigmat of "
-    "US 4,265,510 needs decenter-and-return surfaces (ROADMAP.md, B1).",
+    "- The wavefront, MTF and tolerancing of tilted and decentered systems against "
+    "another program: Optiland has no paraxial data for tilted powered surfaces, which "
+    "its pupils and reference spheres need. Their rays and optical paths are compared "
+    "above, and every analysis with the same system written with coordinate breaks. "
+    "ray-optics' `.seq` reader fails on every file with a mirror; it is given these "
+    "systems by its Python API.",
     "- Fields of 90 degrees or more (ROADMAP.md, B1).",
     "",
 ]
@@ -736,6 +815,7 @@ def main() -> None:
         "",
     ]
     lines += published_section() + reference_section() + wavefront_section()
+    lines += tilts_section()
     lines += targets_section() + python_targets_section()
     lines += tolerances_section()
     lines += plots_section()

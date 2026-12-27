@@ -32,7 +32,7 @@ The schema of each version is committed in
 | 0       | before versioning | The bare `lens` object with no envelope. Read and upgraded; never written.  |
 | 1       | 0.6.0             | The envelope above, with the lens model of 0.5.0.                           |
 | 2       | 0.7.1             | The aperture can be given as an F-number or NA; user glasses (`GLASS:...`). |
-| 3       | unreleased        | Merit targets for rays at any surface, MTF and Zernike terms, and in Python. |
+| 3       | unreleased        | Merit targets for rays at any surface, MTF and Zernike terms, and in Python. Surfaces tilted and decentered by themselves. |
 
 **Format 2 is frozen from Kestrova 0.7.1. Format 3 is not released yet:
 until it is, further changes to the lens model share it.**
@@ -49,7 +49,17 @@ What format 2 added:
   text is part of the format too. [OPTICS.md](OPTICS.md#user-glasses)
   describes it.
 
-What format 3 added, to both the operands of the merit function and the
+What format 3 added to a surface
+([OPTICS.md](OPTICS.md#tilted-and-decentered-surfaces) gives the definitions):
+
+- **Tilts and decenters of its own.** `decenter_x`, `decenter_y`,
+  `decenter_z`, `tilt_x`, `tilt_y`, `tilt_z` (metres, radians) and
+  `break_order` move the surface they stand on. In format 2 they counted on a
+  coordinate break only, so the upgrade drops them from every other surface,
+  and the lens stays what it was.
+- **`axis_after`.** `return` (the default) or, on a mirror, `bend`.
+
+What format 3 added to both the operands of the merit function and the
 constraints ([OPTICS.md](OPTICS.md#targets-for-rays-mtf-and-zernike-terms)
 gives their definitions):
 

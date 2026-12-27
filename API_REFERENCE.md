@@ -233,7 +233,10 @@ axis. `/api/analyze/imaging` also takes `polychromatic`.
 ...] }], "rays": [{ "field", "pupil": [px, py], "points": [[x, y, z],
 ...] }], "fields", "stop": { "z", "semi_diameter" }, "image": { "z",
 "half_height" }, "warnings" }`: element outlines (meridional section, m)
-and exact rays through every surface. `/api/lens/export` also takes
+and exact rays through every surface. An element, the stop or the image that
+is tilted or off the z axis also has `"frame": { "origin": [x, y, z],
+"rotation": [[...], [...], [...]] }`: a point p of the element is at
+origin + rotation p. `/api/lens/export` also takes
 `"format": "step" | "igs"` (with `edge_margin`, default 0.001 m, and
 `mirror_thickness`, default D/8): the elements as STEP AP214 solids or
 IGES surfaces of revolution, in mm.

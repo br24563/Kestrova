@@ -6,6 +6,36 @@ All notable changes to this project will be documented in this file.
 
 Project files are now **format 3**; 0.7.1 and earlier do not open them.
 
+### Added (tilted and decentered surfaces)
+
+- Any surface can be tilted and decentered **by itself**, without coordinate
+  breaks: the axis after it goes on as if it had not been moved
+  (decenter-and-return).
+- A tilted mirror can **bend the axis**: what follows stands on the reflected
+  axis. A fold mirror is one row, not a mirror between two coordinate breaks.
+  [OPTICS.md](OPTICS.md#tilted-and-decentered-surfaces) defines both exactly.
+- They work in every analysis, as variables, pickups and zoom rows, in
+  tolerancing, in the 2D and 3D drawing, in STEP and IGES files, at
+  temperature, in scripts (`lens.set_axis`) and in the assistant ("bend the
+  axis at surface 3"). In the editor they are under a surface's details,
+  **Position**.
+- `.seq` and `.zmx` files get the equivalent coordinate breaks, and say so.
+- US 4,265,510, an off-axis three-mirror anastigmat, joins the test lenses. Its
+  rays agree with Optiland and ray-optics within 1e-13 mm (VALIDATION.md).
+
+### Changed (tilted and decentered surfaces)
+
+- A tilt or decenter given to a surface that was not a coordinate break did
+  nothing before. Now it moves the surface. Projects of 0.7.1 and earlier are
+  opened without such values, so **they give the same results as before**.
+- STEP and IGES files, the drawing and the 3D view put elements behind a
+  coordinate break where the rays meet them. They stood on the straight axis.
+
+### Fixed (tilted and decentered surfaces)
+
+- A coordinate break that tilts first and decenters second lost its order in a
+  `.seq` file. It is written as an equal break that decenters first.
+
 ### Added (centring when a lens is built)
 
 - New compensators: an element, a group or a mirror moved sideways

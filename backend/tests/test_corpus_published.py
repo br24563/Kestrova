@@ -9,6 +9,8 @@ or index moves the focal length, so these checks also guard the
 transcription. See tests/corpus/__init__.py.
 """
 
+from pathlib import Path
+
 import pytest
 
 from tests.corpus import (
@@ -17,6 +19,12 @@ from tests.corpus import (
     stated_quantity,
     tolerance,
 )
+
+#: Lenses whose patent states no first-order value that can be computed to
+#: its printed digits, each with the reason.
+NOTHING_STATED = {
+    "us4265510-sys10": "states only f = 1 and F/2.6, for tilted mirrors 3.6 deg off axis",
+}
 
 ENTRIES = corpus_entries()
 CHECKS = [(e["id"], name) for e in ENTRIES for name in e["stated"]]
@@ -28,6 +36,12 @@ def test_entries_are_cited_and_unique():
     assert len(ids) == len(set(ids))
     for e in ENTRIES:
         assert e["citation"] and e["url"].startswith("https://"), e["id"]
+        if e["id"] in NOTHING_STATED:
+            # its transcription is guarded by the file it names instead
+            assert not e["stated"] and e["stated_unmatched"], e["id"]
+            check = Path(__file__).parents[1] / e["checked_by"]
+            assert e["id"] in check.read_text(encoding="utf-8"), e["id"]
+            continue
         assert e["stated"], f"{e['id']} states nothing to check"
 
 

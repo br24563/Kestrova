@@ -753,6 +753,14 @@ class TestOtherUses:
                 return [n for v in value for n in numbers(v)]
             return [value]
 
+        def assert_same(x: list, y: list, rel: float, note) -> None:
+            assert len(x) == len(y) > 3
+            for p, q in zip(x, y):
+                if isinstance(p, (int, float)) and not isinstance(p, bool):
+                    assert p == pytest.approx(q, rel=rel, abs=1e-12, nan_ok=True), note
+                else:
+                    assert p == q, note
+
         for name, options in (
             ("first_order", {}),
             ("fields", {}),
@@ -766,11 +774,10 @@ class TestOtherUses:
             ("beam", {"waist_radius": 1e-3}),
         ):
             x, y = (numbers(getattr(one, name)(**options)) for one in (a, b))
-            assert len(x) == len(y) > 3
-            assert x == pytest.approx(y, rel=1e-7, abs=1e-12, nan_ok=True), name
+            assert_same(x, y, 1e-7, name)
         for i, k in enumerate([*rows, len(breaks.surfaces)]):
             x, y = numbers(a.footprint(i)), numbers(b.footprint(k))
-            assert x == pytest.approx(y, rel=1e-9, abs=1e-15, nan_ok=True), i
+            assert_same(x, y, 1e-9, i)
 
     def test_the_compiled_trace(self, monkeypatch):
         if not _fasttrace.AVAILABLE:

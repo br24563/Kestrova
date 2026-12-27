@@ -59,7 +59,8 @@ to start from.
   - toroids, Zernike and XY polynomials;
   - diffractive and paraxial surfaces;
   - mirrors of any of these shapes;
-  - coordinate breaks;
+  - coordinate breaks, surfaces tilted and decentered by themselves, and
+    fold mirrors that bend the axis;
   - central obscurations and rectangular or elliptical apertures.
 - **Multi-configuration (zoom) lenses:** per-configuration values,
   weights and constraints.
