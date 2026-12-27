@@ -161,6 +161,9 @@ to agree within 1e-4 there too. For the cross terms each lens also has two
 errors at once: the estimate for that build has to agree within 1e-4, and to
 be at least ten times worse without them.
 `tools/reference_tolerances.py` applies them to Optiland's own surfaces.
+Irregularities are compared by themselves, on a triplet, the two mirrors of the
+Hubble telescope and the zoom lens: each alone, and all in one build, traced
+(1e-4) and estimated (2e-4). `--figures` works out only that part.
 
 (see `tools/reference_programs.py` for setting up `.venv-references`).
 A test fails when the committed inputs no longer match what Kestrova
@@ -196,6 +199,7 @@ with `--targets` its cost with ray, Zernike and MTF targets in the merit.
 | Tolerancing other metrics | The MTF, sensitivity, yield and inverse limit of a defocused ideal lens in closed form; the MTF of perturbed lenses against Optiland (1e-4); the perturbed prescription, refocused by another search and evaluated directly; a focal length's derivative; builds that must fail counted from their errors; serial and parallel runs identical | `test_tolerance_metric`, `test_reference_tolerances` |
 | Tolerancing cross terms | A sphere shifted and turned about its center, whose errors cancel, and a space in two parts, whose errors add up, in closed form; the focal length of two thin lenses; every pair of 15 errors on a triplet, and of others through mirrors and aspheres, against lenses traced with both; the MTF with two errors at once against Optiland (1e-4); the estimate against exact builds, better than without the terms; inverse limits on traced builds; serial and parallel runs identical | `test_tolerance_pairs`, `test_reference_tolerances` |
 | Tolerancing zoom positions | Two ideal lenses with an error of their separation: the focus error at each position, the one focus best for all, the joint yield and the inverse limit in closed form; each position against a run on it alone, bit for bit; one focus for both positions against another search on the perturbed prescriptions; the MTF of a five-times zoom with errors against Optiland (1e-4) | `test_tolerancing_zoom`, `test_reference_tolerances` |
+| Tolerancing irregularity | Peak to valley, RMS and no power of both shapes; the wavefront of a plate at the stop, (n − 1) times the sag, and of a mirror, twice, in closed form; every type of surface by both tracers and Fermat's principle; the worst direction, inverse limits along every direction; the estimate against exact builds; zoom positions against runs on each alone; the MTF against Optiland (1e-4) | `test_irregularity`, `test_tolerance_pairs`, `test_reference_tolerances` |
 | Polarization and coatings | Fresnel equations, the quarter-wave AR layer, ideal mirror phases | `test_polarization_trace`, `test_coatings` |
 | Environment and ghosts | The Edlén / Birch-Downs air index, a singlet's thermal focal shift, a plate's ghost focus 2t/n before the image | `test_environment_ghost_beam` |
 | Gaussian beams | S. A. Self's thin-lens waist formulas | `test_environment_ghost_beam` |

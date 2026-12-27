@@ -269,7 +269,7 @@ laid out for printing to PDF.
 "left", "material", "right", "svg", "html" }] }`: ISO 10110 data per
 glass element. `left`/`material`/`right` are (label, value) rows; `notes`
 fills the codes the design does not set (`"0/"`, `"1/"`, `"2/"`, `"5/"`,
-`"irregularity"`).
+`"irregularity"` of surfaces without a `DFA` tolerance).
 
 #### POST /api/script/run
 
@@ -424,10 +424,15 @@ Tolerances use Code V's names:
 | `TRX`, `TRY` | Surface tilt (rad) |
 | `DLX`, `DLY` | Element decenter (m), over `surface`..`last_surface` |
 | `BTX`, `BTY` | Element tilt (rad), over `surface`..`last_surface` |
+| `DFA` | Astigmatic irregularity, in fringes peak to valley at `test_wavelength` over `test_diameter` |
+| `DFS` | Rotationally symmetric irregularity, in the same fringes |
 
 Each tolerance takes a `limit` (±) and a `distribution`: `uniform`,
 `gaussian` (σ = limit/2, truncated at the limit) or `end_point`. Without
 `tolerances`, the starting set from `/api/lens/tolerance/defaults` is used.
+A `DFA` lies along a random direction in every build, unless it has an
+`orientation` (rad, from x toward y, where a positive error is highest). The
+shapes are in [OPTICS.md](OPTICS.md#tolerancing).
 
 Compensators: `{"kind": "back_focus"}` (the default) or `{"kind":
 "thickness", "surface": i}`, with an optional `limit`. They minimise the RMS
@@ -443,7 +448,8 @@ Returns, in the metric's SI `units` (`"waves"`, `"m"`, `"rad"` or `""`):
   0);
 - `sensitivities`: for each tolerance the traced, compensated metric at
   +limit and -limit (`plus`, `minus`), its change (`change_plus`,
-  `change_minus`), and `loss`, how much worse it gets at the worse one;
+  `change_minus`), and `loss`, how much worse it gets at the worse one. A
+  `DFA` has them along the `orientation` that does most harm (or its own);
 - `rss_increase`: the root of the sum of squares of the larger changes;
 - `predicted`: `mean`, `std`, the 50 / 84.13 / 97.72 / 99.87 % `percentiles`
   (the value that share of the builds does at least as well as; for
@@ -509,8 +515,11 @@ that has no value in one configuration has none as a whole.
 
 #### POST /api/lens/tolerance/defaults
 
-`{ "lens" }` → a starting tolerance set for every element. The values are
-editable starting points, not a standard.
+`{ "lens", "configuration": 0, "irregularity": null,
+"symmetric_irregularity": null }` → a starting tolerance set for every element.
+The values are editable starting points, not a standard. The irregularities (in
+fringes) add a `DFA` or a `DFS` to every surface of glass and every mirror;
+without them the set has none.
 
 #### POST /api/lens/import
 

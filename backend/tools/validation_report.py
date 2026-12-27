@@ -546,10 +546,14 @@ def tolerances_section() -> list[str]:
     from tests.corpus import all_lenses
     from tests.test_reference_tolerances import (
         ALL_ABS,
+        FIGURES,
+        FIGURES_ABS,
         FOCUS_MM,
         MTF_ABS,
+        OTHERS,
         RESULTS,
         compare,
+        compare_figures,
     )
 
     version = next(iter(RESULTS.values()))["version"]
@@ -571,7 +575,7 @@ def tolerances_section() -> list[str]:
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     notes = []
-    for lens_id in sorted(RESULTS):
+    for lens_id in OTHERS:
         r = compare(lens_id)
         positions = RESULTS[lens_id].get("positions", [])
         cases = positions[0]["cases"] if positions else RESULTS[lens_id]["cases"]
@@ -610,7 +614,7 @@ def tolerances_section() -> list[str]:
         "All errors: worst difference | Without cross terms | |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
-    for lens_id in sorted(RESULTS):
+    for lens_id in OTHERS:
         r = compare(lens_id)
         two, every = r["pair estimate"], r["all estimate"]
         ok = two <= MTF_ABS and every <= ALL_ABS[lens_id]
@@ -619,6 +623,30 @@ def tolerances_section() -> list[str]:
             f"{r['pair estimate without']:.1e} | "
             f"{every:.1e} (threshold {ALL_ABS[lens_id]:g}) | "
             f"{r['all estimate without']:.1e} | {'pass' if ok else 'FAIL'} |"
+        )
+    lines += [
+        "",
+        "Irregular surfaces: Optiland traces a polynomial surface with the terms of "
+        "the error, astigmatic along a given direction (DFA) and rotationally "
+        "symmetric (DFS), on spheres, the hyperbolic mirrors of a telescope, and "
+        "spheres and aspheres of a zoom lens at three positions. Each error alone is "
+        "from the sensitivity table; all at once are one build, refocused (for the "
+        "zoom lens by one focus for all positions), traced and estimated.",
+        "",
+        "| Lens | Errors | Largest change of the MTF | Worst difference | "
+        "All at once, traced | Refocus (mm) | All at once, estimated | |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for lens_id in FIGURES:
+        r = compare_figures(lens_id)
+        single = max(r["mtf"], r["change"])
+        ok = max(single, r["all"]) <= MTF_ABS and r["focus"] <= FOCUS_MM
+        ok = ok and r["estimate"] <= FIGURES_ABS
+        lines.append(
+            f"| {lens_id} | {len(RESULTS[lens_id]['figures'][0]) - 2} | "
+            f"{r['effect']:.2f} | {single:.1e} | {r['all']:.1e} | {r['focus']:.1e} | "
+            f"{r['estimate']:.1e} (threshold {FIGURES_ABS:g}) | "
+            f"{'pass' if ok else 'FAIL'} |"
         )
     lens = dict(all_lenses())["geiser-triplet"]
     builds = 40

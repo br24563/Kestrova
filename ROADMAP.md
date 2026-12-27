@@ -50,7 +50,7 @@ As of version 0.7.1 (December 2026). Details and citations are in the research r
 | Ray trace       | Exact 3D with ray aiming; compiled kernel for every surface type                                                                                                             | Compiled throughout                                                                                    | Small  |
 | Optimization    | Damped least squares with exact constraints; 31 property kinds, with rays at any surface, MTF and Zernike terms; finite-difference derivatives                               | User-defined targets                                                                                   | Large  |
 | Global search   | Sobol multi-start                                                                                                                                                            | Dedicated global searches                                                                              | Large  |
-| Tolerancing     | Wavefront-differential method, 13 types, RMS wavefront, MTF or any merit target, yield, all zoom positions together, cross terms                                                      | More tolerance types                                                                                   | Large  |
+| Tolerancing     | Wavefront-differential method, 15 types, RMS wavefront, MTF or any merit target, yield, all zoom positions together, cross terms                                                      | More tolerance types                                                                                   | Large  |
 | Image analysis  | FFT and Hopkins MTF, PSF, line spread, encircled energy, through-focus, field plots, distortion grid, footprint, Seidel                                                                                        | Full-field maps, fifth order                                  | Medium |
 | Physical optics | Polarization trace, coatings, paraxial Gaussian beam, scalar PSF                                                                                                             | Huygens and vector PSF, beam propagation, fiber coupling                                               | Large  |
 | Manufacturing   | ISO 10110 drawings, STEP/IGES, report                                                                                                                                        | Test-plate fitting, cost, weight, cam curves, interferogram data                                       | Medium |
@@ -373,7 +373,9 @@ B4 is a check, made alongside.
   and the focus set once or at each: **done** (December 2026), checked
   against closed forms and Optiland. Cross terms between tolerances, of all
   pairs without tracing them: **done** (December 2026), checked against closed
-  forms, Optiland and the exact Monte Carlo run. Left: surface irregularity.
+  forms, Optiland and the exact Monte Carlo run. Surface irregularity,
+  astigmatic and rotationally symmetric: **done** (December 2026), checked
+  against closed forms, Optiland and exact builds.
   Sensitivities are checked against Optiland where the perturbation and
   compensator match, and yield against closed forms. Tilt and decenter
   compensators are not required for 1.0: they need the decentered models

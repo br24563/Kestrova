@@ -335,6 +335,56 @@ does.
 - **Decenters and tilts:** a coordinate break before the surfaces and its
   exact inverse after them (Rx(−tx) then Ry(−ty), with the origin returned
   to the axis). Element tilts pivot on the first vertex.
+- **DFA, DFS (irregularity, astigmatic and rotationally symmetric):**
+  Kestrova's own names; see below.
+
+**Irregularity** is the departure of a surface from its shape besides the
+power error, in fringes, peak to valley. As for DLF a fringe is λ/2 of sag, what
+an interferometer or a test plate shows in reflection (double pass), at
+`test_wavelength` (546.07 nm unless given) over `test_diameter` (the surface's
+clear aperture unless given). With ρ = r / (half that diameter) and N fringes
+the surface becomes z(x, y) + δz:
+
+| | δz | RMS over the aperture, piston removed |
+|---|---|---|
+| DFA | (Nλ/4) ρ² cos 2(θ − φ) | Nλ/(4√6) |
+| DFS | 2Nλ (ρ⁴ − ρ²) | Nλ/(3√5) |
+
+- Between its highest and lowest point each spans Nλ/2. Neither has power:
+  the sphere that fits best by least squares is the same as without the error,
+  so it adds nothing to DLF. The vertex stays where it is. A positive DFA is
+  highest along φ, from x toward y; a positive DFS is lowest at ρ = 1/√2.
+- δz is along the axis, not along the normal, as a radius error is counted too.
+  Where the surface is steep, by an angle α, an interferometer along the normal
+  sees δz cos α.
+- ISO 10110-5 separates power, irregularity and rotationally symmetric
+  irregularity. The two shapes here, the lowest of each sort, are Kestrova's
+  choice. They leave out higher orders (rings of a polishing tool, a turned
+  edge), which have steeper slopes for the same fringes.
+- **The direction φ is random** and even over all, one for a build and the
+  same at every zoom position. The estimate has two numbers for a DFA, its
+  parts N cos 2φ and N sin 2φ, which add up exactly to the error along any
+  direction. The table of sensitivities has the lens traced with the error along
+  the direction that does most harm (`orientation`), and inverse limits keep the
+  budget along every direction. A tolerance with an `orientation` of its own
+  keeps it.
+- The surface is traced with δz in its equation, exactly, also on aspheres,
+  toroids and mirrors: in the table, in the check and in `monte_carlo`. Only the
+  estimate is of second order, as for every tolerance. The best focus moves, the
+  first-order properties (focal length, pupils) stay the design's.
+- The error belongs to a build and is in no file format: such a lens cannot be
+  saved as a prescription.
+
+At the stop of a plane plate the wavefront error is (n − 1) δz, and at a
+mirror 2 δz: `test_irregularity` finds that within 1e-4, and the estimate
+within 1 % of the spread of exact builds for a triplet, a phone lens and the
+Hubble telescope. Optiland traces the same shapes as polynomials
+(`test_reference_tolerances`, VALIDATION.md).
+
+The default tolerances have no irregularity, so results with them are what
+they were. `default_tolerances(lens, irregularity=1.0)` adds a DFA to every
+surface of glass and every mirror, `symmetric_irregularity` a DFS; one fringe
+goes with the default power of 3 fringes.
 
 **Performance** is by default the RMS wavefront error with piston and tilt
 removed, over the field table and wavelengths, on a Gaussian pupil
@@ -899,11 +949,15 @@ Vignetted rays are dropped.
 - the radius with its sense (CX/CC seen from outside the element), the
   clear aperture and the centre and edge thickness;
 - 3/ power in fringes and 4/ centring in arc minutes, both from the
-  tolerance set (DLF; TRX/TRY and the element tilts);
+  tolerance set (DLF; TRX/TRY and the element tilts). 3/A(B/C) has the
+  irregularity B from DFA and its rotationally symmetric part C from DFS. B is
+  of the whole irregularity, so C is never more; with both, the drawing allows
+  less than the analysis, where a surface has the two at once;
 - nd and νd with their tolerances (DLN, DLV).
 
 Codes the design does not determine (5/ surface imperfections, 0/ 1/ 2/
-material imperfections, irregularity) print as "—" unless supplied.
+material imperfections, an irregularity without a tolerance) print as "—"
+unless supplied.
 
 ## How the Engine Traces Rays
 
