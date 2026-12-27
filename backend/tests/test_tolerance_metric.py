@@ -190,10 +190,10 @@ class TestMetric:
 #: The doublet with its starting tolerances, from the exact best focus of the
 #: nominal lens (from a focus of 0, as before, all agree to 1e-5).
 FROZEN = {
-    "nominal": 0.08191075875826567,
-    "mean": 0.08339366748662164,
-    "std": 0.003925424592777868,
-    "rss": 0.008744611844099984,
+    "nominal": 0.08191075876262693,
+    "mean": 0.08339366746865423,
+    "std": 0.003925424579918614,
+    "rss": 0.008744611816860984,
 }
 
 
@@ -211,6 +211,8 @@ class TestDefault:
         """With the starting tolerances."""
         lens = doublet()
         a = tl.analyze(lens, tl.default_tolerances(lens), cross_terms=False)
+        # the same start on every machine, or the last digits of these spread
+        assert a._start[0] == pytest.approx(-8.2583e-6, rel=1e-14)
         assert a.nominal_rms == pytest.approx(FROZEN["nominal"], rel=1e-9)
         assert a.predicted["mean"] == pytest.approx(FROZEN["mean"], rel=1e-9)
         assert a.predicted["std"] == pytest.approx(FROZEN["std"], rel=1e-9)

@@ -1125,6 +1125,8 @@ def _solve_normal(H: np.ndarray, g: np.ndarray, limits: Sequence[Optional[float]
     return z
 
 
+#: The estimate starts from the best focus to this, m: far less than matters.
+_START = 1e-10
 #: Seconds that a series of traced builds may take in this process before
 #: others are started for it, which itself takes a few seconds.
 _PATIENCE = 12.0
@@ -1321,7 +1323,9 @@ class _Builds:
         )
 
     def best_focus(self) -> np.ndarray:
-        """All numbers of the compensators of the nominal lens."""
+        """All numbers of the compensators of the nominal lens, to
+        ``_START``: the last digits of a search differ between machines, and
+        the estimate, which only starts here, would follow them."""
         still = np.zeros(len(self.runs[0].tolerances))
         if self.focus.shared:
             start = self.refocus_together(still)
@@ -1334,7 +1338,8 @@ class _Builds:
         self.slopes = None
         for run in self.runs:
             run.slopes = None
-        return start
+        most = np.array([np.inf if v is None else v for v in self.focus.limits])
+        return np.clip(np.round(start / _START) * _START, -most, most)
 
     def build(self, d: _Numbers) -> list[_Built]:
         """One random build at each position that is measured. A lens that

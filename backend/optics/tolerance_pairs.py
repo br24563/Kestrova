@@ -174,6 +174,9 @@ class _Slopes:
     def __init__(self, run: "tl._Run", start: np.ndarray, landings: bool):
         self.run, self.start, self.landings = run, start, landings
         self.order = max(_DESIGNS)
+        # taken along to other processes: on other threads BLAS and LAPACK give
+        # them other last digits
+        self.fits = {order: _pupil_fit(order) for order in _DESIGNS}
         self.K = len(run.tolerances)
         self.changes = [
             _Change(t, t.surface, t.last_surface if t.last_surface else t.surface)
@@ -346,7 +349,7 @@ class _Slopes:
         probe = self.run.probe
         seq = lens.sequence(wavelength)
         fo = rt.first_order(lens.system, seq=seq)
-        u, v, fit, _ = _pupil_fit(self.order)
+        u, v, fit, _ = self.fits[self.order]
         px, py = [], []
         for vignetting in probe.pupils:
             cx, cy, ax, ay = vignetted_pupil(vignetting)
