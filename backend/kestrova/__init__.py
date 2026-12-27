@@ -338,7 +338,11 @@ class Lens:
         0.3}``, whose limits give the yield (optics.tolerance_metric).
         ``configurations="all"``, or a list of their numbers (from 0),
         tolerances the positions of a zoom lens together, each with the same
-        errors; without it only what the surface table shows, the first."""
+        errors; without it only what the surface table shows, the first.
+        ``compensators`` is a list of what is adjusted in every build, by
+        default ``[{"kind": "back_focus"}]``; ``{"kind": "decenter", "surface":
+        2, "last_surface": 3, "limit": 5e-5}``, ``tilt`` and ``image_tilt``
+        centre it (optics.tolerancing.Compensator)."""
         from optics import tolerancing as tol
 
         kwargs |= self._tolerancing(tolerances, metric, kwargs.get("compensators"))

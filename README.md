@@ -115,7 +115,8 @@ to start from.
 - **Stray light:** double-reflection ghosts traced exactly with the
   coating reflectances.
 - **Tolerancing:** sensitivities, the predicted distribution and the yield
-  of the RMS wavefront, the MTF or any merit target, with compensators,
+  of the RMS wavefront, the MTF or any merit target, with compensators
+  (focus, spaces, centring of elements, tilt of the image),
   checked against exact Monte Carlo; also inverse sensitivity.
 
 ### Output

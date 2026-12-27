@@ -911,6 +911,15 @@ _CONFIGURATIONS = Field(
 )
 
 
+_WHOLE_FIELD = Field(
+    None,
+    description=(
+        "Also take the field points that the listed ones stand for on the other "
+        "sides of the axis. Default: when a compensator tilts or decenters"
+    ),
+)
+
+
 class LensToleranceRequest(BaseModel):
     lens: _ld.LensData
     tolerances: Optional[list[_tol.Tolerance]] = Field(
@@ -930,6 +939,7 @@ class LensToleranceRequest(BaseModel):
     configuration: int = _CONFIGURATION
     configurations: Union[Literal["all"], list[int], None] = _CONFIGURATIONS
     metric: Optional[_tol.ToleranceMetric] = _METRIC
+    whole_field: Optional[bool] = _WHOLE_FIELD
     check: Optional[int] = Field(
         None,
         ge=0,
@@ -951,6 +961,7 @@ class LensMonteCarloRequest(BaseModel):
     configuration: int = _CONFIGURATION
     configurations: Union[Literal["all"], list[int], None] = _CONFIGURATIONS
     metric: Optional[_tol.ToleranceMetric] = _METRIC
+    whole_field: Optional[bool] = _WHOLE_FIELD
 
 
 def _toleranced(request: LensToleranceRequest | LensMonteCarloRequest) -> dict:
@@ -967,6 +978,7 @@ def _toleranced(request: LensToleranceRequest | LensMonteCarloRequest) -> dict:
         "tolerances": tolerances,
         "compensators": request.compensators,
         "configurations": positions,
+        "whole_field": request.whole_field,
     }
 
 

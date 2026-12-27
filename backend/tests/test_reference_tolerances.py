@@ -11,6 +11,9 @@ and that build focused in both ways: at each position, and once for all.
 Irregularities are compared by themselves: Optiland traces a polynomial surface
 with the terms of the error, on spheres, on the hyperbolic mirrors of a
 telescope and on the aspheres of a zoom lens.
+
+A lens with all errors is also centred: Optiland's own search finds how far to
+move and tilt two elements and the image, over fields on all sides of the axis.
 """
 
 import json
@@ -37,6 +40,7 @@ KINDS = ("mtf_tangential", "mtf_sagittal")
 #: Those with errors of every other kind, and those with irregularities.
 OTHERS = sorted(k for k, v in RESULTS.items() if "pairs" in v or "positions" in v)
 FIGURES = sorted(k for k, v in RESULTS.items() if "figures" in v)
+CENTRED = sorted(k for k, v in RESULTS.items() if "centring" in v)
 
 #: Of an MTF, and of its change by an error.
 MTF_ABS = 1e-4
@@ -49,6 +53,9 @@ FIGURES_ABS = 2e-4
 PAIR_WITHOUT = 10.0
 #: Of where the image is refocused (mm).
 FOCUS_MM = 1e-5
+#: Of how far an element is moved (mm) and tilted, as the image is (rad), and of
+#: the RMS wavefront that is left (waves), where a lens is centred.
+MOVED_MM, TILTED_RAD, RMS_ABS = 1e-5, 1e-6, 1e-5
 
 
 def tolerance(error) -> tl.Tolerance:
@@ -202,6 +209,7 @@ def compare(lens_id: str) -> dict:
 def test_the_lenses_have_results():
     assert set(OTHERS) == {"geiser-triplet", "petzval-kidger", "us8154801-ex1"}
     assert set(FIGURES) == {"geiser-triplet", "hubble-ota", "us8154801-ex1"}
+    assert CENTRED == ["geiser-triplet"]
     assert set(RESULTS) == set(OTHERS) | set(FIGURES)
     assert set(LENSES) == set(RESULTS)
 
@@ -298,3 +306,67 @@ def test_irregular_surfaces_agree(lens_id):
     assert worst["mtf"] <= MTF_ABS and worst["change"] <= MTF_ABS
     assert worst["all"] <= MTF_ABS and worst["focus"] <= FOCUS_MM
     assert worst["estimate"] <= FIGURES_ABS
+
+
+@lru_cache(maxsize=None)
+def compare_centring(lens_id: str) -> dict:
+    """The largest differences from Optiland of the build with all errors,
+    focused and centred: of the "focus" and how far an element is "moved" (mm), of
+    how far one and the image are "tilted" (rad), of the whole-field "rms" (waves)
+    and of the "mtf" on both sides of the axis, traced, and as the "estimate" has
+    it; and how much of the RMS wavefront the centring takes away, "gain"."""
+    data, lens = RESULTS[lens_id], LENSES[lens_id]
+    theirs = data["centring"]
+    errors = theirs["errors"]
+    tolerances = [tolerance(e) for e in errors]
+    (kind, first, last), _, (tilt, *turned), _ = theirs["moved"]
+    assert (kind, tilt) == ("DLX", "BTX")
+    some = [
+        tl.Compensator(),
+        tl.Compensator(kind="decenter", surface=first, last_surface=last),
+        tl.Compensator(kind="tilt", surface=turned[0], last_surface=turned[1]),
+        tl.Compensator(kind="image_tilt"),
+    ]
+    whole = ToleranceMetric(kind="wavefront_rms", over_fields="average")
+    build = one_build(errors, lens, tolerances, whole, some)[0]
+    added = build["added_fields"]
+    settings = np.array(build["compensation"][0])
+    ours = settings * np.array([1e3] * 3 + [1.0] * 4)
+    difference = np.abs(ours - theirs["settings"])
+    out = {
+        "focus": difference[0],
+        "moved": max(difference[1:3]),
+        "tilted": max(difference[3:]),
+        "rms": abs(build["values"][0] - theirs["rms"]),
+        "gain": theirs["rms_before"] - theirs["rms"],
+        "mtf": 0.0,
+        "estimate": 0.0,
+    }
+    for field, side, *mtfs in theirs["mtf"]:
+        if side < 0:
+            y = lens.fields[field].y
+            (field,) = [
+                f["field"]
+                for f in added
+                if f["of"] == field and np.allclose([f["x"], f["y"]], [0.0, -y])
+            ]
+        for kind, value in zip(KINDS, mtfs, strict=True):
+            metric = ToleranceMetric(
+                kind=kind, field=field, frequency=data["frequency"]
+            )
+            built = one_build(errors, lens, tolerances, metric, some)[0]
+            (estimate,) = estimate_of_build(errors, lens, metric, some)
+            out["mtf"] = max(out["mtf"], abs(built["values"][0] - value))
+            out["estimate"] = max(out["estimate"], abs(estimate - value))
+    return {k: float(v) for k, v in out.items()}
+
+
+@pytest.mark.parametrize("lens_id", CENTRED)
+def test_a_centred_lens_agrees(lens_id):
+    worst = compare_centring(lens_id)
+    print(lens_id, worst)
+    assert worst["gain"] > 0.05  # centring matters
+    assert worst["focus"] <= FOCUS_MM and worst["moved"] <= MOVED_MM
+    assert worst["tilted"] <= TILTED_RAD and worst["rms"] <= RMS_ABS
+    assert worst["mtf"] <= MTF_ABS
+    assert worst["estimate"] <= ALL_ABS[lens_id]

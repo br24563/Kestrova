@@ -70,16 +70,16 @@ GAUSS_TOL = 1e-4
 MTF_FRACTIONS = [0.02, 0.1]
 
 
-def aimed(lens, hy, px, py, w):
+def aimed(lens, hy, px, py, w, hx=0.0):
     """The rays of `trace` with the chief ray first, by Optiland's robust aimer,
     and by its iterative one those the first cannot aim."""
     px, py = np.append(0.0, px), np.append(0.0, py)
     set_aiming(lens, "robust")
-    rays = trace(lens, hy, px, py, w)
+    rays = trace(lens, hy, px, py, w, hx)
     lost = ~np.isfinite(rays[0])
     if lost.any():
         set_aiming(lens, "iterative")
-        rays[:, lost] = trace(lens, hy, px[lost], py[lost], w)
+        rays[:, lost] = trace(lens, hy, px[lost], py[lost], w, hx)
     if not np.all(np.isfinite(rays[:, 0])):
         raise ValueError("the chief ray cannot be aimed")
     return rays

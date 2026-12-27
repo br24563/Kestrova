@@ -378,9 +378,10 @@ B4 is a check, made alongside.
   against closed forms, Optiland and exact builds.
   Sensitivities are checked against Optiland where the perturbation and
   compensator match, and yield against closed forms. Tilt and decenter
-  compensators are not required for 1.0: they need the decentered models
-  that the rest of B1 brings, validated first by the three-mirror
-  anastigmat. More tolerance types wait for Phase C.
+  compensators, of elements, mirrors and the image, were not required for
+  1.0: **done** (December 2026), checked against closed forms, a direct
+  search on traced lenses and Optiland. More tolerance types wait for
+  Phase C.
 - **B4. Speed: now a check.** The 19-surface aspheric lens was to optimize
   in 10 s or less (from 43 s) on the reference machine (an 8-core desktop,
   its CPU recorded in TESTING.md), with parallel results identical to
@@ -413,8 +414,7 @@ by what they ask for in GitHub Discussions (Decision 19).
   diffraction beam propagation through the real lens, and fiber coupling
   from the traced wavefront.
 - **Tolerancing breadth.** Wedge, conic and asphere terms,
-  index homogeneity; tilt and decenter compensators; distortion and
-  boresight metrics; fiber coupling,
+  index homogeneity; distortion and boresight metrics; fiber coupling,
   polarization loss and Zernike-based tolerancing.
 - **Analyses.** Zernike fit across the field, fifth-order aberrations;
   port `wavefront.py` to lens data.

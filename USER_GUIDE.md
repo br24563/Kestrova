@@ -151,7 +151,8 @@ network. So:
   field is the start; choose an MTF and its frequency, or any other property
   a merit operand can be on, at one field, averaged over the fields or at the
   worst one. For fields on both sides of the axis to count when elements tilt
-  or decentre, enter both in the field table.
+  or decentre, enter both in the field table. With **Centring** they are added
+  for you, and a line under the result says so.
 - **Passes if:** the least or largest value a build may have. The analysis
   then gives the **Yield**.
 - **Default tolerances:** for each element, power in fringes, thickness,
@@ -165,6 +166,12 @@ network. So:
 - **Sensitivity:** how much each tolerance changes what is measured, the
   worst offender first. Every build is refocused for the least RMS wavefront
   over the field (**Refocus limit**), also when an MTF is measured.
+- **Centring:** what else is adjusted when the lens is built. **Add** an
+  element or mirror that is moved sideways or tilted, or a tilt of the image
+  plane. Each is adjusted in x and y, up to the limit you type (empty: free).
+  Choose a later last surface to move several elements as a group. The result
+  shows how far each one moves in a typical build and at most, and how often it
+  is at its limit. If two do the same to your lens it says so: one is enough.
 - **Predicted distribution:** over many builds (**Builds**), with what any
   two errors do together. For anything but the RMS wavefront a line says how
   far the estimate is off on 20 builds traced exactly. Where it says the

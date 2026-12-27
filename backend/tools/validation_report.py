@@ -546,13 +546,18 @@ def tolerances_section() -> list[str]:
     from tests.corpus import all_lenses
     from tests.test_reference_tolerances import (
         ALL_ABS,
+        CENTRED,
         FIGURES,
         FIGURES_ABS,
         FOCUS_MM,
+        MOVED_MM,
         MTF_ABS,
         OTHERS,
         RESULTS,
+        RMS_ABS,
+        TILTED_RAD,
         compare,
+        compare_centring,
         compare_figures,
     )
 
@@ -647,6 +652,30 @@ def tolerances_section() -> list[str]:
             f"{r['effect']:.2f} | {single:.1e} | {r['all']:.1e} | {r['focus']:.1e} | "
             f"{r['estimate']:.1e} (threshold {FIGURES_ABS:g}) | "
             f"{'pass' if ok else 'FAIL'} |"
+        )
+    lines += [
+        "",
+        "Centring: the build with all the errors of the first table, focused, one "
+        "element moved sideways, another tilted, and the image plane tilted, each both "
+        "ways. Optiland finds the seven settings by its own least-squares search of the "
+        "wavefront, over the fields on all sides of the axis. The MTF is at the last "
+        "field and on the opposite side.",
+        "",
+        "| Lens | RMS wavefront before, after (waves) | Off by | Focus (mm) | "
+        "Moved (mm) | Tilted (rad) | MTF, traced | MTF, estimated | |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for lens_id in CENTRED:
+        r, theirs = compare_centring(lens_id), RESULTS[lens_id]["centring"]
+        ok = r["focus"] <= FOCUS_MM and r["moved"] <= MOVED_MM
+        ok = ok and r["tilted"] <= TILTED_RAD and r["rms"] <= RMS_ABS
+        ok = ok and r["mtf"] <= MTF_ABS and r["estimate"] <= ALL_ABS[lens_id]
+        lines.append(
+            f"| {lens_id} | {theirs['rms_before']:.4f}, {theirs['rms']:.4f} | "
+            f"{r['rms']:.1e} (threshold {RMS_ABS:g}) | "
+            f"{r['focus']:.1e} ({FOCUS_MM:g}) | {r['moved']:.1e} ({MOVED_MM:g}) | "
+            f"{r['tilted']:.1e} ({TILTED_RAD:g}) | {r['mtf']:.1e} ({MTF_ABS:g}) | "
+            f"{r['estimate']:.1e} ({ALL_ABS[lens_id]:g}) | {'pass' if ok else 'FAIL'} |"
         )
     lens = dict(all_lenses())["geiser-triplet"]
     builds = 40
