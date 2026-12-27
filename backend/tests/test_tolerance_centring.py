@@ -714,8 +714,22 @@ class TestZoom:
             )
 
         n = len(builds.runs)
-        best = least_squares(of_all, np.zeros(n + 2), jac="3-point", xtol=1e-13).x
-        np.testing.assert_allclose(plus[0], best[-2:] * 1e-4, atol=3e-7)
+
+        def slopes(y, h=1e-2):  # over 1 um: far more than rounding, still linear
+            steps = h * np.eye(n + 2)
+            return np.stack(
+                [(of_all(y + e) - of_all(y - e)) / (2 * h) for e in steps], axis=1
+            )
+
+        options = {"xtol": 1e-14, "ftol": 1e-15, "gtol": 1e-14}
+        best = least_squares(of_all, np.zeros(n + 2), jac=slopes, **options).x
+        # nothing is wrong across x
+        assert best[-2] * 1e-4 == pytest.approx(0.0, abs=1e-8)
+        # the engine stops where a step gains less than 1e-5 waves
+        np.testing.assert_allclose(plus[0], best[-2:] * 1e-4, rtol=0, atol=3e-7)
+        foci = [p.sensitivities[0]["compensation_plus"][0] for p in a.positions]
+        ours = np.linalg.norm(of_all(np.array([*foci, *plus[0]]) / 1e-4))
+        assert ours == pytest.approx(np.linalg.norm(of_all(best)), abs=1e-6)
 
     def test_at_each_position_as_alone(self):
         some = [Comp(per_position=True), self.group(per_position=True)]
