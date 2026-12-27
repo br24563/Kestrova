@@ -180,7 +180,7 @@ def _pack(seq):
         along[j] = -s.direction if s.kind == "reflect" else s.direction
     packed = (
         kind, c, k, origin, rot, ident, semi, ap, n1, n2,
-        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal, figure, along,
+        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal, along, figure,
     )  # fmt: skip
     try:
         seq._fast_pack = packed
@@ -520,7 +520,7 @@ def _trace_range_impl(rays, M, p0, d0, lens, lam, n_start, img_o, img_R, clip, o
     the arrays ``out``."""
     (
         kind, c, k, origin, rot, ident, semi, ap, n1, n2,
-        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal, figure, along,
+        skind, cnt, even, odd, xyij, xya, rn, phase, pord, hasph, ideal, along, figure,
     ) = lens  # fmt: skip
     pts, dout, opl_out, valid, img, sopl = out
     for i in rays:
