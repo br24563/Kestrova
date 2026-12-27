@@ -55,6 +55,7 @@ Each lens is transcribed from a patent (expired, so public domain) and checked a
 
 Values a patent prints that Kestrova does not reproduce, with the reason:
 
+- us4265510-sys10, efl: printed 1.0 (unit focal length), computed -93.29. The paraxial focal length on the axis of the primary, in mm for a unit of 100 mm (negative: the tertiary relays an intermediate image, so the final one is upright to it). The field used is 3.6 degrees off that axis on tilted mirrors, where the scale of the image is another: 1.03 across and 1.10 along the plane of symmetry. The patent does not say which length it scaled to 1.
 - us8154801-ex1, efl@wide: printed 1.000, computed 1.00106. Computed from the verbatim tables, the focal length misses the printed value by slightly more than the printed rounding allows (by about 5 % of the tolerance), while the telephoto end matches. The printed focal lengths may have been computed before the prescription was normalised or rounded; recorded, not checked.
 - us8154801-ex1, efl@middle: printed 2.213, computed 2.21499. Computed from the verbatim tables, the focal length misses the printed value by slightly more than the printed rounding allows (by about 5 % of the tolerance), while the telephoto end matches. The printed focal lengths may have been computed before the prescription was normalised or rounded; recorded, not checked.
 - us8767318-ex1, group_efl:1-14: printed 62.284, computed 62.266. f1. The patent says group 2 is the single lens L21 (surfaces 15-16) and group 3 the single lens L31 (17-18), yet its printed f2 and f3 differ from those lenses' focal lengths computed from its own Table 1 (-14.594 and 29.420; a hand thick-lens calculation agrees) by 0.5 % and 1.1 %, far beyond rounding, while the overall focal length matches to 1e-4. Table 1 was re-read verbatim. The patent's group values evidently follow another convention, which it does not state; they are recorded, not checked.
@@ -86,6 +87,8 @@ Every corpus lens and reference sample, written by Kestrova as a Code V file for
 | us4213674-ex1 | optiland | 0.7.0 | 3.8e-15 | 18 | 2.0e-13 | pass |
 | us4217034-ex1 | rayoptics | 0.9.12 | 2.8e-16 | 17, 1 not traced by rayoptics | 2.6e-13 | pass |
 | us4217034-ex1 | optiland | 0.7.0 | 3.6e-15 | 18 | 3.1e-13 | pass |
+| us4265510-sys10 | rayoptics | 0.9.12 | | | | cannot read |
+| us4265510-sys10 | optiland | 0.7.0 | has none | 54 | 8.7e-14 | pass |
 | us4286844-tab1 | rayoptics | 0.9.12 | 3.5e-16 | 6, 12 not traced by rayoptics | 5.5e-15 | pass |
 | us4286844-tab1 | optiland | 0.7.0 | 2.0e-15 | 6, 12 not traced by optiland | 5.8e-15 | pass |
 | us4707085-ex1 | rayoptics | 0.9.12 | 4.3e-16 | 18 | 4.3e-14 | pass |
@@ -135,12 +138,13 @@ What a program could not read (these lenses are checked by the other program, or
 
 - hubble-ota, rayoptics 0.9.12: IndexError: list index out of range
 - phone-camera-us7535658, rayoptics 0.9.12: ValueError: could not convert string to float: 'ODD'
+- us4265510-sys10, rayoptics 0.9.12: IndexError: list index out of range
 - us7280289-ex1, rayoptics 0.9.12: ValueError: could not convert string to float: 'ODD'
 - us8767318-ex1, rayoptics 0.9.12: IndexError: list index out of range
 
 ## Colour, wavefront and MTF against Optiland
 
-Every corpus lens and reference sample in Optiland 0.7.0, at every wavelength its design uses, with Kestrova's index of each medium at that wavelength (so this checks how a lens is traced in each colour, not the glass catalog). Optiland aims and traces its own rays. Compared, at every field: where rays meet the image surface (threshold 1e-06 mm), their optical path difference (0.0001 waves) and the modulus of the diffraction MTF, both by FFT on the same pupil grid (0.005). The MTF is of the full pupil: no clear aperture but the stop's blocks a ray. Optiland is set to Kestrova's reference sphere, through the paraxial exit pupil of each wavelength on the chief ray; its own differs off axis and in other colours. Kestrova's default MTF method, Hopkins integration, is checked against its FFT and closed forms, not here.
+Every corpus lens (but the off-axis us4265510-sys10, see the end) and reference sample in Optiland 0.7.0, at every wavelength its design uses, with Kestrova's index of each medium at that wavelength (so this checks how a lens is traced in each colour, not the glass catalog). Optiland aims and traces its own rays. Compared, at every field: where rays meet the image surface (threshold 1e-06 mm), their optical path difference (0.0001 waves) and the modulus of the diffraction MTF, both by FFT on the same pupil grid (0.005). The MTF is of the full pupil: no clear aperture but the stop's blocks a ray. Optiland is set to Kestrova's reference sphere, through the paraxial exit pupil of each wavelength on the chief ray; its own differs off axis and in other colours. Kestrova's default MTF method, Hopkins integration, is checked against its FFT and closed forms, not here.
 
 | Lens | Wavelengths | Rays compared | Rays, worst (mm) | OPD, worst (waves) | MTF, worst | Fields with MTF | |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -180,6 +184,29 @@ Not compared (fields numbered from 0, the axis):
 - field: the chief ray cannot be aimed. us4286844-tab1 field 1, us4286844-tab1 field 2.
 
 99 of the compared rays travel backwards between two surfaces that cross inside the beam; both programs follow them back to the surface and count that path negatively.
+
+## Tilted and decentered surfaces
+
+Surfaces tilted and decentered by themselves (the axis returns) and mirrors that bend the axis, as OPTICS.md defines them. The same rays go through Kestrova, ray-optics (whose own features 'dec and return' and 'bend' are used) and Optiland (every surface at a place and angles of its own in one frame). Compared at the image surface, in its own axes: where each ray lands and its optical path (threshold 1e-10 mm) and its direction cosines (threshold 1e-12). The programs are given the systems by their Python API, not by a file (tools/reference_tilts.py).
+
+| System | Program | Rays | Points, worst (mm) | Directions, worst | Paths, worst (mm) | |
+| --- | --- | --- | --- | --- | --- | --- |
+| a lens, a fold mirror at 40 degrees that bends the axis, a lens | rayoptics | 51 | 4.8e-14 | 5.6e-16 | 1.1e-13 | pass |
+| a lens, a fold mirror at 40 degrees that bends the axis, a lens | optiland | 51 | 3.9e-14 | 1.4e-15 | 1.7e-13 | pass |
+| both surfaces of a lens, and a mirror, moved; the axis returns | rayoptics | 51 | 1.2e-14 | 8.9e-16 | 8.5e-14 | pass |
+| both surfaces of a lens, and a mirror, moved; the axis returns | optiland | 51 | 1.2e-14 | 1.2e-15 | 1.7e-13 | pass |
+| a fold mirror and an off-axis part of a paraboloid, f = 100 | rayoptics | 51 | 3.6e-14 | 5.6e-16 | 8.5e-14 | pass |
+| a fold mirror and an off-axis part of a paraboloid, f = 100 | optiland | 51 | 2.8e-14 | 8.9e-16 | 1.4e-13 | pass |
+| mirrors tilted about all three axes, in either order, a z decenter | rayoptics | | | | | left out |
+| mirrors tilted about all three axes, in either order, a z decenter | optiland | 51 | 6.4e-14 | 3.4e-15 | 2.3e-13 | pass |
+| US 4,265,510, System 10: three conics off axis, a tilted image | rayoptics | 153 | 6.2e-14 | 4.4e-15 | 1.4e-13 | pass |
+| US 4,265,510, System 10: three conics off axis, a tilted image | optiland | 153 | 7.5e-14 | 6.1e-15 | 1.7e-13 | pass |
+
+Left out, with the reason:
+
+- two-tilts, rayoptics: tilts about two axes: another order, and another 'bend'
+
+The same system written with explicit coordinate breaks: a lens and two mirrors, all tilted and decentered about every axis, in 8 combinations of order, return and bend. Points and path differences of all rays agree within 5.6e-14 mm (threshold 1e-10 mm; tests/test_tilted_surfaces.py, which also compares the tolerancing, the analyses, the drawings and both file formats this way).
 
 ## Merit targets against Optiland
 
@@ -333,6 +360,7 @@ Expected values written out in the tests from textbook formulas or exact geometr
 - Thick-lens focal length and back focus (lensmaker), conjugates of a relay, an ideal lens and an on-axis paraboloid without aberration, exact defocus wavefront, Airy radius, encircled energy and the diffraction MTF of a perfect lens (tests/test_scientific_validation.py).
 - Paraxial imaging, two-lens focal lengths, Snell's law and total internal reflection, Airy and MTF cutoff, catalog indices and Abbe numbers, ABCD matrices (tests/test_validation_suite.py); Seidel spherical aberration of a mirror (h^2/4R), the Petzval sum, and third-order scaling laws (tests/test_seidel.py).
 - The line spread of a perfect circular pupil (a Struve function) and of a disc of rays, and its Fourier transform against the MTF (tests/test_line_spread.py); beam footprints of a perfect lens by similar triangles and the common area of two circles (tests/test_footprint.py); a perfect lens's undistorted grid, and tan(theta)/theta - 1 against f-theta (tests/test_distortion_grid.py).
+- Tilted and decentered surfaces (tests/test_tilted_surfaces.py): the place and direction of the image behind a 45 degree fold mirror; a mirror that deflects by twice its tilt; a decentered ideal lens; a sphere tilted about its center; the sideways shift of a tilted plate; an off-axis part of a paraboloid, also with a fold mirror before its focus, that focuses a collimated beam to a point.
 
 ## Apertures given as an F-number or NA
 
@@ -374,5 +402,5 @@ for all 13 formulas and both private catalogs.
 
 - The glass catalog's dispersion against another program: both are given Kestrova's indices.
 - The two-dimensional PSF on real designs (its line spread is compared above), the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and the statistics and yield of tolerancing are checked against closed forms and Kestrova's own consistency checks (TESTING.md), not yet against another program.
-- Tilted and decentered systems: the off-axis three-mirror anastigmat of US 4,265,510 needs decenter-and-return surfaces (ROADMAP.md, B1).
+- The wavefront, MTF and tolerancing of tilted and decentered systems against another program: Optiland has no paraxial data for tilted powered surfaces, which its pupils and reference spheres need. Their rays and optical paths are compared above, and every analysis with the same system written with coordinate breaks. ray-optics' `.seq` reader fails on every file with a mirror; it is given these systems by its Python API.
 - Fields of 90 degrees or more (ROADMAP.md, B1).

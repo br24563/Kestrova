@@ -1,0 +1,33 @@
+{
+"id":"us4265510-sys10",
+"name":"Three-mirror anastigmat, off axis, f = 1",
+"form":"off-axis three-mirror anastigmat (tilted and decentered conics)",
+"citation":"US 4,265,510 (Cook, Hughes Aircraft, 1981), 'Three mirror anastigmatic optical system', Table 1 (System 10).",
+"url":"https://patents.google.com/patent/US4265510A/en",
+"index_line":"none: mirrors only; traced at 587.6 nm",
+"wavelengths_nm":[587.5618],
+"unit_mm":100,
+"fields_deg":[[0,-5.05],[1.5,-5.05],[3.0,-5.05],[0,-3.6],[1.5,-3.6],[3.0,-3.6],[0,-2.15],[1.5,-2.15],[3.0,-2.15]],
+"epd_mm":42.8,
+"pupil_xy":[1.0,0.7663551401869159],
+"notes":[
+"The patent scales the design to a focal length of 1; here the unit is 100 mm.",
+"COLUMNS. The table's column alignment is lost in the text on Google Patents, so the values were assigned by what the patent itself says of them, and then tested. Read off directly: the radii, conic constants and spacings by size and sign (the footnotes give CC = -e^2, distances positive to the right, radii positive with the centre to the right). The tilts are the numbers with a degree sign (3.4906, 4.2488 and 4.8733 for the secondary, the tertiary and the focal plane), the decenters the other three (.00938, .03136, .00427). The primary has neither. The footnotes also give: decenters positive upwards, tilts positive counterclockwise, both relative to the optical axis of the primary, and decentering before tilting.",
+"TEST OF THE COLUMNS. All 36 ways to give the three tilts and the three decenters to the three surfaces, each with either sign of the tilts, the decenters and the field, were traced (tests/test_reference_tilts.py repeats this). The printed order with the printed signs has the smallest blur: 214 microradians rms on average over the field; the next best has 303. A separate program, written for this alone, gave the same order, and 772 or more for tilts and decenters that add up from surface to surface in place of being measured from the primary's axis. It also traced System 30 (Table 2) by the same rules: 40 microradians on average and 57 at worst, where the patent claims 50 to 100 and every other combination of signs gave 465 or more.",
+"SIGNS. The patent's drawing plane has y up and z to the right, where counterclockwise is a negative tilt_x in Kestrova. The focal plane's decenter and tilt are a coordinate break before the image.",
+"FIELD. The table prints '2.9 deg Horizontal x 6.0 deg Vertical'. The text gives 2.15 to 5.05 deg vertically and 3 to -3 deg horizontally, and says that the narrow dimensions of field and pupil lie in the plane of the drawing. The words of the table are therefore interchanged, for the field and for the aperture ('.328 x .428'): 2.9 deg and .328 are vertical. The light travels downwards (negative y angles): with the field on the other side the blur is several times larger. 'Displaced up' in Table 1 and 'displaced down' in Table 2 for the same construction shows that the patent is not consistent about this word.",
+"APERTURE. Kestrova's stop is circular. The ellipse is a circular stop of .428, displaced down by .361, with vignetting factors that make the beam .328 high. The entrance pupil is 'on the primary': the stop is the plane through its vertex. The beam meets the mirror before it would reach that plane, and is traced backwards to it.",
+"UNCERTAIN. The order of the columns, the signs, and where the tilts are measured from rest on the patent's own words and on the image quality. That the blur of 214 microradians is as large as the designer's is not known: the patent gives no figure for System 10. The exact plane of the pupil (.06 from vertex to mirror surface at the middle of the beam) is not stated; it shifts the beam on the primary by less than .003 across the field."
+],
+"surfaces":[
+{"label":"entrance pupil","t":0.0,"stop":true,"decenter_y":-0.361},
+{"label":"primary","r":-1.1013,"k":-0.79412,"t":-0.48928,"mirror":true},
+{"label":"secondary","r":-0.29811,"k":-3.4532,"t":0.49014,"mirror":true,"tilt_x_deg":-3.4906,"decenter_y":0.00938},
+{"label":"tertiary","r":-0.38517,"k":-0.19789,"t":-0.38415,"mirror":true,"tilt_x_deg":-4.2488,"decenter_y":0.03136},
+{"label":"focal plane","break":true,"t":0.0,"tilt_x_deg":-4.8733,"decenter_y":0.00427}
+],
+"printed_decimals":{"r":4,"t":5},
+"stated":{},
+"stated_unmatched":{"efl":{"printed":"1.0 (unit focal length)","computed":"-93.29","note":"The paraxial focal length on the axis of the primary, in mm for a unit of 100 mm (negative: the tertiary relays an intermediate image, so the final one is upright to it). The field used is 3.6 degrees off that axis on tilted mirrors, where the scale of the image is another: 1.03 across and 1.10 along the plane of symmetry. The patent does not say which length it scaled to 1."}},
+"checked_by":"tests/test_reference_tilts.py"
+}

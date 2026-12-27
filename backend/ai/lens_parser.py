@@ -33,6 +33,7 @@ from .lens_commands import (
     InsertSurfaceCommand,
     LensCommand,
     OptimizeCommand,
+    SetAxisCommand,
     SetMaterialCommand,
     SetParameterCommand,
     SetSystemCommand,
@@ -66,10 +67,14 @@ _PARAMETERS = {
     "decenter x": "decenter_x",
     "y decenter": "decenter_y",
     "decenter y": "decenter_y",
+    "z decenter": "decenter_z",
+    "decenter z": "decenter_z",
     "x tilt": "tilt_x",
     "tilt x": "tilt_x",
     "y tilt": "tilt_y",
     "tilt y": "tilt_y",
+    "z tilt": "tilt_z",
+    "tilt z": "tilt_z",
 }
 _LENGTH_PARAMS = {
     "radius",
@@ -79,6 +84,7 @@ _LENGTH_PARAMS = {
     "focal_length",
     "decenter_x",
     "decenter_y",
+    "decenter_z",
 }
 _ANGLE_PARAMS = {"tilt_x", "tilt_y", "tilt_z"}
 
@@ -209,6 +215,18 @@ class LensCommandParser:
         m = re.search(rf"\b(?:delete|remove)\s+(?P<surf>{surf})", low)
         if m:
             return [DeleteSurfaceCommand(surface=surface(m))]
+
+        # the axis after a mirror
+        m = re.search(
+            rf"\b(?P<axis>bend|fold|return)\s+(?:the\s+)?(?:optical\s+)?axis\s+"
+            rf"(?:at|after|on|with)\s+(?P<surf>{surf})",
+            low,
+        )
+        if m:
+            back = m.group("axis") == "return"
+            return [
+                SetAxisCommand(surface=surface(m), axis="return" if back else "bend")
+            ]
 
         # materials
         material = self._material(text, low, surf, surface)
@@ -440,6 +458,8 @@ SCHEMA_PROMPT = (
     "(rows numbered from 0). Convert the user's request into a JSON array of "
     "commands. Each has an 'action': set_parameter {surface, parameter, "
     'value}; set_material {surface, material (null = air, "MIRROR")}; '
+    'set_axis {surface, axis ("bend": the axis follows the reflection of this '
+    'tilted mirror, "return")}; '
     "insert_surface {index, radius, thickness, material}; delete_surface "
     "{surface}; vary {surface, parameter, on}; set_system {object_distance, "
     "object_at_infinity, object_height, field_angle, wavelengths, and one "
@@ -450,7 +470,8 @@ SCHEMA_PROMPT = (
     "[{kind, target, weight}]}; explain; diagnose; design "
     "{magnification, wavelength, aperture_diameter}. Parameters: radius, "
     "thickness, conic, semi_diameter, focal_length, asphere_4 ... asphere_20, "
-    "decenter_x, decenter_y, tilt_x, tilt_y. Kinds of constraint and target: "
+    "decenter_x, decenter_y, decenter_z, tilt_x, tilt_y, tilt_z (of a surface "
+    "by itself, or of the axis at a coordinate break). Kinds of constraint and target: "
     "efl, bfl, working_f_number, magnification, total_track, center_thickness "
     "and edge_thickness {surface}, distortion, image_height, spot_rms and "
     "wavefront_rms {field}, ray_x, ray_y, ray_dir_x, ray_dir_y, ray_incidence "

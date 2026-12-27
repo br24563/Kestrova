@@ -177,11 +177,24 @@ def design_data(lens: LensData) -> dict:
     }
 
 
+#: Lenses whose curved surfaces are tilted or decentered. Optiland has no
+#: paraxial data for them (UnsupportedParaxialGeometryError), which its pupils,
+#: reference spheres and distortion need, so they are left out of the
+#: comparisons made from the design lenses. tools/reference_tilts.py compares
+#: their rays and optical paths instead.
+OFF_AXIS = ("us4265510-sys10",)
+
+
 def design_lenses() -> list[tuple[str, LensData]]:
-    """(id, design lens) for every corpus lens position and sample."""
+    """(id, design lens) for every corpus lens position and sample but the
+    OFF_AXIS ones."""
     from tests.corpus import all_lenses
 
-    return [(lens_id, design_lens(lens)) for lens_id, lens in all_lenses()]
+    return [
+        (lens_id, design_lens(lens))
+        for lens_id, lens in all_lenses()
+        if lens_id not in OFF_AXIS
+    ]
 
 
 def main() -> None:

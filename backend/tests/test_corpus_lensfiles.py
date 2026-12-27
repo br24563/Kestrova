@@ -6,7 +6,8 @@ The lens read back must give the frozen snapshot's results to the same
 round-off tolerances as the regression tests: numbers are written at full
 precision, and a zoom lens goes through whole, with its zoom table and
 configuration names, and odd aspheres as Code V's odd polynomial (SPS
-ODD). Writing and reading must not warn.
+ODD). Writing and reading must not warn, except that a surface tilted by
+itself goes into the file between coordinate breaks.
 
 A Zemax file is held to the same standard within what Kestrova writes to
 one: OpticStudio's syntax for multi-configuration rows, thickness solves
@@ -22,17 +23,28 @@ import warnings
 import pytest
 
 from optics.io.lensfile import read_codev, read_zemax, write_codev, write_zemax
-from optics.lens_data import configured
+from optics.lens_data import configured, placement_of
 from tests.corpus import check_snapshot, snapshot, snapshot_path, whole_lenses
 
 LENSES = whole_lenses()
+
+
+def moved_row(lens, warning: str) -> bool:
+    """Whether this says that a surface tilted by itself, which this lens
+    has, is written between coordinate breaks (nothing is lost)."""
+    return any(
+        warning.startswith(f"Surface {i} is tilted or decentered by itself: written between")
+        and placement_of(s) is not None
+        and "as a fixed value" not in warning
+        for i, s in enumerate(lens.surfaces)
+    )
 
 
 @pytest.mark.parametrize("lens_id", [i for i, _, _ in LENSES])
 def test_lens_survives_a_code_v_file(lens_id):
     _, lens, snapshot_ids = next(entry for entry in LENSES if entry[0] == lens_id)
     text, written = write_codev(lens)
-    assert written == []
+    assert [w for w in written if not moved_row(lens, w)] == []
     result = read_codev(text)
     assert result.warnings == []
     back = result.lens
@@ -64,6 +76,7 @@ def test_lens_survives_a_zemax_file(lens_id):
     limit, changes_results = ZEMAX_LIMITS.get(lens_id, (None, False))
     if limit:
         assert any(limit in w for w in written)
+    written = [w for w in written if not moved_row(lens, w)]
     assert [w for w in written if ZEMAX_SOLVE not in w and not (limit and limit in w)] == []
     result = read_zemax(text)
     assert result.warnings == []

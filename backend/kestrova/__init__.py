@@ -130,7 +130,8 @@ class Lens:
 
     def get(self, surface: int, parameter: str) -> float:
         """A surface parameter: radius, curvature, thickness, conic, A4..,
-        decenter_x, tilt_x, ... (the editor's variable names)."""
+        decenter_x, tilt_x, ... (the editor's variable names). Tilts and
+        decenters are the surface's own, or a coordinate break's."""
         return _ld.get_parameter(self.data.surfaces[surface], parameter)
 
     def set(self, surface: int, parameter: str, value: float) -> "Lens":
@@ -140,8 +141,19 @@ class Lens:
 
     def set_material(self, surface: int, material: Optional[str]) -> "Lens":
         """The medium after a surface (a catalog glass, None for air)."""
-        self.data.surfaces[surface].material = material
+        row = self.data.surfaces[surface]
+        row.material = material
+        if material != "MIRROR":
+            row.axis_after = "return"  # only a mirror bends the axis
         self.data = _ld.LensData.model_validate(self.data.model_dump())
+        return self
+
+    def set_axis(self, surface: int, axis: str) -> "Lens":
+        """Where the axis goes after a mirror tilted by itself: "bend" along
+        its reflection, or "return" to where it was before the mirror."""
+        data = self.data.model_dump()
+        data["surfaces"][surface]["axis_after"] = axis
+        self.data = _ld.LensData.model_validate(data)
         return self
 
     def vary(self, surface: int, parameter: str, on: bool = True) -> "Lens":

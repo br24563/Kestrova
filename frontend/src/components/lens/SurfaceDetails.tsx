@@ -1,14 +1,30 @@
 /**
- * Surface details: the terms and clear aperture of the selected row that
- * do not fit the table (aspheric, Q, Zernike, XY polynomial and phase
+ * Surface details: the terms, clear aperture and position of the selected
+ * row that do not fit the table (aspheric, Q, Zernike, XY polynomial and phase
  * coefficients, normalisation radius, toroid x radius, diffraction order,
- * obscuration and rectangular / elliptical apertures).
+ * obscuration, rectangular / elliptical apertures, tilts and decenters).
  *
  * Values are shown in lens units: a coefficient of r^k as unit^(1-k), Q,
- * Zernike and XY terms as lengths, phase terms of r^k in rad / unit^k.
+ * Zernike and XY terms as lengths, phase terms of r^k in rad / unit^k,
+ * tilts in degrees.
  */
+import type { ReactNode } from "react";
 import { LENGTH_UNIT_FACTORS, LENGTH_UNIT_LABELS } from "../../types";
 import type { CoatingSpec, LengthUnit, LensSurface } from "../../types";
+import { isMoved, PLACEMENT_PARAMETERS } from "./lensEdit";
+
+export const PLACEMENT_LABELS: Record<
+  (typeof PLACEMENT_PARAMETERS)[number],
+  string
+> = {
+  decenter_x: "Decenter x",
+  decenter_y: "Decenter y",
+  decenter_z: "Decenter z",
+  tilt_x: "Tilt x",
+  tilt_y: "Tilt y",
+  tilt_z: "Tilt z",
+};
+const DEGREE = Math.PI / 180;
 
 /** MgF2 near 550 nm, for the quarter-wave preset (edit the thickness for others). */
 const MGF2_INDEX = 1.38;
@@ -57,7 +73,7 @@ function NumberField({
       className="flex items-center gap-1 text-xs text-gray-600"
       title={title}
     >
-      <span className="w-16 shrink-0 font-mono">{label}</span>
+      <span className="w-20 shrink-0 font-mono whitespace-nowrap">{label}</span>
       <input
         key={text}
         defaultValue={text}
@@ -134,16 +150,108 @@ const XY_TERMS: string[] = [];
 for (let n = 1; n <= XY_MAX_ORDER; n++)
   for (let i = n; i >= 0; i--) XY_TERMS.push(xyTermName(i, n - i));
 
+/** The tilts and decenters of a row, and where the axis goes after it. */
+function Position({
+  surface,
+  displayUnit,
+  onChange,
+  flagButton,
+}: {
+  surface: LensSurface;
+  displayUnit: LengthUnit;
+  onChange: (patch: Patch) => void;
+  flagButton?: (param: string) => ReactNode;
+}) {
+  const isBreak = surface.surface_type === "coordinate_break";
+  const isMirror = surface.material === "MIRROR" && !isBreak;
+  const unit = LENGTH_UNIT_LABELS[displayUnit];
+  return (
+    <fieldset className="mt-2" data-testid="position-editor">
+      <legend className="text-xs font-medium text-gray-700">
+        {isBreak ? "Coordinate break" : "Position"}{" "}
+        <span className="font-normal text-gray-400">
+          {isBreak
+            ? "(moves the axis, and everything after it)"
+            : "(moves this surface alone)"}
+        </span>
+      </legend>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-x-4 gap-y-1 mt-1">
+        {PLACEMENT_PARAMETERS.map((p) => {
+          const factor = p.startsWith("tilt")
+            ? DEGREE
+            : LENGTH_UNIT_FACTORS[displayUnit];
+          return (
+            <div key={p} className="flex items-center gap-1">
+              <NumberField
+                label={PLACEMENT_LABELS[p]}
+                value={(surface[p] ?? 0) / factor}
+                unit={p.startsWith("tilt") ? "deg" : unit}
+                onCommit={(v) => onChange({ [p]: v * factor })}
+              />
+              {flagButton?.(p)}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-gray-600">
+        <label className="flex items-center gap-1">
+          Order of moves
+          <select
+            aria-label="Order of decenter and tilt"
+            value={surface.break_order ?? "decenter_then_tilt"}
+            onChange={(e) =>
+              onChange({
+                break_order: e.target.value as LensSurface["break_order"],
+              })
+            }
+            className="border border-gray-200 rounded text-xs py-0.5"
+          >
+            <option value="decenter_then_tilt">Decenter, then tilt</option>
+            <option value="tilt_then_decenter">Tilt, then decenter</option>
+          </select>
+        </label>
+        {isMirror && (
+          <label className="flex items-center gap-1">
+            Axis after it
+            <select
+              aria-label="Axis after the mirror"
+              title="Where the next thickness is measured along"
+              value={surface.axis_after ?? "return"}
+              onChange={(e) =>
+                onChange({
+                  axis_after: e.target.value as LensSurface["axis_after"],
+                })
+              }
+              className="border border-gray-200 rounded text-xs py-0.5"
+            >
+              <option value="return">Returns to where it was</option>
+              <option value="bend">Follows the reflection</option>
+            </select>
+          </label>
+        )}
+        {!isBreak && !isMirror && isMoved(surface) && (
+          <span className="text-gray-400">
+            The axis after it is the one before it.
+          </span>
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
 export function SurfaceDetails({
   surface,
   row,
   displayUnit,
   onChange,
+  flagButton,
 }: {
   surface: LensSurface;
   row: number;
   displayUnit: LengthUnit;
   onChange: (patch: Patch) => void;
+  /** The button that makes a parameter variable or a pickup. */
+  flagButton?: (param: string) => ReactNode;
 }) {
   const s = LENGTH_UNIT_FACTORS[displayUnit]; // metres per display unit
   const unit = LENGTH_UNIT_LABELS[displayUnit];
@@ -151,11 +259,6 @@ export function SurfaceDetails({
   const toM = (v: number) => v * s;
   const type = surface.surface_type;
   const hasAperture = !["coordinate_break", "component"].includes(type);
-  if (
-    !hasAperture &&
-    !["even_asphere", "odd_asphere", "q_asphere", "toroid"].includes(type)
-  )
-    return null;
 
   // coefficient of r^k: display = SI * s^(k-1)
   const powerScale = (order: (k: number) => number) => (k: number) =>
@@ -514,6 +617,13 @@ export function SurfaceDetails({
           )}
         </fieldset>
       )}
+
+      <Position
+        surface={surface}
+        displayUnit={displayUnit}
+        onChange={onChange}
+        flagButton={flagButton}
+      />
     </div>
   );
 }

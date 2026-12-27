@@ -202,6 +202,22 @@ def _first_order_section(system) -> str:
     return "<h2>First-order properties</h2>" + _kv(rows)
 
 
+def _position_notes(s) -> list[str]:
+    """Tilts and decenters of a row, and where the axis goes after it."""
+    notes = []
+    for axis in "xyz":
+        if shift := getattr(s, f"decenter_{axis}"):
+            notes.append(f"decenter {axis} {_mm(shift)}")
+    for axis in "xyz":
+        if tilt := getattr(s, f"tilt_{axis}"):
+            notes.append(f"tilt {axis} {math.degrees(tilt):.6g}°")
+    if notes and s.break_order == "tilt_then_decenter":
+        notes.append("(tilted first)")
+    if notes and s.axis_after == "bend":
+        notes.append("axis bent")
+    return notes
+
+
 def _prescription_section(lens: LensData) -> str:
     rows = []
     for i, s in enumerate(lens.surfaces):
@@ -217,8 +233,7 @@ def _prescription_section(lens: LensData) -> str:
             extra.extend(terms)
         if s.coating is not None:
             extra.append("coated")
-        if s.decenter_x or s.decenter_y or s.tilt_x or s.tilt_y:
-            extra.append("decentred/tilted")
+        extra += _position_notes(s)
         name = f"{i}{' (stop)' if s.is_stop else ''}"
         rows.append(
             [

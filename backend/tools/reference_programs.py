@@ -111,10 +111,10 @@ def aim_and_trace(trace, infinite, field, obj_z, ep, r_stop, pupil_points, steps
 
     def starter(t):
         if infinite:
-            ax, ay = math.radians(t * fx), math.radians(t * fy)
-            d = np.array(
-                [math.sin(ax) * math.cos(ay), math.sin(ay), math.cos(ax) * math.cos(ay)]
-            )
+            # the angles are those of the direction's projections on the x-z
+            # and y-z planes, as in Kestrova, Optiland and the file formats
+            tx, ty = (math.tan(math.radians(t * v)) for v in (fx, fy))
+            d = np.array([tx, ty, 1.0]) / math.hypot(tx, ty, 1.0)
             return lambda p: (np.array([p[0], p[1], -START]), d)
         obj = np.array([t * fx, t * fy, obj_z])
         return lambda p: (
@@ -216,6 +216,27 @@ def set_odd_aspheres(lens, terms: dict) -> None:
         )
 
 
+def optiland_first_order(lens, y, u, stop: int) -> tuple[dict, float]:
+    """(first-order data, the stop's semi-diameter) from Optiland's paraxial
+    marginal ray (heights, slopes) and chief ray."""
+    r_stop = abs(float(np.ravel(y)[stop]))
+    last = len(lens.surface_group.surfaces) - 2  # the last before the image
+    y_last, u_last = float(np.ravel(y)[last]), float(np.ravel(u)[last])
+    yc, uc = lens.paraxial.chief_ray()
+    image_distance = -y_last / u_last if u_last else None
+    # the chief ray at the paraxial image plane (the image surface may not
+    # lie exactly there)
+    yc_last, uc_last = float(np.ravel(yc)[last]), float(np.ravel(uc)[last])
+    image_height = (
+        abs(yc_last + uc_last * image_distance) if image_distance is not None else None
+    )
+    return {
+        "efl": _num(lens.paraxial.f2()),
+        "image_distance": None if image_distance is None else _num(image_distance),
+        "paraxial_image_height": None if image_height is None else _num(image_height),
+    }, r_stop
+
+
 def optiland_results(zmx: Path, pupil_points, indices, odd_terms=None) -> dict:
     """Optiland reads the file and traces every ray (explicit real rays
     through its surface group), aimed by aim_and_trace."""
@@ -229,23 +250,32 @@ def optiland_results(zmx: Path, pupil_points, indices, odd_terms=None) -> dict:
             lens.updater.set_index(n, i + 1)
     sg = lens.surface_group
     stop = sg.stop_index
-    y, u = lens.paraxial.marginal_ray()
-    r_stop = abs(float(np.ravel(y)[stop]))
-    last = len(sg.surfaces) - 2  # the last surface before the image
-    y_last, u_last = float(np.ravel(y)[last]), float(np.ravel(u)[last])
-    yc, uc = lens.paraxial.chief_ray()
-    image_distance = -y_last / u_last if u_last else None
-    # the chief ray at the paraxial image plane (the image surface may not
-    # lie exactly there)
-    yc_last, uc_last = float(np.ravel(yc)[last]), float(np.ravel(uc)[last])
-    image_height = (
-        abs(yc_last + uc_last * image_distance) if image_distance is not None else None
-    )
+    try:
+        y, u = lens.paraxial.marginal_ray()
+    except Exception as e:
+        # Optiland has no paraxial data for powered surfaces that are tilted
+        # or decentered; with nothing before the stop, the stop is the pupil
+        if type(e).__name__ != "UnsupportedParaxialGeometryError" or stop != 1:
+            raise
+        first_order = None
+        r_stop = float(lens.aperture.value) / 2.0
+        ep = (0.0, r_stop)
+    else:
+        first_order, r_stop = optiland_first_order(lens, y, u, stop)
+        ep = (float(lens.paraxial.EPL()), float(lens.paraxial.EPD()) / 2.0)
 
     obj_z = float(np.ravel(sg.surfaces[0].geometry.cs.z)[0])
     infinite = not math.isfinite(obj_z)
     if infinite:
         obj_z = -START
+
+    def on_surface(surface, k: int) -> np.ndarray:
+        """The recorded point k, of the whole system, in the surface's axes."""
+        cs = surface.geometry.cs
+        at = [float(np.ravel(v[k])[0]) for v in (sg.x, sg.y, sg.z)]
+        origin = [float(np.ravel(v)[0]) for v in (cs.x, cs.y, cs.z)]
+        turn = np.array(cs.get_rotation_matrix(), dtype=float).reshape(3, 3)
+        return (np.subtract(at, origin) @ turn)[:2]
 
     def trace(pt0, dir0):
         rays = RealRays(
@@ -256,31 +286,20 @@ def optiland_results(zmx: Path, pupil_points, indices, odd_terms=None) -> dict:
         skip = 1 if infinite else 0  # an infinite object surface is not traced
         sg.trace(rays, skip=skip)
         # the recorded arrays start at the first traced surface
-        at_stop = np.array(
-            [
-                float(np.ravel(sg.x[stop - skip])[0]),
-                float(np.ravel(sg.y[stop - skip])[0]),
-            ]
-        )
-        image = np.array([float(np.ravel(sg.x[-1])[0]), float(np.ravel(sg.y[-1])[0])])
+        at_stop = on_surface(sg.surfaces[stop], stop - skip)
+        image = on_surface(sg.surfaces[-1], -1)
         if not (np.all(np.isfinite(at_stop)) and np.all(np.isfinite(image))):
             raise RuntimeError("ray failed")
         return at_stop, image
 
-    ep = (float(lens.paraxial.EPL()), float(lens.paraxial.EPD()) / 2.0)
     rays = [
         aim_and_trace(trace, infinite, (f.x, f.y), obj_z, ep, r_stop, pupil_points)
         for f in lens.fields.fields
     ]
     return {
         "version": version("optiland"),
-        "first_order": {
-            "efl": _num(lens.paraxial.f2()),
-            "image_distance": None if image_distance is None else _num(image_distance),
-            "paraxial_image_height": (
-                None if image_height is None else _num(image_height)
-            ),
-        },
+        "first_order": first_order
+        or dict.fromkeys(("efl", "image_distance", "paraxial_image_height")),
         "stop_semi_diameter": _num(r_stop),
         "rays": rays,
     }
@@ -312,7 +331,7 @@ def main() -> None:
         ):
             extra = {}
             if name == "optiland":
-                extra["odd_terms"] = design[lens_id]["odd_terms"]
+                extra["odd_terms"] = design.get(lens_id, {}).get("odd_terms")
             try:
                 out["programs"][name] = run(
                     path, pupil_points, index["lenses"][lens_id]["indices"], **extra

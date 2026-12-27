@@ -87,7 +87,10 @@ def model_glass(n: float, vd: float, at: float = D_LINE) -> str:
     return model_glass_name(nd, vd)
 
 
-def _surface(row: dict, index_at: float = D_LINE) -> LensSurface:
+def _surface(row: dict, index_at: float = D_LINE, unit: float = MM) -> LensSurface:
+    """A row of a lens file, whose lengths are in ``unit``. ``decenter_y`` and
+    ``tilt_x_deg`` (the sign of ``tilt_x``, see OPTICS.md) move the surface by
+    itself; in a row with ``break`` they move the axis."""
     r = row.get("r")
     material = None
     if row.get("mirror"):
@@ -99,19 +102,23 @@ def _surface(row: dict, index_at: float = D_LINE) -> LensSurface:
     even = row.get("even", [])  # A4, A6, ... (mm units, as printed)
     odd = row.get("odd", [])  # A3, A5, ...
     kind = "odd_asphere" if odd else ("even_asphere" if even else "standard")
+    if row.get("break"):
+        kind = "coordinate_break"
     solves = {}
     if row.get("t") is None:  # image distance not printed: paraxial focus
         solves["thickness"] = Solve(kind="marginal_height", target=0.0)
     return LensSurface(
         label=str(row.get("label", "")),
         surface_type=kind,
-        radius=0.0 if r is None else float(r) * MM,
-        thickness=0.0 if row.get("t") is None else float(row["t"]) * MM,
+        radius=0.0 if r is None else float(r) * unit,
+        thickness=0.0 if row.get("t") is None else float(row["t"]) * unit,
         material=material,
         is_stop=bool(row.get("stop", False)),
         conic=float(row.get("k", 0.0)),
-        aspheric_coefficients=[a * MM ** (1 - k) for k, a in zip(range(4, 22, 2), even)],
-        odd_coefficients=[b * MM ** (1 - k) for k, b in zip(range(3, 21, 2), odd)],
+        aspheric_coefficients=[a * unit ** (1 - k) for k, a in zip(range(4, 22, 2), even)],
+        odd_coefficients=[b * unit ** (1 - k) for k, b in zip(range(3, 21, 2), odd)],
+        decenter_y=float(row.get("decenter_y", 0.0)) * unit,
+        tilt_x=math.radians(row.get("tilt_x_deg", 0.0)),
         solves=solves,
     )
 
@@ -119,7 +126,11 @@ def _surface(row: dict, index_at: float = D_LINE) -> LensSurface:
 def build_lens(entry: dict) -> LensData:
     """The lens of a corpus entry: an object at infinity with angle fields
     (``field_deg``), or, with ``object_distance_mm``, a finite object with
-    object-height fields (``object_height_mm``, the full field)."""
+    object-height fields (``object_height_mm``, the full field).
+    ``fields_deg`` lists other angle fields, as (x, y), and ``pupil_xy`` is the
+    size of an elliptical beam against its larger, circular stop. ``unit_mm``
+    is the length that the numbers of a scaled design are in."""
+    unit = entry.get("unit_mm", 1.0) * MM
     wavelengths = [w * 1e-9 for w in entry.get("wavelengths_nm", [486.1327, 587.5618, 656.2725])]
     # the line the printed indices (and so the stated first-order values)
     # refer to; "nd" in a lens file holds the index at this line
@@ -132,9 +143,16 @@ def build_lens(entry: dict) -> LensData:
         half = 0.0
         fields = [FieldPoint(y=f * height) for f in (0.0, 0.7071, 1.0)]
     else:
-        field_deg = zoom["field_deg"][0] if zoom else entry["field_deg"]
-        half = math.radians(field_deg)
-        fields = [FieldPoint(y=math.atan(f * math.tan(half))) for f in (0.0, 0.7071, 1.0)]
+        if "fields_deg" in entry:
+            kx, ky = (1.0 - v for v in entry.get("pupil_xy", (1.0, 1.0)))
+            fields = [
+                FieldPoint(x=math.radians(x), y=math.radians(y), vux=kx, vlx=kx, vuy=ky, vly=ky)
+                for x, y in entry["fields_deg"]
+            ]
+            half = max(math.hypot(f.x, f.y) for f in fields)
+        else:
+            half = math.radians(zoom["field_deg"][0] if zoom else entry["field_deg"])
+            fields = [FieldPoint(y=math.atan(f * math.tan(half))) for f in (0.0, 0.7071, 1.0)]
     rows: list[ZoomRow] = []
     if zoom:
         for row_no, values in zoom["spacings"].items():
@@ -150,7 +168,7 @@ def build_lens(entry: dict) -> LensData:
     lens = ld.resolve(
         LensData(
             name=entry["name"],
-            surfaces=[_surface(r, index_at) for r in entry["surfaces"]],
+            surfaces=[_surface(r, index_at, unit) for r in entry["surfaces"]],
             object_distance=entry["object_distance_mm"] * MM if finite else None,
             object_height=height if finite else 0.0,
             field_angle=half,

@@ -49,6 +49,7 @@ from pydantic import (
 )
 
 from . import raytrace as rt
+from .base import SurfacePlacement
 from .coating_spec import CoatingSpec
 from .advanced_surfaces import (
     AsphericSurface,
@@ -60,6 +61,7 @@ from .advanced_surfaces import (
     XYPolynomialSurface,
     ZernikeSurface,
 )
+from .placement import surface_frame
 from .models import (
     AnalysisSettings,
     ApertureStop,
@@ -160,6 +162,11 @@ PARAMETERS: dict[str, tuple[str, ...]] = {
     "coordinate_break": ("thickness",) + _CB_PARAMS,
     "component": ("thickness",),
 }
+# every surface can be tilted and decentered, as a coordinate break is
+PARAMETERS = {
+    kind: names if kind == "coordinate_break" else names + _CB_PARAMS
+    for kind, names in PARAMETERS.items()
+}
 
 
 class Solve(BaseModel):
@@ -259,13 +266,27 @@ class LensSurface(BaseModel):
     ideal_lens_glass: str = Field(
         default="N-BK7", description="Glass giving a paraxial lens its dispersion"
     )
-    decenter_x: float = 0.0
+    decenter_x: float = Field(
+        default=0.0,
+        description="Decenter of the surface alone or, on a coordinate break, "
+        "of everything after it (m)",
+    )
     decenter_y: float = 0.0
     decenter_z: float = 0.0
-    tilt_x: float = 0.0
+    tilt_x: float = Field(
+        default=0.0,
+        description="Tilt of the surface alone or, on a coordinate break, of "
+        "everything after it (rad), about x, then y, then z",
+    )
     tilt_y: float = 0.0
     tilt_z: float = 0.0
     break_order: str = "decenter_then_tilt"
+    axis_after: Literal["return", "bend"] = Field(
+        default="return",
+        description="How the axis goes on after a surface that is tilted or "
+        "decentered: as if it had not been (return), or along its reflection "
+        "at the mirror (bend; mirrors only)",
+    )
     component: Optional[dict[str, Any]] = Field(
         default=None,
         description="Engine component for surface types without a native row (surface_type 'component')",
@@ -324,6 +345,12 @@ class LensSurface(BaseModel):
             raise ValueError("The aperture stop must be circular")
         if self.material is not None and self.material.lower() == "air":
             self.material = None
+        if self.axis_after == "bend" and self.material != "MIRROR":
+            raise ValueError(
+                "Only a mirror can bend the axis: after any other surface it "
+                "returns (axis_after 'return') or, with a coordinate break, "
+                "stays tilted"
+            )
         if self.material is not None:
             from .glass_library import expand
 
@@ -1171,6 +1198,31 @@ def _object(lens: LensData) -> tuple[float, float]:
     return lens.object_distance, lens.object_height
 
 
+def placement_of(s: LensSurface) -> Optional[SurfacePlacement]:
+    """The tilts and decenters a surface has by itself (None without any,
+    and for a coordinate break, whose are those of the axis)."""
+    given = {name: getattr(s, name) for name in _CB_PARAMS}
+    if s.surface_type == "coordinate_break" or not any(given.values()):
+        return None
+    return SurfacePlacement(**given, order=s.break_order, bend=s.axis_after == "bend")
+
+
+def axial_shift(s: LensSurface) -> float:
+    """How far a surface moves everything after it along the axis, beside its
+    thickness: a mirror that bends the axis takes its z decenter along."""
+    p = placement_of(s)
+    return p.decenter_z if p is not None and p.bend else 0.0
+
+
+def vertex_positions(lens: LensData) -> list[float]:
+    """Where the axis reaches each surface, before the surface's own decenter,
+    and the image: the running sum of the thicknesses."""
+    zs = [lens.first_surface_position]
+    for s in lens.surfaces:
+        zs.append(zs[-1] + axial_shift(s) + s.thickness)
+    return zs
+
+
 _NEW_SHAPES = ("q_asphere", "toroid", "zernike", "xy_polynomial", "diffractive")
 
 
@@ -1372,12 +1424,7 @@ def _build_rows(
     """
     surfaces = lens.surfaces
     n = len(surfaces)
-    zs = []
-    z = lens.first_surface_position
-    for s in surfaces:
-        zs.append(z)
-        z += s.thickness
-    image_z = z
+    *zs, image_z = vertex_positions(lens)
     stop = lens.stop_index
 
     def semi_of(i: int) -> Optional[float]:
@@ -1530,6 +1577,8 @@ def _build_rows(
             and s.thickness * direction > 0
             and not _has_aperture_extras(s)
             and not _has_aperture_extras(nxt)
+            and placement_of(s) is None
+            and placement_of(nxt) is None
         )
         if pair:
             assert nxt is not None
@@ -1634,6 +1683,11 @@ def _build_rows(
         if _has_aperture_extras(surfaces[i]):
             comps[k] = comps[k].model_copy(update=_aperture_fields(surfaces[i]))
             comps[k]._figure = surfaces[i]._figure
+        placed = placement_of(surfaces[i])
+        if placed is not None:
+            figure = comps[k]._figure
+            comps[k] = comps[k].model_copy(update={"placement": placed})
+            comps[k]._figure = figure
 
     obj_dist, obj_height = _object(lens)
     z0 = lens.first_surface_position
@@ -1659,11 +1713,15 @@ def _build_rows(
         if seq.surfaces[seq.stop_index].label != labels[stop]:
             k = owner[stop]
             back_of_pair = labels[stop].endswith(".back")
+            offset = _stop_plane_offset(surfaces[stop], stop_semi, back_of_pair)
+            placed = placement_of(surfaces[stop])
+            if placed is not None:  # the aperture moves with its surface
+                placed = placed.model_copy(update={"bend": False, "pivot": offset})
             ap = ApertureStop(
                 id=_unique(f"{labels[stop].split('.')[0]}_stop", used),
-                position=zs[stop]
-                + _stop_plane_offset(surfaces[stop], stop_semi, back_of_pair),
+                position=zs[stop] + offset,
                 diameter=2 * stop_semi,
+                placement=placed,
             )
             comps.insert(k + 1 if back_of_pair else k, ap)
             labels[stop] = ap.id
@@ -1797,9 +1855,7 @@ def _solve(lens: LensData, i: int, param: str, solve: Solve) -> float:
     fo = rt.first_order(system, seq=seq)
     ray = fo.chief if solve.kind.startswith("chief") else fo.marginal
     if param == "thickness":
-        zs = np.cumsum(
-            [lens.first_surface_position] + [s.thickness for s in lens.surfaces]
-        )
+        start = vertex_positions(lens)[i] + axial_shift(lens.surfaces[i])
         k = None
         for j in range(i, -1, -1):
             k = _seq_index(seq, labels, j)
@@ -1807,10 +1863,10 @@ def _solve(lens: LensData, i: int, param: str, solve: Solve) -> float:
                 break
         if k is None:  # before the first sequence surface: object-space ray
             u = ray.u_before[0]
-            y = ray.y[0] + (zs[i] - seq.surfaces[0].z) * u
+            y = ray.y[0] + (start - seq.surfaces[0].z) * u
         else:
             u = ray.u_after[k]
-            y = ray.y[k] + (zs[i] - seq.surfaces[k].z) * u
+            y = ray.y[k] + (start - seq.surfaces[k].z) * u
         if abs(u) < 1e-15:
             raise ValueError(
                 f"Surface {i}: the {solve.kind.split('_')[0]} ray is parallel to the axis, "
@@ -2082,6 +2138,21 @@ def _row_from_shaped(c, medium: Optional[str]) -> LensSurface:
     )
 
 
+def _place_row(row: LensSurface, p: SurfacePlacement) -> None:
+    """Give a row a component's tilts and decenters."""
+    for name in _CB_PARAMS:
+        setattr(row, name, getattr(p, name))
+    row.break_order = p.order
+    row.axis_after = "bend" if p.bend else "return"
+    if p.pivot:
+        # turned about a point before it: the row turns about its own vertex
+        moved, turn = surface_frame(p)
+        along = np.array([0.0, 0.0, p.pivot])
+        shift = moved + turn @ along - along
+        row.decenter_x, row.decenter_y, row.decenter_z = (float(v) for v in shift)
+        row.break_order = "decenter_then_tilt"
+
+
 def from_system(system: OpticalSystem) -> LensData:
     """The surface-by-surface prescription of an existing system."""
     comps = rt.ordered_components(system)
@@ -2257,9 +2328,19 @@ def from_system(system: OpticalSystem) -> LensData:
             material = getattr(c, "material", None)
             if material is not None:
                 medium = None if str(material).lower() == "air" else material
-    for k in range(len(rows) - 1):
-        rows[k].thickness = zs[k + 1] - zs[k]
-    rows[-1].thickness = system.image_plane.position - zs[-1]
+    at = 0
+    for c in comps:
+        if c.placement is not None:
+            if isinstance(c, ThickLens):
+                raise ValueError(
+                    f"{c.id}: an element tilted by itself has no rows; use "
+                    "surfaces or coordinate breaks"
+                )
+            _place_row(rows[at], c.placement)
+        at += 2 if isinstance(c, ThickLens) else 1
+    for k, r in enumerate(rows):
+        after = zs[k + 1] if k + 1 < len(zs) else system.image_plane.position
+        r.thickness = after - zs[k] - axial_shift(r)
     # mark the stop the engine uses
     k = 0
     stop_row = None

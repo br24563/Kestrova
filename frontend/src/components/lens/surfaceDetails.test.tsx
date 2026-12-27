@@ -2,7 +2,12 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { SurfaceDetails } from "./SurfaceDetails";
 import { LensDataEditor } from "./LensDataEditor";
-import { newSurface } from "./lensEdit";
+import {
+  newSurface,
+  setMaterial,
+  setSurfaceType,
+  SURFACE_PARAMETERS,
+} from "./lensEdit";
 import type { LensData, LensSurface, OpticalSystem } from "../../types";
 
 afterEach(cleanup);
@@ -135,6 +140,73 @@ describe("SurfaceDetails", () => {
   });
 });
 
+describe("the position of a surface", () => {
+  it("edits its decenters in lens units and its tilts in degrees", () => {
+    const onChange = renderDetails({ decenter_y: 0.002, tilt_x: Math.PI / 6 });
+    const value = (label: string) =>
+      (screen.getByLabelText(label) as HTMLInputElement).value;
+    expect(value("Decenter y")).toBe("2");
+    expect(value("Tilt x")).toBe("30");
+    commit("Decenter x", "-1.5");
+    expect(onChange.mock.calls[0][0].decenter_x).toBeCloseTo(-0.0015);
+    commit("Tilt z", "90");
+    expect(onChange.mock.calls[1][0].tilt_z).toBeCloseTo(Math.PI / 2);
+    fireEvent.change(screen.getByLabelText("Order of decenter and tilt"), {
+      target: { value: "tilt_then_decenter" },
+    });
+    expect(onChange).toHaveBeenLastCalledWith({
+      break_order: "tilt_then_decenter",
+    });
+  });
+
+  it("lets only a mirror turn the axis", () => {
+    renderDetails({ tilt_x: 0.1, material: "N-BK7" });
+    expect(screen.queryByLabelText("Axis after the mirror")).toBeNull();
+    cleanup();
+    const onChange = renderDetails({ tilt_x: 0.1, material: "MIRROR" });
+    fireEvent.change(screen.getByLabelText("Axis after the mirror"), {
+      target: { value: "bend" },
+    });
+    expect(onChange).toHaveBeenCalledWith({ axis_after: "bend" });
+    cleanup();
+    renderDetails({ surface_type: "coordinate_break", tilt_x: 0.1 });
+    expect(screen.getByLabelText("Tilt x")).toBeTruthy();
+    expect(screen.queryByLabelText("Axis after the mirror")).toBeNull();
+  });
+
+  it("returns the axis when a mirror becomes glass", () => {
+    const mirror: LensSurface = {
+      ...newSurface(),
+      material: "MIRROR",
+      tilt_x: 0.5,
+      axis_after: "bend",
+    };
+    expect(setMaterial(mirror, "MIRROR").axis_after).toBe("bend");
+    const glass = setMaterial(mirror, "N-BK7");
+    expect(glass.axis_after).toBe("return");
+    expect(glass.tilt_x).toBe(0.5);
+  });
+
+  it("keeps tilts between surface types, but not to or from a break", () => {
+    const s: LensSurface = {
+      ...newSurface(),
+      tilt_x: 0.5,
+      variables: ["tilt_x", "radius", "thickness"],
+      pickups: { decenter_y: { source: 0, scale: 1, offset: 0 } },
+    };
+    const asphere = setSurfaceType(s, "even_asphere");
+    expect(asphere.tilt_x).toBe(0.5);
+    expect(asphere.variables).toEqual(["tilt_x", "radius", "thickness"]);
+    const br = setSurfaceType(s, "coordinate_break");
+    expect(br.tilt_x).toBe(0);
+    expect(br.variables).toEqual(["thickness"]);
+    expect(br.pickups).toEqual({});
+    const back = setSurfaceType({ ...br, tilt_y: 1 }, "standard");
+    expect(back.tilt_y).toBe(0);
+    expect(SURFACE_PARAMETERS.toroid).toContain("tilt_x");
+  });
+});
+
 describe("surface types in the editor", () => {
   const system: OpticalSystem = {
     components: [],
@@ -194,5 +266,24 @@ describe("surface types in the editor", () => {
     expect(screen.getByTestId("surface-details").textContent).toContain(
       "Surface 0 details",
     );
+  });
+
+  it("makes a tilt a variable from the details", () => {
+    const onChange = vi.fn();
+    render(
+      <LensDataEditor
+        lens={lens}
+        system={system}
+        displayUnit="mm"
+        dirty={false}
+        onChange={onChange}
+        onResolved={vi.fn()}
+        onImported={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByText("STO")[0]);
+    fireEvent.click(screen.getByLabelText("Tilt x flag, surface 0"));
+    fireEvent.click(screen.getByLabelText("Variable"));
+    expect(onChange.mock.calls[0][0].surfaces[0].variables).toEqual(["tilt_x"]);
   });
 });

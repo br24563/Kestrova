@@ -10,9 +10,28 @@ corpus: #1 (US 5,000,548), #3 (US 5,808,804), #4 (US 4,213,674), #5
   (100.000) do not follow from its Table I. The scanned table matches the
   transcription, FIG. 1 confirms the light path, and an independent paraxial
   trace gives 235.768 and 70.045, as Kestrova does.
-- #2 (US 4,265,510): each mirror's tilt and decenter is measured from the
-  primary's axis, which needs decenter-and-return surfaces (ROADMAP.md, B1),
-  and its entrance pupil is an off-axis ellipse.
+
+Added later: #2 (US 4,265,510, System 10), when surfaces could be tilted and
+decentered by themselves. Its table's columns are lost in the text, and the
+PDF was not consulted. They were settled as follows; the lens file's notes have
+the details.
+
+- **By the patent's own words.** The tilts are the values printed with a degree
+  sign, the decenters the rest. The footnotes give the signs, the order
+  (decenter before tilt) and that both are measured from the primary's axis.
+- **By the image.** Of all ways to give the three tilts and the three
+  decenters to the secondary, the tertiary and the focal plane, with either
+  sign of each and of the field (288), the printed order and signs give the
+  smallest blur, 214 microradians; the next best gives 303
+  (`tests/test_reference_tilts.py`). System 30, read by the same rules, gives
+  40 on average and 57 at worst, where the patent claims 50 to 100.
+- **What remains uncertain.** The patent states no image quality for System 10
+  and no first-order value that can be computed to its printed digits (f = 1 is
+  not the paraxial focal length on the primary's axis, 0.933), so nothing
+  independent confirms the numbers digit by digit. The exact plane of the
+  entrance pupil is not stated. The table interchanges the words horizontal and
+  vertical for the field and the aperture; the text settles them.
+- The elliptical aperture is a circular stop with vignetting factors.
 
 These are candidate lenses to add to the validation corpus (`tests/corpus/lenses/`).
 Every candidate was checked on its Google Patents full-text page in December 2026.

@@ -5,7 +5,8 @@ Each ThickLens becomes a closed solid of revolution (front surface, back
 surface, cylindrical edge); a curved or flat Mirror becomes its reflecting
 surface only (the model has no substrate thickness). Ideal thin lenses have
 no physical shape and are skipped. Coordinates are in millimetres with z
-along the optical axis.
+along the first surface's axis; an element behind a coordinate break, or
+tilted or decentered by itself, stands where the ray trace has it.
 """
 
 import math
@@ -13,6 +14,7 @@ import math
 import numpy as np
 
 from .mesh import Mesh, Triangle, Vertex
+from ..raytrace import build_sequence
 from ..models import OpticalSystem, ThickLens, ThinLens, Mirror
 
 
@@ -107,7 +109,37 @@ def system_meshes(system: OpticalSystem, rings: int = 16, segments: int = 64):
             skipped.append((comp.id, "ideal thin lens has no physical shape"))
         else:
             skipped.append((comp.id, f"no mesh generator for {comp.type}"))
+    frames = _frames(system)
+    if frames:
+        at = {c.id: c.position * mm for c in system.components}
+        meshes = [_stood(m, at[m.name], *frames[m.name]) for m in meshes]
     return meshes, skipped
+
+
+def _frames(system: OpticalSystem) -> dict:
+    """{component id: (vertex in mm, rotation) of its first surface} where
+    something moves the axis or an element."""
+    if not any(
+        c.placement is not None or c.type == "coordinate_break"
+        for c in system.components
+    ):
+        return {}
+    out: dict = {}
+    for s in build_sequence(system).surfaces:
+        out.setdefault(s.component_id, (s.origin * 1000.0, s.rotation))
+    return out
+
+
+def _stood(mesh: Mesh, z0: float, origin: np.ndarray, turn: np.ndarray) -> Mesh:
+    """The mesh of an element drawn on the z axis from z0, in its frame."""
+
+    def moved(v: Vertex) -> Vertex:
+        return Vertex(*(float(q) for q in origin + turn @ [v.x, v.y, v.z - z0]))
+
+    out = Mesh(name=mesh.name)
+    for t in mesh.triangles:
+        out.add_triangle(Triangle(moved(t.v0), moved(t.v1), moved(t.v2)))
+    return out
 
 
 def merge_meshes(meshes, name: str = "System") -> Mesh:

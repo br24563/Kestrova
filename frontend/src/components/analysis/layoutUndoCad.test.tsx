@@ -8,7 +8,7 @@ import {
   renderHook,
   act,
 } from "@testing-library/react";
-import { LensLayoutPanel, project } from "./LensLayoutPanel";
+import { LensLayoutPanel, placed, project } from "./LensLayoutPanel";
 import { LensDataEditor } from "../lens/LensDataEditor";
 import { newSurface } from "../lens/lensEdit";
 import { useHistory } from "../../hooks/useHistory";
@@ -106,6 +106,60 @@ describe("LensLayoutPanel", () => {
     expect(v).toBeCloseTo(2);
     const [, v2] = project([0, 2, 0], 0, Math.PI / 2);
     expect(v2).toBeCloseTo(0);
+  });
+
+  it("draws an element, the stop and the image where their frames put them", async () => {
+    // turned by 90 degrees about x (z -> -y) and moved 50 mm along z
+    const rotation = [
+      [1, 0, 0],
+      [0, 0, -1],
+      [0, 1, 0],
+    ];
+    const origin: [number, number, number] = [0, 0, 0.05];
+    expect(placed([1, 2, 3], { origin, rotation })).toEqual([1, -3, 2.05]);
+    expect(placed([1, 2, 3])).toEqual([1, 2, 3]);
+    const folded = {
+      ...layout,
+      elements: [{ ...layout.elements[0], frame: { origin, rotation } }],
+      rays: [
+        {
+          field: 0,
+          pupil: [0, 0],
+          points: [
+            [0, 0, -0.01],
+            [0, 0, 0.05],
+            [0, -0.05, 0.05],
+          ],
+        },
+      ],
+      image: {
+        z: 0.1,
+        half_height: 0.002,
+        frame: { origin: [0, -0.05, 0.05], rotation },
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(folded)));
+    render(<LensLayoutPanel lens={lens} displayUnit="mm" />);
+    const svg = await screen.findByTestId("layout-svg");
+    const points = (el: Element) =>
+      el
+        .getAttribute("points")!
+        .split(" ")
+        .map((p) => p.split(",").map(Number));
+    const lines = svg.querySelectorAll("polyline");
+    const ray = points(lines[0]);
+    const image = points(lines[lines.length - 1]);
+    // the image lies across the ray's end, square to it
+    expect(image[0][1]).toBeCloseTo(image[1][1]);
+    expect(image[0][1]).toBeCloseTo(ray[2][1], 0);
+    expect((image[0][0] + image[1][0]) / 2).toBeCloseTo(ray[2][0], 0);
+    // and the element is as wide as it was high
+    const outline = points(svg.querySelector("polygon")!);
+    const span = (k: number) =>
+      Math.max(...outline.map((p) => p[k])) -
+      Math.min(...outline.map((p) => p[k]));
+    expect(span(0) / span(1)).toBeCloseTo(0.021 / 0.005, 1);
+    expect(screen.getByTestId("lens-layout").textContent).not.toContain("long");
   });
 
   it("draws the section, then asks for the ring in 3D", async () => {

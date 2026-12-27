@@ -27,6 +27,7 @@ FAILED = {
     "us4190324-ex1": 0,
     "us4213674-ex1": 10,
     "us4217034-ex1": 10,
+    "us4265510-sys10": 0,
     "us4286844-tab1": 74,  # both off-axis fields, chief ray included
     "us4707085-ex1": 0,
     "us4787724-ex1": 52,

@@ -32,7 +32,9 @@ import math
 from html import escape
 from typing import Optional
 
-from ..lens_data import LensData, LensSurface
+from ..lens_data import LensData, LensSurface, placement_of
+from ..placement import angles
+from .cad_export import vertex_frames
 
 
 def _glass_elements(lens: LensData) -> list[tuple[int, int]]:
@@ -188,6 +190,25 @@ def _coating_text(surface: LensSurface) -> str:
     return f"{len(layers)}-layer AR ({', '.join(names)})" if layers else "coated"
 
 
+def _against_front(lens: LensData, i: int, j: int) -> tuple[Optional[str], float]:
+    """(how the back surface j stands to the front one i where the two do not
+    share an axis, in the front's own axes; the distance along that axis)."""
+    if not any(
+        s.surface_type == "coordinate_break" or placement_of(s) is not None
+        for s in lens.surfaces[i : j + 1]
+    ):
+        return None, lens.surfaces[i].thickness
+    frames = vertex_frames(lens)
+    (at, turn), (at_back, turn_back) = frames[i], frames[j]
+    x, y, z = (float(v) for v in (at_back - at) @ turn)
+    tilts = [math.degrees(a) for a in angles(turn.T @ turn_back)[:2]]
+    shown = [
+        f"decenter {n} {v * 1e3:.4f}" for n, v in (("x", x), ("y", y)) if abs(v) > 1e-9
+    ]
+    shown += [f"tilt {n} {a:.4f}°" for n, a in zip("xy", tilts) if abs(a) > 1e-6]
+    return ", ".join(shown) or None, z
+
+
 def element_drawings(
     lens: LensData,
     tolerances: Optional[list] = None,
@@ -227,7 +248,7 @@ def element_drawings(
         if clear <= 0:
             continue
         outer = clear + edge_margin
-        ct = front.thickness
+        moved, ct = _against_front(lens, i, j)
         edge = ct - _sag(front, outer / 2) + _sag(back, outer / 2)
         element_tilt = tix.get(("BTX", "element", i)) or tix.get(("BTY", "element", i))
 
@@ -273,6 +294,8 @@ def element_drawings(
         ]
         left = surface_rows(front, i, True)
         right = surface_rows(back, j, False)
+        if moved:
+            right.insert(2, ("Against the left surface", moved))
         svg = _svg(front, back, ct, outer, clear)
         out.append(
             {

@@ -233,7 +233,10 @@ axis. `/api/analyze/imaging` also takes `polychromatic`.
 ...] }], "rays": [{ "field", "pupil": [px, py], "points": [[x, y, z],
 ...] }], "fields", "stop": { "z", "semi_diameter" }, "image": { "z",
 "half_height" }, "warnings" }`: element outlines (meridional section, m)
-and exact rays through every surface. `/api/lens/export` also takes
+and exact rays through every surface. An element, the stop or the image that
+is tilted or off the z axis also has `"frame": { "origin": [x, y, z],
+"rotation": [[...], [...], [...]] }`: a point p of the element is at
+origin + rotation p. `/api/lens/export` also takes
 `"format": "step" | "igs"` (with `edge_margin`, default 0.001 m, and
 `mirror_thickness`, default D/8): the elements as STEP AP214 solids or
 IGES surfaces of revolution, in mm.
@@ -793,7 +796,8 @@ A prompt it cannot read is a 400 whose `detail` lists examples.
 
 Commands (`backend/ai/lens_commands.py`; surfaces from 0, metres,
 radians): `set_parameter {surface, parameter, value}`, `set_material
-{surface, material}` (null = air, `"MIRROR"`), `insert_surface {index,
+{surface, material}` (null = air, `"MIRROR"`), `set_axis {surface, axis}`
+(`"bend"` or `"return"`, after a tilted mirror), `insert_surface {index,
 radius, thickness, material}`, `delete_surface {surface}`, `vary
 {surface, parameter, on}`, `set_system {object_distance,
 object_at_infinity, object_height, field_angle, entrance_pupil_diameter,

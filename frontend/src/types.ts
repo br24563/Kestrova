@@ -435,7 +435,10 @@ export interface LensSurface {
   tilt_x?: number;
   tilt_y?: number;
   tilt_z?: number;
-  break_order?: string;
+  break_order?: "decenter_then_tilt" | "tilt_then_decenter";
+  /** The axis after a tilted or decentered surface: as it was before, or,
+   * for a mirror, along the reflected axis. */
+  axis_after?: "return" | "bend";
   component?: Record<string, unknown> | null;
   variables: string[];
   solves: Record<string, Solve>;

@@ -38,6 +38,7 @@ print(lens.efl * 1e3, "mm, F/", lens.f_number)
 | `lens[i]`, `lens.surfaces` | Surface rows. They are editable: `lens[2].material = "N-SF5"`. |
 | `lens.get(i, name)`, `lens.set(i, name, value)` | Read or change a parameter: radius, curvature, thickness, conic, A4…, decenter_x, tilt_x, … |
 | `lens.set_material(i, glass)` | Set the medium after surface `i` (`None` for air). |
+| `lens.set_axis(i, axis)` | Where the axis goes after a tilted mirror: `"bend"` follows the reflection, `"return"` goes on as before. A tilt or decenter (`lens.set(i, "tilt_x", 0.1)`, in radians or metres) moves surface `i` alone. |
 | `lens.vary(i, name, on=True)`, `lens.variables()` | Make a parameter an optimisation variable, or read the current variables. |
 | `lens.first_order()` | EFL, BFL, F-number, working F-number, image position and height, magnification, pupils, NA. |
 | `lens.efl`, `lens.bfl`, `lens.f_number` | Shortcuts. |

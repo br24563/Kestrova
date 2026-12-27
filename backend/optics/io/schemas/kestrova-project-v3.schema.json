@@ -443,6 +443,16 @@
           "title": "Aspheric Coefficients",
           "type": "array"
         },
+        "axis_after": {
+          "default": "return",
+          "description": "How the axis goes on after a surface that is tilted or decentered: as if it had not been (return), or along its reflection at the mirror (bend; mirrors only)",
+          "enum": [
+            "return",
+            "bend"
+          ],
+          "title": "Axis After",
+          "type": "string"
+        },
         "break_order": {
           "default": "decenter_then_tilt",
           "title": "Break Order",
@@ -481,6 +491,7 @@
         },
         "decenter_x": {
           "default": 0.0,
+          "description": "Decenter of the surface alone or, on a coordinate break, of everything after it (m)",
           "title": "Decenter X",
           "type": "number"
         },
@@ -682,6 +693,7 @@
         },
         "tilt_x": {
           "default": 0.0,
+          "description": "Tilt of the surface alone or, on a coordinate break, of everything after it (rad), about x, then y, then z",
           "title": "Tilt X",
           "type": "number"
         },

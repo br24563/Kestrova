@@ -102,7 +102,17 @@ generate its snapshot. The format also takes:
   another line than d;
 - `"group_efl:A-B"`, `"group_power_ratio:A-B"`, `"image_distance"`,
   `"petzval_sum_f"`, `"total_track_air"` and the other quantities listed
-  in `tests.corpus.stated_quantity`.
+  in `tests.corpus.stated_quantity`;
+- `"decenter_y"` and `"tilt_x_deg"` for a surface moved by itself, and
+  `"break": true` for a coordinate break; `"unit_mm"` for a table scaled to
+  a focal length of 1; `"fields_deg"` for a list of (x, y) fields; and
+  `"pupil_xy"` for an elliptical beam.
+
+One lens has no stated value to check, the off-axis US 4,265,510 (its patent
+gives a focal length of 1 and an F-number, for mirrors used far off their
+axis). Its transcription is guarded by `test_reference_tilts.py` instead: of
+all the ways to read the table's lost columns, the one used gives clearly the
+sharpest image.
 
 `tests/corpus/CANDIDATES.md` lists the expired patents considered for
 the corpus and why some were left out.
@@ -206,6 +216,7 @@ with `--targets` its cost with ray, Zernike and MTF targets in the merit.
 | Tolerancing irregularity | Peak to valley, RMS and no power of both shapes; the wavefront of a plate at the stop, (n − 1) times the sag, and of a mirror, twice, in closed form; every type of surface by both tracers and Fermat's principle; the worst direction, inverse limits along every direction; the estimate against exact builds; zoom positions against runs on each alone; the MTF against Optiland (1e-4) | `test_irregularity`, `test_tolerance_pairs`, `test_reference_tolerances` |
 | Tolerancing centring | A decentered sphere undone by a tilt about its center, the third-order coma of a decentered thin element and of two that cancel, a tilted image plane and a mirror by itself, in closed form; the settings of random builds, free and at their limits, against a direct search on traced lenses; two compensators that do the same, and one that does nothing; the fields on all sides; the estimate against exact builds for four metrics; zoom positions; serial and parallel runs identical; settings, wavefront and MTF against Optiland | `test_tolerance_centring`, `test_reference_tolerances` |
 | Polarization and coatings | Fresnel equations, the quarter-wave AR layer, ideal mirror phases | `test_polarization_trace`, `test_coatings` |
+| Tilted and decentered surfaces | The same system written with coordinate breaks, in rays, tolerancing, every analysis and both file formats; a fold mirror, a tilted plate, a sphere tilted about its center and an off-axis paraboloid in closed form; ray-optics and Optiland by their own API (1e-10 mm) | `test_tilted_surfaces`, `test_reference_tilts` |
 | Environment and ghosts | The Edlén / Birch-Downs air index, a singlet's thermal focal shift, a plate's ghost focus 2t/n before the image | `test_environment_ghost_beam` |
 | Gaussian beams | S. A. Self's thin-lens waist formulas | `test_environment_ghost_beam` |
 | Aperture | F-number and NA against closed forms of an ideal lens, a single surface into glass and a telecentric object; held while optimizing and zooming; both file formats | `test_aperture_kinds` |

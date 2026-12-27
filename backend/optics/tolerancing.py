@@ -124,6 +124,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from . import _fasttrace
 from . import raytrace as rt
+from .base import SurfacePlacement
 from .fields import (
     gaussian_pupil,
     pupil_samples,
@@ -136,15 +137,18 @@ from .lens_data import (
     SHAPED_TYPES,
     LensData,
     LensSurface,
+    _CB_PARAMS,
     _build,
     _merit_system,
     _seq_index,
     _stop_semi,
     check_surface,
     configured,
+    placement_of,
     resolve,
     with_pupil_diameter,
 )
+from .placement import angles, axis_frame, surface_frame
 from .materials import parse_perturbed_glass, perturbed_glass_name
 from .models import FieldPoint
 from .mtf_analysis import PupilBlocked
@@ -524,6 +528,54 @@ def _break(**kw) -> LensSurface:
     return LensSurface(label="tol", surface_type="coordinate_break", **kw)
 
 
+def _axis_through(rows: Sequence[LensSurface]) -> tuple[np.ndarray, np.ndarray]:
+    """The axis at the last of these rows, behind it but before its
+    thickness, in the frame of the axis at the first: (origin, rotation)."""
+    origin, turn = np.zeros(3), np.eye(3)
+    for k, s in enumerate(rows):
+        if s.surface_type == "coordinate_break":
+            given = SurfacePlacement(
+                **{name: getattr(s, name) for name in _CB_PARAMS}, order=s.break_order
+            )
+            step = surface_frame(given)
+        else:
+            placed = placement_of(s)
+            step = (np.zeros(3), np.eye(3)) if placed is None else axis_frame(placed)
+        origin, turn = origin + turn @ step[0], turn @ step[1]
+        if k < len(rows) - 1:
+            origin = origin + turn @ np.array([0.0, 0.0, s.thickness])
+    return origin, turn
+
+
+def _breaks_of_moved(
+    rows: Sequence[LensSurface], placed: Optional[SurfacePlacement], error: dict
+) -> tuple[LensSurface, LensSurface]:
+    """
+    The breaks before and after a group with coordinate breaks in it, or
+    surfaces that are tilted or decentered by themselves. The group moves as one about the vertex of its
+    first surface, whose placement is given, and along that surface's own
+    axes, as it does where breaks place the surfaces; the axis behind the
+    group stays where it was, whatever mirrors in the group do to it.
+    """
+    shift = np.array([error.get("decenter_x", 0.0), error.get("decenter_y", 0.0), 0.0])
+    turn = rt._rotation(error.get("tilt_x", 0.0), error.get("tilt_y", 0.0), 0.0)
+    at, own = np.zeros(3), np.eye(3)
+    if placed is not None:
+        at, own = surface_frame(placed)
+    # the move in the frame of the axis at the first surface, and its inverse
+    # in that of the axis behind the last
+    turned = own @ turn @ own.T
+    moved = at + own @ shift - turned @ at
+    behind, onward = _axis_through(rows)
+    back = onward.T @ (turned.T @ (behind - moved) - behind)
+
+    def as_break(origin: np.ndarray, turn: np.ndarray) -> LensSurface:
+        values = [*origin, *angles(turn)]
+        return _break(**{n: float(v) for n, v in zip(_CB_PARAMS, values)})
+
+    return as_break(moved, turned), as_break(back, onward.T @ turned.T @ onward)
+
+
 def apply(
     lens: LensData,
     tolerances: list[tuple[Tolerance, float]],
@@ -620,6 +672,19 @@ def _applied(
         dx, dy = g.get("decenter_x", 0.0), g.get("decenter_y", 0.0)
         tx, ty = g.get("tilt_x", 0.0), g.get("tilt_y", 0.0)
         p_in = next(k for k, r in enumerate(rows) if r is start[i])
+        if any(
+            placement_of(r) is not None or r.surface_type == "coordinate_break"
+            for r in lens.surfaces[i : j + 1]
+        ):
+            p_end = next(k for k, r in enumerate(rows) if r is end[j])
+            enter, leave = _breaks_of_moved(
+                rows[p_in : p_end + 1], placement_of(lens.surfaces[i]), g
+            )
+            leave.thickness, rows[p_end].thickness = rows[p_end].thickness, 0.0
+            rows.insert(p_end + 1, leave)
+            rows.insert(p_in, enter)
+            start[i], end[j] = enter, leave
+            continue
         cb_in = _break(decenter_x=dx, decenter_y=dy, tilt_x=tx, tilt_y=ty)
         rows.insert(p_in, cb_in)
         start[i] = cb_in
