@@ -32,7 +32,7 @@ The schema of each version is committed in
 | 0       | before versioning | The bare `lens` object with no envelope. Read and upgraded; never written.  |
 | 1       | 0.6.0             | The envelope above, with the lens model of 0.5.0.                           |
 | 2       | 0.7.1             | The aperture can be given as an F-number or NA; user glasses (`GLASS:...`). |
-| 3       | unreleased        | Merit targets for rays at any surface, MTF and Zernike terms, and in Python. Surfaces tilted and decentered by themselves. |
+| 3       | unreleased        | Merit targets for rays at any surface, MTF and Zernike terms, and in Python. Surfaces tilted and decentered by themselves. Fields of 90 degrees and more (`polar_angle`). |
 
 **Format 2 is frozen from Kestrova 0.7.1. Format 3 is not released yet:
 until it is, further changes to the lens model share it.**
@@ -58,6 +58,16 @@ What format 3 added to a surface
   coordinate break only, so the upgrade drops them from every other surface,
   and the lens stays what it was.
 - **`axis_after`.** `return` (the default) or, on a mirror, `bend`.
+
+What format 3 added to the fields
+([OPTICS.md](OPTICS.md#field-angles-also-of-90-degrees-and-more) gives the
+definitions):
+
+- **`field_type` can be `polar_angle`.** A point is √(x² + y²) off the axis,
+  towards (x, y), below 180 degrees.
+- **Angles of 90 degrees and more.** `field_angle`, and an `angle` point with
+  only x or only y, go to below 180 degrees. Kestrova 0.7.1 opened such
+  values but could not trace them.
 
 What format 3 added to both the operands of the merit function and the
 constraints ([OPTICS.md](OPTICS.md#targets-for-rays-mtf-and-zernike-terms)

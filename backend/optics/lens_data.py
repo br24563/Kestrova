@@ -50,8 +50,8 @@ from pydantic import (
 
 from . import raytrace as rt
 from .base import SurfacePlacement
-from .field_angles import ANGLE_TYPES, check_full_field, scaled
 from .coating_spec import CoatingSpec
+from .field_angles import ANGLE_TYPES, check_full_field, scaled
 from .advanced_surfaces import (
     AsphericSurface,
     CoordinateBreak,
@@ -64,9 +64,9 @@ from .advanced_surfaces import (
 )
 from .placement import surface_frame
 from .models import (
+    WIDE_FIELD,
     AnalysisSettings,
     ApertureStop,
-    WIDE_FIELD,
     FieldPoint,
     FieldType,
     ImagePlane,
@@ -1010,7 +1010,7 @@ def _apply_zoom_value(lens: "LensData", row: ZoomRow, k: int) -> None:
         setattr(lens, name, v)
         # an explicit field table keeps its shape, scaled to the new field
         kinds = ANGLE_TYPES if name == "field_angle" else ("object_height",)
-        if lens.fields and lens.field_type in kinds and old:
+        if lens.fields and lens.field_type and lens.field_type in kinds and old:
             if name == "field_angle":
                 lens.fields, lens.field_type = scaled(
                     lens.fields, lens.field_type, old, v

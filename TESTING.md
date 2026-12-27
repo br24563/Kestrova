@@ -147,6 +147,11 @@ python -m tools.reference_inputs                   # Kestrova's env
 .venv-references/Scripts/python tools/reference_tolerances.py
 ```
 
+Neither program takes a field of 90 degrees or more, so these comparisons keep
+the corpus fisheye at 89 degrees (`WITHIN_90` in `tools/reference_inputs.py`).
+`tools/reference_wide.py` gives both its rays up to 92.5 degrees, for
+`test_reference_wide.py`.
+
 `test_reference_wavefront.py` compares Kestrova with Optiland at every
 wavelength and field of the same lenses: real rays to 1e-6 mm, optical
 path difference to 1e-4 waves and the FFT MTF to 0.005. Its results are in
@@ -217,6 +222,7 @@ with `--targets` its cost with ray, Zernike and MTF targets in the merit.
 | Tolerancing centring | A decentered sphere undone by a tilt about its center, the third-order coma of a decentered thin element and of two that cancel, a tilted image plane and a mirror by itself, in closed form; the settings of random builds, free and at their limits, against a direct search on traced lenses; two compensators that do the same, and one that does nothing; the fields on all sides; the estimate against exact builds for four metrics; zoom positions; serial and parallel runs identical; settings, wavefront and MTF against Optiland | `test_tolerance_centring`, `test_reference_tolerances` |
 | Polarization and coatings | Fresnel equations, the quarter-wave AR layer, ideal mirror phases | `test_polarization_trace`, `test_coatings` |
 | Tilted and decentered surfaces | The same system written with coordinate breaks, in rays, tolerancing, every analysis and both file formats; a fold mirror, a tilted plate, a sphere tilted about its center and an off-axis paraboloid in closed form; ray-optics and Optiland by their own API (1e-10 mm) | `test_tilted_surfaces`, `test_reference_tilts` |
+| Fields of 90 degrees and more | A sphere met from up to 165 degrees and a mirror ball seen through a pinhole, up to 150, by plane geometry; a lens turned with its light gives the same rays; the fisheye's old fields in a table that goes to 92.5; every analysis finite; two values its patent states at 92.5 degrees; rays at 60 to 105 degrees against ray-optics and Optiland by their own API (1e-11 mm) | `test_wide_fields`, `test_reference_wide`, `test_wide_angle_aiming` |
 | Environment and ghosts | The Edlén / Birch-Downs air index, a singlet's thermal focal shift, a plate's ghost focus 2t/n before the image | `test_environment_ghost_beam` |
 | Gaussian beams | S. A. Self's thin-lens waist formulas | `test_environment_ghost_beam` |
 | Aperture | F-number and NA against closed forms of an ideal lens, a single surface into glass and a telecentric object; held while optimizing and zooming; both file formats | `test_aperture_kinds` |
@@ -233,7 +239,7 @@ with `--targets` its cost with ray, Zernike and MTF targets in the merit.
 | Pupil integrals | RMS wavefront error and Strehl ratio over the round pupil, and the off-axis MTF frequency scale, against closed forms and finer sampling | `test_pupil_statistics`, `test_pupil_scale` |
 | Merit system | Rays lost per corpus lens, and a merit that does not depend on where rays start or on apertures not known yet | `test_start_plane` |
 | Server | Other requests answered while one calculates; invalid input answered with 400 and the reason | `test_api_concurrency`, `test_api_errors` |
-| Ray aiming | Aimed rays, traced on their own, cross the real stop at the requested point: ordinary lenses, and the corpus fisheye and wide-angles out to 89 degrees | `test_fasttrace`, `test_wide_angle_aiming` |
+| Ray aiming | Aimed rays, traced on their own, cross the real stop at the requested point: ordinary lenses, and the corpus fisheye and wide-angles out to 100 degrees | `test_fasttrace`, `test_wide_angle_aiming` |
 | Patent lenses | Focal lengths, back focus, image distance, magnification, element and group focal lengths, Petzval sums, exit pupil and lens length stated in 18 expired patents (telephoto, Gauss, fisheye, wide-angles, retrofocus, Tessar, Cooke triplet, apochromat, telescope objective, microscope objective, eyepiece, F-theta, CRT projection with plastic aspheres, aspheric camera lenses, two zooms, a catadioptric) | `test_corpus_published` |
 | Closed forms of prescriptions | Welford's thin-lens Seidel sums over bending and conjugates; a plate's exact real-ray focus shift and Seidel sums; an ellipsoidal mirror imaging focus to focus | `test_closed_forms` |
 | Other programs | ray-optics and Optiland on every corpus lens and sample: first order to 1e-8, real rays to 1e-6 mm, at the d line | `test_reference_programs` |

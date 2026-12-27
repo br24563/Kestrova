@@ -339,7 +339,8 @@ spans about ±26 Airy radii for a 64-sample pupil: a blur wider than that
 (strongly aberrated lenses) is flagged rather than silently wrapped around.
 
 **Field plots.** Distortion is the real chief-ray height relative to the
-paraxial height; F-θ distortion (object at infinity) is relative to f·θ, so
+paraxial height (for a largest field of 90° or more, to
+[f·θ](#field-angles-also-of-90-degrees-and-more)); F-θ distortion (object at infinity) is relative to f·θ, so
 an ideal lens, which maps f·tanθ, shows (tanθ − θ)/θ. Lateral colour is
 each wavelength's real chief-ray height minus the reference wavelength's,
 in the reference paraxial image plane.
@@ -372,7 +373,8 @@ the paraxial one: h′ = f·tanθ along each axis, or the magnification times
 the object. Kestrova takes f and the magnification from first-order data;
 Optiland takes its scale from a real ray next to the axis, which agrees to
 1e-10. The other choice, F-θ, puts the ideal point at the radius f·θ in
-the direction of the field. (Optiland applies f·θ to each axis by itself,
+the direction of the field, and is the only one for a largest field of 90° or
+more. (Optiland applies f·θ to each axis by itself,
 which is the same on the axes only.) The distortion of a point is the
 radial one, (r − r₀)/r₀, so the grid's corners have the full-field value
 of the distortion curve. Chief rays that fail are left out and counted.
@@ -718,7 +720,8 @@ same properties:
   thickness after a surface, measured at the smaller of the two
   semi-diameters with the exact sag;
 - at one field of the table: distortion (real over paraxial chief-ray
-  height, at the paraxial focus), chief-ray angle in image space, real
+  height, at the paraxial focus; over f·θ for a largest field of 90° or
+  more), chief-ray angle in image space, real
   image height, RMS spot (about the centroid) and RMS wavefront (piston and
   tilt removed), lateral colour;
 - axial colour;
@@ -1160,10 +1163,10 @@ BFL = f * (1 - (n - 1) * t / (n * R1))
 ## Fields and Wavelengths
 
 A system may carry a Code V style field table: points in x and y as object
-heights, field angles (direction tangents tan x, tan y) or paraxial image
-heights, each with a weight and vignetting factors VUX, VLX, VUY, VLY that
-limit its pupil to -(1 - VL) .. (1 - VU). Wavelengths may be weighted.
-Without a table the fields are 0, 0.7 and 1 of the object height along y.
+heights, field angles (the next section) or paraxial image heights, each
+with a weight and vignetting factors VUX, VLX, VUY, VLY that limit its pupil
+to -(1 - VL) .. (1 - VU). Wavelengths may be weighted. Without a table the
+fields are 0, 0.7 and 1 of the largest field along y.
 Field analyses and the optimizer's ray-error merit use the table and the
 weights; off-axis tangential MTF is taken along each field's image
 direction.
@@ -1171,6 +1174,70 @@ direction.
 RMS spot sizes integrate over the pupil area by Gaussian quadrature
 (G. W. Forbes, JOSA A 5, 1943, 1988): ring radii at Gauss-Legendre nodes
 in r^2, each ray weighted by its share of the pupil area.
+
+### Field angles, also of 90 degrees and more
+
+For an object at infinity a field is the direction its light travels in. A
+field table states it in one of two ways, both in radians (θ is the angle to
+the axis; at 0 the light travels along +z):
+
+- **`angle`**: x and y are the angles whose tangents are the direction's
+  tangents, d ∝ (tan x, tan y, 1). With both set neither can reach 90°, since
+  the tangents end there; such a point is refused with a message that names
+  the other type. With only one of them set it is the angle to the axis
+  itself, and can be anything below 180°.
+- **`polar_angle`**: θ = √(x² + y²), towards (x, y):
+  d = (sin θ · x/θ, sin θ · y/θ, cos θ). It states every direction below 180°.
+
+On the x and y axes the two are the same. The largest field of a lens
+(`field_angle`) is an angle to the axis. From 90° the light comes from the
+side or from behind and still travels to the lens's front, as in a fisheye.
+`optics/field_angles.py` holds these definitions.
+
+**What changes at 90°.** A paraxial chief ray has the slope tan θ, which has
+no meaning from 90° on. So when the largest field of a lens is 90° or more:
+
+- a **relative field** (0.7 of the field, the steps of a field curve) is that
+  fraction of the *angle*. For a smaller largest field it is that fraction of
+  tan θ, as it always was;
+- a field table whose largest field is zoomed keeps its relative fields, so
+  one that is zoomed to or from 90° or more is scaled by the angle;
+- the **ideal image** is f·θ, not f·tan θ, wherever distortion or an ideal
+  image height is given: the distortion curve and grid, the field summary, the
+  merit target. Results name it (`distortion_reference`: "paraxial" or
+  "f_theta");
+- first-order quantities that are proportional to the field take θ in radians
+  in place of tan θ: the chief ray's slope and with it chief-ray solves, the
+  Lagrange invariant and the Seidel sums S-II to S-V. Third-order theory does
+  not describe such a field; the sums stay finite and comparable between
+  versions of one lens, no more.
+
+Real rays do not depend on this choice: a field of 60° has the same rays,
+spots, MTF and wavefront in a table that ends at 60° and in one that ends at
+92.5°. Its distortion is another number, because it is against another ideal.
+
+**Rays.** A beam starts on a plane square to its direction, in front of the
+whole lens as the light sees it. Its two axes come from x and y by the least
+turn that brings z to the beam's direction, so nothing jumps at 90°. Aiming
+at the stop is the same search as for other fields.
+
+**Which point of a surface.** A line meets a sphere twice. A ray more or less
+along the axis takes the point next to where it crosses the vertex plane. One
+that travels across the axis (its cosine to the axis below 0.01, or any ray
+that started from 90° or more) has no such guide: it takes the point where it
+passes the surface in the sense in which the light travels there, from the
+side the light comes from to the other, on the vertex's half of the surface.
+A ray at 90° or more never meets a plane that is square to the axis: such a
+lens needs a front surface that curves towards the light. Rays that are
+reflected steeply inside a lens follow the same rule in the ghost analysis.
+
+**Files.** `.seq` and `.zmx` files hold field angles as x and y. A field of
+90° or more is written as it is, with a warning, since another program may not
+take it. A `polar_angle` field is written as the x and y of the same
+direction; one that they cannot state is left out, and a warning names it.
+
+`tests/test_wide_fields.py` and `tests/test_reference_wide.py` check this
+against closed forms, ray-optics and Optiland.
 
 ## Aberrations and Image Quality
 

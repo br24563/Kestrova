@@ -25,7 +25,7 @@ from typing import Sequence
 
 import numpy as np
 
-from .models import WIDE_FIELD, FieldPoint
+from .models import WIDE_FIELD, FieldPoint, FieldType
 
 #: The field types that state an object at infinity's directions.
 ANGLE_TYPES = ("angle", "polar_angle")
@@ -116,8 +116,8 @@ def _stated(angle: float, sx: float, sy: float, kind: str) -> dict:
 
 
 def scaled(
-    points: Sequence[FieldPoint], kind: str, old: float, new: float
-) -> tuple[list[FieldPoint], str]:
+    points: Sequence[FieldPoint], kind: FieldType, old: float, new: float
+) -> tuple[list[FieldPoint], FieldType]:
     """
     (the table, its type) when its full field changes from the angle ``old`` to
     ``new``. Each point keeps its relative field: tangents scale while all
