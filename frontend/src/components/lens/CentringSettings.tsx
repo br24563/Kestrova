@@ -108,7 +108,7 @@ export function CentringSettings({ lens, displayUnit, rows, onChange }: Props) {
   const last = lens.surfaces.length - 1;
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2 text-gray-600">
+    <div className="mb-2 flex flex-wrap items-center gap-2 text-gray-600">
       <span title="Adjustments made when the lens is built, besides the focus: each build is centred for the least RMS wavefront error over the field on all sides of the axis">
         Centring
       </span>

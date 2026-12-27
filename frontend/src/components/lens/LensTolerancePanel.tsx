@@ -535,6 +535,13 @@ export function LensTolerancePanel({
         />
       </div>
 
+      <CentringSettings
+        lens={lens}
+        displayUnit={displayUnit}
+        rows={centring}
+        onChange={setCentring}
+      />
+
       <div className="flex flex-wrap items-center gap-2">
         <button
           onClick={loadDefaults}
@@ -615,13 +622,6 @@ export function LensTolerancePanel({
               : "Analyse with default tolerances"}
         </button>
       </div>
-
-      <CentringSettings
-        lens={lens}
-        displayUnit={displayUnit}
-        rows={centring}
-        onChange={setCentring}
-      />
 
       {tolerances && tolerances.length > 0 && (
         <div className="mt-2 max-h-56 overflow-y-auto border border-gray-200 rounded">
