@@ -7,6 +7,10 @@ same errors are tolerances, and the MTF is what tolerancing reports at their
 limits; with all errors at once and the focus free it is one build of the
 exact Monte Carlo. A zoom lens is toleranced at all its positions in one run,
 and that build focused in both ways: at each position, and once for all.
+
+Irregularities are compared by themselves: Optiland traces a polynomial surface
+with the terms of the error, on spheres, on the hyperbolic mirrors of a
+telescope and on the aspheres of a zoom lens.
 """
 
 import json
@@ -30,12 +34,17 @@ LENSES = {k: v for k, v in all_lenses() if k in RESULTS} | {
     e["id"]: build_lens(e) for e in corpus_entries() if e["id"] in RESULTS
 }
 KINDS = ("mtf_tangential", "mtf_sagittal")
+#: Those with errors of every other kind, and those with irregularities.
+OTHERS = sorted(k for k, v in RESULTS.items() if "pairs" in v or "positions" in v)
+FIGURES = sorted(k for k, v in RESULTS.items() if "figures" in v)
 
 #: Of an MTF, and of its change by an error.
 MTF_ABS = 1e-4
 #: Of the estimate for a build with all errors, each at its limit: products of
 #: three errors, which it leaves out, are what is missing.
 ALL_ABS = {"geiser-triplet": 2e-4, "petzval-kidger": 2e-4, "us8154801-ex1": 2e-3}
+#: The same for a build with irregularities only.
+FIGURES_ABS = 2e-4
 #: How much better than without cross terms the estimate is for two errors.
 PAIR_WITHOUT = 10.0
 #: Of where the image is refocused (mm).
@@ -43,7 +52,16 @@ FOCUS_MM = 1e-5
 
 
 def tolerance(error) -> tl.Tolerance:
-    kind, first, last, value = error
+    kind, first, last, value, *figure = error
+    if figure:
+        semi, along = figure
+        return tl.Tolerance(
+            kind=kind,
+            surface=first,
+            limit=abs(value),
+            test_diameter=2e-3 * semi,
+            orientation=np.radians(along) if kind == "DFA" else None,
+        )
     span = {"last_surface": last} if kind in tl.ELEMENT_KINDS else {}
     return tl.Tolerance(kind=kind, surface=first, limit=abs(value), **span)
 
@@ -182,7 +200,9 @@ def compare(lens_id: str) -> dict:
 
 
 def test_the_lenses_have_results():
-    assert set(RESULTS) == {"geiser-triplet", "petzval-kidger", "us8154801-ex1"}
+    assert set(OTHERS) == {"geiser-triplet", "petzval-kidger", "us8154801-ex1"}
+    assert set(FIGURES) == {"geiser-triplet", "hubble-ota", "us8154801-ex1"}
+    assert set(RESULTS) == set(OTHERS) | set(FIGURES)
     assert set(LENSES) == set(RESULTS)
 
 
@@ -199,7 +219,7 @@ def test_results_were_computed_from_the_current_files(lens_id):
     assert RESULTS[lens_id]["input_sha256"] == expected
 
 
-@pytest.mark.parametrize("lens_id", sorted(RESULTS))
+@pytest.mark.parametrize("lens_id", OTHERS)
 def test_perturbed_lenses_agree(lens_id):
     worst = compare(lens_id)
     print(lens_id, worst)
@@ -220,3 +240,61 @@ def test_perturbed_lenses_agree(lens_id):
             assert difference <= FOCUS_MM, name
         elif name == "large":
             assert difference <= MTF_ABS
+
+
+@lru_cache(maxsize=None)
+def compare_figures(lens_id: str) -> dict:
+    """The largest differences from Optiland with irregularities, over the
+    positions: of the "mtf" and its "change" by one, traced exactly at its limit
+    (the sensitivity table); of a build with "all", refocused, and of its "focus"
+    (mm); of the "estimate" for that build; and the largest "effect" of one."""
+    data, lens = RESULTS[lens_id], LENSES[lens_id]
+    theirs = data["figures"]
+    errors = theirs[0][-1]["errors"]
+    tolerances = [tolerance(e) for e in errors]
+    names = ("mtf", "change", "all", "focus", "estimate", "effect")
+    out = dict.fromkeys(names, 0.0)
+
+    def worse(name, difference):
+        out[name] = max(out[name], abs(float(difference)))
+
+    for i, (field, *_) in enumerate(theirs[0][0]["mtf"]):
+        for j, kind in enumerate(KINDS, start=1):
+            metric = ToleranceMetric(
+                kind=kind, field=field, frequency=data["frequency"]
+            )
+            options = {"metric": metric, "configurations": "all"}
+            a = tl.analyze(lens, tolerances, [], trials=100, check=0, **options)
+            focus = [tl.Compensator()]
+            built = one_build(errors, lens, tolerances, metric, focus)
+            estimate = estimate_of_build(errors, lens, metric, focus)
+            ours = getattr(a, "positions", None) or [a]
+            assert len(ours) == len(built) == len(estimate) == len(theirs)
+            for one, build, value, cases in zip(ours, built, estimate, theirs):
+                nominal, *single, together = cases
+                zero = nominal["mtf"][i][j]
+                worse("mtf", one.nominal - zero)
+                rows = one.sensitivities
+                for error, row, case in zip(errors, rows, single, strict=True):
+                    assert case["errors"] == [error]
+                    side = "plus" if error[3] > 0 else "minus"
+                    mtf = case["mtf"][i][j]
+                    worse("mtf", row[side] - mtf)
+                    worse("change", row[f"change_{side}"] - (mtf - zero))
+                    worse("effect", mtf - zero)
+                mtf = together["mtf"][i][j]
+                worse("all", build["values"][0] - mtf)
+                worse("estimate", value - mtf)
+                moved = build["compensation"][0][0] * 1e3
+                worse("focus", moved - together["image_mm"])
+    return out
+
+
+@pytest.mark.parametrize("lens_id", FIGURES)
+def test_irregular_surfaces_agree(lens_id):
+    worst = compare_figures(lens_id)
+    print(lens_id, worst)
+    assert worst["effect"] > 0.05
+    assert worst["mtf"] <= MTF_ABS and worst["change"] <= MTF_ABS
+    assert worst["all"] <= MTF_ABS and worst["focus"] <= FOCUS_MM
+    assert worst["estimate"] <= FIGURES_ABS
