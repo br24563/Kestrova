@@ -13,16 +13,21 @@ import re
 import numpy as np
 import pytest
 
+import kestrova as ks
+from optics import _fasttrace
 from optics import lens_data as ld
 from optics import raytrace as rt
 from optics import tolerancing as tl
 from optics.fields import resolve_fields
+from optics.cad.lens_mesh import system_meshes
+from optics.environment import environment_lens
 from optics.io import cad_export
 from optics.io.breaks import with_coordinate_breaks
 from optics.io.lensfile import read_codev, read_zemax, write_codev, write_zemax
 from optics.lens_data import LensData, LensSurface, Pickup, Solve, ZoomRow
 from optics.io.element_drawing import element_drawings
 from optics.lens_layout import lens_layout
+from optics.lens_optimize import optimize
 from optics.lens_report import _position_notes
 from optics.models import AnalysisSettings, FieldPoint
 from optics.placement import angles, bent, rotation
@@ -673,3 +678,107 @@ class TestDrawingsAndReport:
         notes = _position_notes(lens.surfaces[1])
         assert notes == ["decenter y 1.0000", "tilt x 30°", "axis bent"]
         assert _position_notes(lens.surfaces[0]) == []
+
+
+class TestOtherUses:
+    """What walks the geometry by its own way."""
+
+    def test_meshes_stand_where_the_trace_has_them(self):
+        lens = TestDrawing().lens()
+        lens.surfaces[2].conic = 0.0
+        system = ld.to_system(lens)
+        seq = rt.build_sequence(system)
+        meshes, _ = system_meshes(system)
+        found = 0
+        for mesh in meshes:
+            s = next(s for s in seq.surfaces if s.component_id == mesh.name)
+            points = np.array([[v.x, v.y, v.z] for t in mesh.triangles for v in (t.v0, t.v1, t.v2)])
+            local = (points * MM - s.origin) @ s.rotation
+            on = np.abs(local[:, 2] - s.shape.sag(local[:, 0], local[:, 1])) < 1e-12
+            found += 1
+            assert on.sum() > 1000 and np.linalg.norm(local, axis=1).min() < 1e-15
+        assert found >= 2
+
+    def test_warm_mount_moves_decenters_with_it(self):
+        lens = two_mirrors_and_a_lens(moved("bend"), moved(), moved())
+        warm = environment_lens(lens, 70.0, mount_cte=20.0)
+        for s, w in zip(lens.surfaces, warm.surfaces):
+            assert w.decenter_y == pytest.approx(s.decenter_y * 1.001, rel=1e-12)
+            assert w.tilt_x == s.tilt_x
+        assert environment_lens(lens, 70.0).surfaces[3].decenter_y == lens.surfaces[3].decenter_y
+
+    def test_optimizing_a_tilt(self):
+        """A fold mirror's tilt and a lens's decenter are found again from a
+        ray's place in the image."""
+        lens = lens_of(
+            [
+                surface(thickness=20 * MM, is_stop=True),
+                surface(
+                    surface_type="paraxial",
+                    focal_length=100 * MM,
+                    thickness=40 * MM,
+                    decenter_x=0.1 * MM,
+                ),
+                surface(material="MIRROR", thickness=-60 * MM, tilt_x=0.31),
+            ]
+        )
+        lens.surfaces[1].variables = ["decenter_x"]
+        lens.surfaces[2].variables = ["tilt_x"]
+        # without a decenter the chief ray meets the centre of the lens; at
+        # tilt t the ray leaves at 2 t: y = 60 mm tan 2t on the image
+        lens.merit.image_weight = 0.0
+        lens.merit.operands = [
+            ld.Operand(kind="ray_x", target=0.0, weight=1.0),
+            ld.Operand(kind="ray_y", target=60 * MM * math.tan(0.6), weight=1.0),
+        ]
+        best = optimize(LensData.model_validate(lens.model_dump()))["lens"]
+        assert abs(best.surfaces[2].tilt_x) == pytest.approx(0.3, abs=1e-6)
+        assert best.surfaces[1].decenter_x == pytest.approx(0.0, abs=1e-9)
+
+    def test_every_analysis_as_with_breaks(self):
+        """All that a script can ask of a lens, but for the rows' numbers."""
+        lens = ld.resolve(two_mirrors_and_a_lens(moved("bend"), moved(), moved()))
+        breaks, rows, _ = with_coordinate_breaks(lens)
+        a, b = ks.Lens(lens), ks.Lens(breaks)
+
+        def numbers(value) -> list:
+            if isinstance(value, dict):
+                return [
+                    n
+                    for k, v in value.items()
+                    if k not in ("surface", "surface_name", "label", "labels")
+                    for n in numbers(v)
+                ]
+            if isinstance(value, (list, tuple, np.ndarray)):
+                return [n for v in value for n in numbers(v)]
+            return [value]
+
+        for name, options in (
+            ("first_order", {}),
+            ("fields", {}),
+            ("mtf", {"field": 1}),
+            ("line_spread", {"field": 1}),
+            ("distortion_grid", {}),
+            ("seidel", {}),
+            ("merit", {}),
+            ("ghosts", {}),
+            ("polarization", {"field": 1}),
+            ("beam", {"waist_radius": 1e-3}),
+        ):
+            x, y = (numbers(getattr(one, name)(**options)) for one in (a, b))
+            assert len(x) == len(y) > 3
+            assert x == pytest.approx(y, rel=1e-7, abs=1e-12, nan_ok=True), name
+        for i, k in enumerate([*rows, len(breaks.surfaces)]):
+            x, y = numbers(a.footprint(i)), numbers(b.footprint(k))
+            assert x == pytest.approx(y, rel=1e-9, abs=1e-15, nan_ok=True), i
+
+    def test_the_compiled_trace(self, monkeypatch):
+        if not _fasttrace.AVAILABLE:
+            pytest.skip("numba is not installed")
+        lens = two_mirrors_and_a_lens(moved("bend"), moved(), moved())
+        assert _fasttrace.supports(rt.build_sequence(ld.to_system(lens)))
+        fast = traced(lens)
+        monkeypatch.setattr(_fasttrace, "supports", lambda seq: False)
+        slow = traced(lens)
+        for x, y in zip(fast[:3], slow[:3]):
+            np.testing.assert_allclose(x, y, rtol=0, atol=1e-15)

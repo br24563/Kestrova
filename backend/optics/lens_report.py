@@ -206,10 +206,10 @@ def _position_notes(s) -> list[str]:
     """Tilts and decenters of a row, and where the axis goes after it."""
     notes = []
     for axis in "xyz":
-        shift, tilt = getattr(s, f"decenter_{axis}"), getattr(s, f"tilt_{axis}")
-        if shift:
+        if shift := getattr(s, f"decenter_{axis}"):
             notes.append(f"decenter {axis} {_mm(shift)}")
-        if tilt:
+    for axis in "xyz":
+        if tilt := getattr(s, f"tilt_{axis}"):
             notes.append(f"tilt {axis} {math.degrees(tilt):.6g}°")
     if notes and s.break_order == "tilt_then_decenter":
         notes.append("(tilted first)")

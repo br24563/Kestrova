@@ -2328,7 +2328,7 @@ def from_system(system: OpticalSystem) -> LensData:
             material = getattr(c, "material", None)
             if material is not None:
                 medium = None if str(material).lower() == "air" else material
-    row = 0
+    at = 0
     for c in comps:
         if c.placement is not None:
             if isinstance(c, ThickLens):
@@ -2336,8 +2336,8 @@ def from_system(system: OpticalSystem) -> LensData:
                     f"{c.id}: an element tilted by itself has no rows; use "
                     "surfaces or coordinate breaks"
                 )
-            _place_row(rows[row], c.placement)
-        row += 2 if isinstance(c, ThickLens) else 1
+            _place_row(rows[at], c.placement)
+        at += 2 if isinstance(c, ThickLens) else 1
     for k, r in enumerate(rows):
         after = zs[k + 1] if k + 1 < len(zs) else system.image_plane.position
         r.thickness = after - zs[k] - axial_shift(r)

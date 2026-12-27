@@ -121,7 +121,8 @@ def environment_lens(
 ) -> LensData:
     """
     The prescription's geometry at ``temperature`` (C): glass elements grown
-    by their CTE, air spaces by ``mount_cte`` (1e-6/K) when given. Solves
+    by their CTE, air spaces and what surfaces are decentered by themselves
+    by ``mount_cte`` (1e-6/K) when given. Solves
     and pickups are resolved first and kept as values, and an F-number or NA
     as the entrance pupil diameter it gives at 20 C. The glass indices
     change in the traced system (see :func:`environment_system`).
@@ -134,6 +135,10 @@ def environment_lens(
         return out
     before: Optional[str] = None
     for s in out.surfaces:
+        if mount_cte and s.surface_type != "coordinate_break":
+            s.decenter_x *= 1 + mount_cte * 1e-6 * dT
+            s.decenter_y *= 1 + mount_cte * 1e-6 * dT
+            s.decenter_z *= 1 + mount_cte * 1e-6 * dT
         if s.surface_type in ("coordinate_break", "component", "paraxial"):
             if s.surface_type == "paraxial" and mount_cte:
                 s.thickness *= 1 + mount_cte * 1e-6 * dT
