@@ -124,6 +124,7 @@ from .fields import (
     wavelength_weights,
 )
 from .lens_data import (
+    FIELD_PROPERTIES,
     MTF_PROPERTIES,
     SHAPED_TYPES,
     LensData,
@@ -142,6 +143,7 @@ from .models import FieldPoint
 from .mtf_analysis import PupilBlocked
 from .pupil import vignetted_pupil
 from .targets import LensState
+from .tolerance_centring import AT_LIMIT, Hold, all_sides
 from .tolerance_metric import (
     RMS_PROPERTIES,
     RMS_WAVEFRONT,
@@ -245,15 +247,55 @@ class Tolerance(BaseModel):
         return self.kind == "DFA" and self.orientation is None
 
 
-class Compensator(BaseModel):
-    """An adjustment made after assembly: a thickness (back focus = the
-    thickness to the image), moved by at most +-``limit`` (None = free).
-    It is set once, by one amount for all zoom positions of a run, or with
-    ``per_position`` anew at each of them."""
+#: Compensators that move elements or the image plane aside or tilt them.
+CENTRING_KINDS = ("decenter", "tilt", "image_tilt")
+#: Kinds of error that move surfaces as such a compensator does: for one
+#: surface, and for a group of them.
+_ADJUSTED: dict[tuple[str, str], tuple[ToleranceKind, ToleranceKind]] = {
+    ("decenter", "x"): ("DSX", "DLX"),
+    ("decenter", "y"): ("DSY", "DLY"),
+    ("tilt", "x"): ("TRX", "BTX"),
+    ("tilt", "y"): ("TRY", "BTY"),
+}
+#: How far one might go (m, rad): it does nothing if that changes nothing.
+_REACH = {"decenter": 1e-3, "tilt": math.radians(1.0), "image_tilt": math.radians(1.0)}
 
-    kind: Literal["back_focus", "thickness"] = "back_focus"
-    surface: Optional[int] = None
-    limit: Optional[float] = Field(default=None, gt=0)
+
+class Compensator(BaseModel):
+    """
+    An adjustment made after assembly, by at most +-``limit`` (None = free):
+
+    - ``back_focus``, ``thickness``: the thickness to the image, or after the
+      surface ``surface`` (m);
+    - ``decenter`` (m), ``tilt`` (rad): of the surfaces ``surface`` ..
+      ``last_surface``, an element or a group, or of a mirror by itself. They
+      move as with the errors DLX, DLY, BTX and BTY: a tilt is about the vertex
+      of the first one. Two adjustments, along or about x and y, each with
+      the limit, unless ``axis`` names one;
+    - ``image_tilt`` (rad): of the image plane about the image's vertex, about
+      x and y likewise.
+
+    It is set once, by one amount for all zoom positions of a run, or with
+    ``per_position`` anew at each of them.
+    """
+
+    kind: Literal["back_focus", "thickness", "decenter", "tilt", "image_tilt"] = (
+        "back_focus"
+    )
+    surface: Optional[int] = Field(default=None, ge=0)
+    last_surface: Optional[int] = Field(
+        default=None,
+        description="decenter and tilt: the last surface that moves with the "
+        "first (default: that one alone, which must then be a mirror)",
+    )
+    axis: Optional[Literal["x", "y"]] = Field(
+        default=None,
+        description="decenter: along, tilt and image_tilt: about this axis only "
+        "(default: both)",
+    )
+    limit: Optional[float] = Field(
+        default=None, gt=0, description="m, or rad for tilt and image_tilt"
+    )
     per_position: bool = Field(
         default=False,
         description="Set anew at each zoom position (default: once for all)",
@@ -261,15 +303,73 @@ class Compensator(BaseModel):
 
     @model_validator(mode="after")
     def _check(self):
-        if (self.kind == "thickness") != (self.surface is not None):
+        if (self.kind in ("back_focus", "image_tilt")) != (self.surface is None):
             raise ValueError(
-                "A thickness compensator needs a surface (back_focus none)"
+                f"A {self.kind} compensator "
+                + ("needs a surface" if self.surface is None else "takes no surface")
             )
+        if self.last_surface is not None:
+            if self.kind not in ("decenter", "tilt"):
+                raise ValueError(f"A {self.kind} compensator takes no last_surface")
+            if self.surface is not None and self.last_surface < self.surface:
+                raise ValueError("last_surface precedes surface")
+        if self.axis is not None and not self.centres:
+            raise ValueError(f"A {self.kind} compensator has no axis")
         return self
 
     @property
+    def centres(self) -> bool:
+        """Whether it moves something off the axis."""
+        return self.kind in CENTRING_KINDS
+
+    @property
+    def units(self) -> str:
+        return "rad" if self.kind in ("tilt", "image_tilt") else "m"
+
+    @property
+    def last(self) -> Optional[int]:
+        return self.surface if self.last_surface is None else self.last_surface
+
+    @property
     def label(self) -> str:
-        return self.kind if self.surface is None else f"thickness S{self.surface}"
+        if not self.centres:
+            return self.kind if self.surface is None else f"thickness S{self.surface}"
+        parts = [self.kind.replace("_", " ")]
+        if self.axis:
+            parts.append(self.axis)
+        if self.surface is not None:
+            many = self.last != self.surface
+            parts.append(
+                f"S{self.surface}..S{self.last}" if many else f"S{self.surface}"
+            )
+        return " ".join(parts)
+
+    def directions(self) -> list["Compensator"]:
+        """The adjustments it is, each one number."""
+        if not self.centres or self.axis:
+            return [self]
+        return [self.model_copy(update={"axis": axis}) for axis in ("x", "y")]
+
+    def as_tolerance(self, limit: float = 1.0) -> Tolerance:
+        """The error that moves the surfaces as this decenter or tilt does."""
+        assert self.surface is not None and self.axis is not None
+        one, many = _ADJUSTED[self.kind, self.axis]
+        if self.last == self.surface:
+            return Tolerance(kind=one, surface=self.surface, limit=limit)
+        return Tolerance(
+            kind=many, surface=self.surface, last_surface=self.last, limit=limit
+        )
+
+    def step(self, length: float) -> float:
+        """A small move of it for one of a thickness of ``length`` (m)."""
+        return 10.0 * length if self.units == "rad" else length
+
+
+def _adjustments(compensators: Optional[Sequence[Compensator]]) -> list[Compensator]:
+    """The compensators of a run (default: the back focus), each of one
+    direction: every number of ``compensation`` in a result is one of these."""
+    given = [Compensator()] if compensators is None else compensators
+    return [one for c in given for one in c.directions()]
 
 
 # =============================================================================
@@ -316,6 +416,38 @@ def _check(lens: LensData, t: Tolerance) -> None:
         lens.surfaces[k].material == "MIRROR" for k in range(t.surface, last + 1)
     ):
         raise ValueError(f"{t.label}: element tolerances do not span mirrors")
+
+
+def _check_adjustments(
+    lens: LensData, compensators: Sequence[Compensator], tolerances: Sequence[Tolerance]
+) -> None:
+    """ValueError for tilts and decenters that no lens can be built with."""
+    n = len(lens.surfaces)
+    groups = [(t.label, t) for t in tolerances if t.kind in _MISALIGN]
+    for c in compensators:
+        if c.kind not in ("decenter", "tilt"):
+            continue
+        assert c.surface is not None and c.last is not None
+        if c.last >= n:
+            raise ValueError(f"{c.label}: the lens has {n} surfaces")
+        s = lens.surfaces[c.surface]
+        if c.last_surface is None and s.material not in (None, "MIRROR"):
+            raise ValueError(
+                f"{c.label}: give last_surface, where the element that moves ends"
+            )
+        moved = c.as_tolerance()
+        try:
+            _check(lens, moved)
+        except ValueError as e:
+            raise ValueError(f"{c.label}: {str(e).partition(': ')[2]}") from e
+        for label, t in groups:
+            first, last = t.surface, t.last_surface or t.surface
+            if first < c.surface <= last < c.last or c.surface < first <= c.last < last:
+                raise ValueError(
+                    f"{c.label} and {label} share some surfaces, and neither has "
+                    "all of the other's: such groups cannot move by themselves"
+                )
+        groups.append((c.label, moved))
 
 
 def _conic_sag(radius: float, conic: float, h: float) -> float:
@@ -417,6 +549,17 @@ def _applied(
     """
     rows = [s.model_copy(deep=True) for s in lens.surfaces]
     groups: dict[tuple[int, int], dict] = {}
+    turned = dict.fromkeys("xy", 0.0)  # of the image plane
+    lengths = []
+    for c, v in compensators:
+        if not c.centres:
+            lengths.append((c, v))
+        elif c.kind == "image_tilt":
+            assert c.axis is not None
+            turned[c.axis] += v
+        else:
+            # they add up with the errors of the same surfaces
+            tolerances = [*tolerances, (c.as_tolerance(), v)]
     for t, v in tolerances:
         _check(lens, t)
         s = rows[t.surface]
@@ -458,7 +601,7 @@ def _applied(
             g = groups.setdefault((t.surface, last), {})
             key = _MISALIGN[t.kind]
             g[key] = g.get(key, 0.0) + v
-    for c, v in compensators:
+    for c, v in lengths:
         s = rows[_compensator_surface(lens, c)]
         s.thickness += v * _direction(s.thickness)
     numbered = lens.model_copy(update={"surfaces": [s.model_copy() for s in rows]})
@@ -492,6 +635,8 @@ def _applied(
         out2 = _break(tilt_y=-ty, thickness=gap)
         rows[p_end + 1 : p_end + 1] = [out1, out2]
         end[j] = out2
+    if turned["x"] or turned["y"]:
+        rows.append(_break(tilt_x=turned["x"], tilt_y=turned["y"]))
     where = {id(s): k for k, s in enumerate(rows)}
     return (
         lens.model_copy(update={"surfaces": rows}),
@@ -729,13 +874,13 @@ def _compensator_cases(
     z = np.zeros(len(compensators)) if start is None else start
     cases = []
     for k, c in enumerate(compensators):
-        for v in (step, -step):
+        for v in (c.step(step), -c.step(step)):
             moved = [
                 (one, float(at) + (v if j == k else 0.0))
                 for j, (one, at) in enumerate(zip(compensators, z))
                 if at or j == k
             ]
-            cases.append((f"compensator {c.kind}", apply(nominal, [], moved)))
+            cases.append((f"compensator {c.label}", apply(nominal, [], moved)))
     return cases
 
 
@@ -888,13 +1033,16 @@ def _parts(size: np.ndarray, orientation) -> np.ndarray:
     return np.stack([size * np.cos(along), size * np.sin(along)], axis=1)
 
 
-def _compensate(R, G, limits, start=None):
+def _compensate(R, G, limits, start=None, hold=None):
     """Rows of R, which have the compensators at ``start`` (default 0),
-    compensated by least squares over G's columns within limits; returns
-    (compensated rows, compensator values)."""
+    compensated by least squares over G's columns within limits, with moves
+    kept as ``hold`` says; returns (compensated rows, compensator values)."""
     if G.shape[1] == 0:
         return R, np.zeros((R.shape[0], 0))
     start = np.zeros(G.shape[1]) if start is None else start
+    if hold is not None:
+        Z = _settle((G.T @ G)[None], R @ G, np.tile(start, (len(R), 1)), limits, hold)
+        return R + (Z - start) @ G.T, Z
     pinv = np.linalg.pinv(G)
     Z = start - R @ pinv.T
     lim = np.array([np.inf if v is None else v for v in limits])
@@ -924,12 +1072,16 @@ def sensitivity_residuals(
     parts is.
     """
     errors = _Errors(tolerances)
-    compensators = list(compensators if compensators is not None else [Compensator()])
+    compensators = _adjustments(compensators)
+    _check_adjustments(lens, compensators, tolerances)
     nominal = freeze(lens)
+    if any(c.centres for c in compensators):
+        nominal, _ = all_sides(nominal)
     probe = _Probe(nominal, rings)
     _fitted_residuals("", nominal, probe)
     step = 1e-5
     run = _Run(nominal, [], compensators, RMS_WAVEFRONT, probe, [], [])
+    _Builds([run], [""], _Focus(compensators, [1.0]), [0]).find_alike()
     start = run.refocus([])
     moved = [(c, float(v)) for c, v in zip(compensators, start)]
     cases = _compensator_cases(nominal, compensators, step, start)
@@ -939,13 +1091,13 @@ def sensitivity_residuals(
     r0, *traced = _traced(apply(nominal, [], moved), cases, probe)
     G = np.zeros((r0.size, len(compensators)))
     for k, (rp, rm) in enumerate(zip(traced[:n:2], traced[1:n:2])):
-        G[:, k] = (rp - rm) / (2 * step)
+        G[:, k] = (rp - rm) / (2 * compensators[k].step(step))
     limits = [c.limit for c in compensators]
-    (r0c,), _ = _compensate(r0[None, :], G, limits, start)
+    (r0c,), _ = _compensate(r0[None, :], G, limits, start, run.hold)
     ms0 = float(np.sum(r0c**2))
     out = []
     for rp, rm in zip(traced[n::2], traced[n + 1 :: 2]):
-        comp, _ = _compensate(np.stack([rp, rm]), G, limits, start)
+        comp, _ = _compensate(np.stack([rp, rm]), G, limits, start, run.hold)
         d = 0.5 * float(np.sum(comp[0] ** 2) + np.sum(comp[1] ** 2)) - ms0
         out.append(d)
     return np.array(
@@ -974,6 +1126,8 @@ class ToleranceAnalysis:
     vignetting: list = field(default_factory=list)
     #: fields (from 1) whose pupil was reduced to what the lens passes
     reduced_fields: list = field(default_factory=list)
+    #: fields added on the other sides of the axis (see whole_field)
+    added_fields: list = field(default_factory=list)
     metric: ToleranceMetric = field(default_factory=lambda: RMS_WAVEFRONT)
     nominal: float = math.nan  # the metric of the refocused nominal lens
     fields: list = field(default_factory=list)  # entries (from 0) measured
@@ -1012,6 +1166,7 @@ class ToleranceAnalysis:
             "trials": self.trials,
             "vignetting": self.vignetting,
             "reduced_fields": self.reduced_fields,
+            "added_fields": self.added_fields,
             "without_cross_terms": self.without_cross_terms,
         }
         if self.metric.is_rms_wavefront:  # as these were always called
@@ -1130,6 +1285,9 @@ class _Run:
     measured: Optional[LensData] = None  # the nominal lens as targets see it
     parts: list[Response] = field(default_factory=list)  # one for each field
     slopes: Optional[np.ndarray] = None  # of the nominal lens, by refocus
+    hold: Optional[Hold] = None  # of its compensators, unless positions share one
+    #: of which listed field each one is an image that was added
+    images: list[int] = field(default_factory=list)
 
     def finish(self) -> None:
         """Call once the probe's pupils are settled."""
@@ -1167,10 +1325,11 @@ class _Run:
     def _focus_slopes(self, d: _Numbers, z: np.ndarray) -> np.ndarray:
         """The derivative of the residuals by each compensator, in columns."""
         step = 1e-5
+        steps = [c.step(step) for c in self.compensators]
         columns = [
             (self.residuals(d, z + step * e) - self.residuals(d, z - step * e))
             / (2 * step)
-            for e in np.eye(len(z))
+            for step, e in zip(steps, np.eye(len(z)))
         ]
         return np.stack(columns, axis=1) if columns else np.zeros((0, 0))
 
@@ -1187,6 +1346,7 @@ class _Run:
             lambda z: self._focus_slopes(d, z),
             self.slopes,
             [c.limit for c in self.compensators],
+            self.hold,
         )
 
     def values(self, state: LensState) -> tuple[float, list[float]]:
@@ -1237,9 +1397,11 @@ def _least_squares(
     slopes: Callable[[np.ndarray], np.ndarray],
     first: np.ndarray,
     limits: Sequence[Optional[float]],
+    hold: Optional[Hold] = None,
 ) -> np.ndarray:
     """The z within +-limits with the least sum of squares of ``residuals``,
-    which are nearly linear in it. The first step takes the slopes ``first``."""
+    which are nearly linear in it. The first step takes the slopes ``first``.
+    Moves that ``hold`` has are not made."""
     z, G = np.zeros(len(limits)), first
     if not limits:
         return z
@@ -1247,7 +1409,8 @@ def _least_squares(
         r = residuals(z)
         if k:
             G = slopes(z)
-        new = _solve(r - np.einsum("ij,j->i", G, z), G, limits)
+        at = z if hold is None else hold.along(z)
+        new = _solve(r - np.einsum("ij,j->i", G, at), G, limits, hold)
         moved, z = _norm(G @ (new - z)), new
         # a step leaves an error of the order of its square
         if k and moved < 1e-4 * max(1.0, _norm(r)):
@@ -1255,11 +1418,18 @@ def _least_squares(
     return z
 
 
-def _solve(r: np.ndarray, G: np.ndarray, limits: Sequence[Optional[float]]):
+def _solve(
+    r: np.ndarray,
+    G: np.ndarray,
+    limits: Sequence[Optional[float]],
+    hold: Optional[Hold] = None,
+) -> np.ndarray:
     """The z within +-limits with the least |r + G z|, by sums that no
     threads share."""
-    H = np.einsum("ij,ik->jk", G, G)
-    return _solve_normal(H, np.einsum("ij,i->j", G, r), limits)
+    H, g = np.einsum("ij,ik->jk", G, G), np.einsum("ij,i->j", G, r)
+    if hold is not None:
+        return hold.solve(H[None], g[None], limits)[0]
+    return _solve_normal(H, g, limits)
 
 
 def _solve_normal(H: np.ndarray, g: np.ndarray, limits: Sequence[Optional[float]]):
@@ -1384,6 +1554,8 @@ class _Focus:
         self.weights = [w / total if total else 1.0 / count for w in weights]
         #: about which wavefronts are taken as linear in them
         self.start = np.zeros(len(self.limits))
+        #: which moves are not made, where positions share a compensator
+        self.hold: Optional[Hold] = None
 
 
 def _settle(
@@ -1391,12 +1563,17 @@ def _settle(
     g: np.ndarray,
     start: np.ndarray,
     limits: Sequence[Optional[float]],
+    hold: Optional[Hold] = None,
 ) -> np.ndarray:
     """All numbers of the compensators of each build within +-limits, from
     its G'G (one for all, or one each) and G'r, with the residuals r where the
     compensators are at ``start`` (builds, numbers)."""
+    if hold is not None:
+        start = hold.along(start)
     # as if at 0, from where limits count
     g = g - np.einsum("nij,nj->ni", np.broadcast_to(H, (len(g), *H.shape[1:])), start)
+    if hold is not None:
+        return hold.solve(H, g, limits)
     most = np.array([np.inf if v is None else v for v in limits])
     if len(most) == 1:
         slope = H[:, 0]
@@ -1473,12 +1650,39 @@ class _Builds:
             lambda z: self._slopes(d, z),
             self.slopes,
             self.focus.limits,
+            self.focus.hold,
         )
+
+    def find_alike(self) -> None:
+        """Finds which moves of tilts and decenters do the same or nothing.
+        Call again once the probes' pupils are settled."""
+        first = self.runs[0]
+        if not any(c.centres for c in first.compensators):
+            return
+        reach = [_REACH.get(c.kind) for c in first.compensators]
+        still = np.zeros(len(first.tolerances))
+        if self.focus.shared:
+            self.slopes = self._slopes(still, np.zeros(len(self.focus.limits)))
+            of_all = [reach[j] for j, _ in self.focus.used_at]
+            self.focus.hold = Hold(self.slopes, of_all)
+            return
+        for run, name in zip(self.runs, self.names):
+            with _named(name):
+                run.slopes = run._focus_slopes(still, np.zeros(len(reach)))
+            run.hold = Hold(run.slopes, reach)
+
+    def hold_of(self, p: int) -> tuple[Optional[Hold], np.ndarray]:
+        """What is held of the compensators at position p, and which of its
+        numbers are theirs."""
+        if self.focus.shared:
+            return self.focus.hold, self.focus.columns[p]
+        return self.runs[p].hold, np.arange(len(self.runs[p].compensators))
 
     def best_focus(self) -> np.ndarray:
         """All numbers of the compensators of the nominal lens, to
         ``_START``: the last digits of a search differ between machines, and
         the estimate, which only starts here, would follow them."""
+        self.find_alike()
         still = np.zeros(len(self.runs[0].tolerances))
         if self.focus.shared:
             start = self.refocus_together(still)
@@ -1524,9 +1728,14 @@ def _begin(
     rings: int,
     configuration: int,
     configurations: Union[Literal["all"], Sequence[int], None],
+    whole_field: Optional[bool] = None,
 ) -> tuple[_Builds, list[int]]:
     """The runs of the positions toleranced, on pupils that the nominal lens
-    passes, and the numbers of these positions."""
+    passes, and the numbers of these positions. Each of the ``compensators``
+    is one number (see :func:`_adjustments`)."""
+    _check_adjustments(lens, compensators, tolerances)
+    if whole_field is None:
+        whole_field = any(c.centres for c in compensators)
     count = lens.num_configurations
     if configurations is None:
         numbers, lenses = [configuration], [lens]
@@ -1546,14 +1755,26 @@ def _begin(
     names = [""]
     if len(numbers) > 1:
         names = [lens.configuration_names[k] or str(k + 1) for k in numbers]
-    nominals, probes = [], []
+    nominals, probes, added = [], [], []
     for one, name in zip(lenses, names):
         nominal = freeze(one)
+        images: list[int] = []
+        if whole_field:
+            nominal, images = all_sides(nominal)
+        added.append(images)
         probe = _Probe(nominal, rings, rim=metric.kind in MTF_PROPERTIES)
         with _named(name):
             _fitted_residuals("", nominal, probe)
         nominals.append(nominal)
         probes.append(probe)
+    if (
+        any(added)
+        and metric.kind in FIELD_PROPERTIES
+        and metric.over_fields is None
+        and metric.field is None
+    ):  # the last of the listed fields, not of those added
+        last = len(nominals[0].fields or []) - len(added[0]) - 1
+        metric = metric.model_copy(update={"field": last})
     apertures = _clear_apertures(lens, list(zip(lenses, probes)))
     semi_diameters = [s.semi_diameter for s in resolve(lens).surfaces]
     runs = [
@@ -1566,8 +1787,9 @@ def _begin(
             apertures,
             semi_diameters,
             k,
+            images=images,
         )
-        for nominal, probe, k in zip(nominals, probes, numbers)
+        for nominal, probe, k, images in zip(nominals, probes, numbers, added)
     ]
     weights = lens.configuration_weights or [1.0] * count
     focus = _Focus(compensators, [weights[k] if len(runs) > 1 else 1 for k in numbers])
@@ -1688,6 +1910,7 @@ def _fit_models(
     first = builds.runs[0]
     K, n = len(first.tolerances), len(first.compensators)
     limits = [t.limit for t in first.tolerances]
+    steps = [c.step(step) for c in first.compensators]
     bounded = n > 0 and (
         any(c.limit is not None for c in first.compensators)
         or any(p is not None for p in pairs)
@@ -1701,9 +1924,9 @@ def _fit_models(
                 d[k] = sign * t.limit
                 cases[-1].append((p, d, z, f"{t.label} at {d[k]:g}"))
         if bounded:
-            for e in np.eye(n):
-                for sign in (step, -step):
-                    cases[-1].append((p, np.zeros(K), zp + sign * e, "a compensator"))
+            for e in np.diag(steps):
+                for move in (e, -e):
+                    cases[-1].append((p, np.zeros(K), zp + move, "a compensator"))
     runs = [builds.runs[p] for p in builds.measured]
     nominal = [run.state(*c[0][1:3]) for run, c in zip(runs, cases)]
     rows: list[list] = [[] for _ in runs]
@@ -1751,7 +1974,7 @@ def _fit_models(
             B.append(b)
             if bounded:
                 moved = S[2 * K + 1 :]
-                G.append((moved[::2] - moved[1::2]) / (2 * step))
+                G.append((moved[::2] - moved[1::2]) / (2 * np.array(steps)[:, None]))
         Z = np.array(Zp).reshape(K, 2, n)
         ZA, ZB = _quadratic(Z[:, 0], Z[:, 1], zp, limits)
         weights = _weights_of(state, run.metric.fields_of(state))
@@ -1855,7 +2078,7 @@ class _Wavefronts:
         m = r0.size
         G = np.zeros((m, len(run.compensators)))
         for k, (rp, rm) in enumerate(zip(rest[:n:2], rest[1:n:2])):
-            G[:, k] = (rp - rm) / (2 * step)
+            G[:, k] = (rp - rm) / (2 * run.compensators[k].step(step))
         A = np.zeros((len(run.tolerances), m))
         B = np.zeros((len(run.tolerances), m))
         pairs = list(zip(rest[n::2], rest[n + 1 :: 2]))
@@ -1910,12 +2133,14 @@ def _compensated(
     D: np.ndarray,
     rows: Optional[Sequence[np.ndarray]] = None,
     only: Optional[int] = None,
+    holds: Optional[Sequence[Optional[Hold]]] = None,
 ) -> Iterator[tuple[np.ndarray, np.ndarray]]:
     """At each position the residuals of builds with the errors ``D`` and
     their compensators where they are best, and these. ``rows`` are the
     residuals with the compensators at the start where they are known from
     tracing. With ``only`` one position is given: of the others the rows count
-    where they share a compensator with it."""
+    where they share a compensator with it. ``holds`` has the moves that are
+    not made at each position, where it is adjusted by itself."""
     n, blocks = len(focus.limits), range(0, len(D), _BLOCK)
 
     def at_start(p: int) -> list[np.ndarray]:
@@ -1955,16 +2180,17 @@ def _compensated(
                 wide[:, columns[:, None], columns] = H
                 whole = whole + weight * wide
                 along[:, columns] += weight * g
-            Z = _settle(whole, along, Z, focus.limits)
+            Z = _settle(whole, along, Z, focus.limits, focus.hold)
     for p, columns in enumerate(focus.columns):
         if only not in (None, p):
             continue
         some = at_start(p)
         if len(columns) and not focus.shared:
             limits = [focus.limits[c] for c in columns]
+            hold = holds[p] if holds else None
             for _ in range(steps):
                 H, g = normal(p, some, Z)
-                Z[:, columns] = _settle(H, g, Z[:, columns], limits)
+                Z[:, columns] = _settle(H, g, Z[:, columns], limits, hold)
         yield np.concatenate([r for r, _ in moved(p, some, Z)]), Z[:, columns]
 
 
@@ -2093,6 +2319,7 @@ def analyze(
     configuration: int = 0,
     configurations: Configurations = None,
     cross_terms: bool = True,
+    whole_field: Optional[bool] = None,
 ) -> Union[ToleranceAnalysis, ZoomToleranceAnalysis]:
     """
     Sensitivity table and predicted performance distribution.
@@ -2112,13 +2339,26 @@ def analyze(
     ``cross_terms`` False leaves out how errors act together, which is
     quicker: see the head of this module. ``without_cross_terms`` of the
     result names the tolerances for which it had to be left out anyway.
+
+    ``whole_field`` adds the field points that the listed ones stand for on
+    the other sides of the axis (:func:`~optics.tolerance_centring.all_sides`),
+    for the compensators and the metric alike. None does so when a compensator
+    tilts or decenters: a run without one that is to be compared needs True.
     """
     metric = metric or RMS_WAVEFRONT
-    compensators = list(compensators if compensators is not None else [Compensator()])
+    compensators = _adjustments(compensators)
     errors = _Errors(tolerances)
     builds, numbers = _begin(
-        lens, errors.terms, compensators, metric, rings, configuration, configurations
+        lens,
+        errors.terms,
+        compensators,
+        metric,
+        rings,
+        configuration,
+        configurations,
+        whole_field,
     )
+    metric = builds.runs[0].metric
     focus, waves = builds.focus, []
     # The wavefront is taken as linear in the compensators, which holds near
     # the exact best focus of the nominal lens and not where it needs a large
@@ -2130,6 +2370,7 @@ def analyze(
                 _Wavefronts.traced(run, compensator_step, focus.start[columns])
             )
         run.finish()
+    builds.find_alike()
     if cross_terms and tolerances:
         from .tolerance_pairs import pair_terms
 
@@ -2144,7 +2385,8 @@ def analyze(
             w.join(pairs, run.probe)
 
     def focused(D: np.ndarray, rows: Optional[Sequence[np.ndarray]] = None, **only):
-        return _compensated(waves, focus, D, rows, **only)
+        holds = [run.hold for run in builds.runs]
+        return _compensated(waves, focus, D, rows, holds=holds, **only)
 
     still = list(focused(np.zeros((1, len(errors.terms)))))
     ends = []
@@ -2157,7 +2399,7 @@ def analyze(
     parts = []
     for p, (Rc, Z) in enumerate(focused(D)):
         if p in builds.measured:
-            part = _Part(builds.runs[p], still[p], [e[p] for e in ends], errors)
+            part = _Part(builds, p, still[p], [e[p] for e in ends], errors)
             parts.append(part.drawn(Rc, Z))
         del Rc
     models: list[_Model] = []
@@ -2343,7 +2585,8 @@ class _Part:
 
     def __init__(
         self,
-        run: _Run,
+        builds: _Builds,
+        p: int,
         still: tuple[np.ndarray, np.ndarray],
         ends: list,
         errors: _Errors,
@@ -2356,7 +2599,8 @@ class _Part:
         #: two limits, and along which direction
         self.turned: dict[int, tuple[list[float], np.ndarray, float]] = {}
         R0, self.Z0 = still
-        self.run = run
+        self.run = run = builds.runs[p]
+        self.hold = builds.hold_of(p)
         self._fidx = _field_index(run.probe)
         self._weights = np.array([f[2] for f in run.probe.fields])
         self.rms0 = float(np.linalg.norm(R0[0]))
@@ -2443,6 +2687,11 @@ class _Part:
                 "loss": max(metric.loss(plus, value0), metric.loss(minus, value0)),
                 "compensation_plus": Zt[0].tolist(),
                 "compensation_minus": Zt[1].tolist(),
+                "at_limit": [
+                    c.label
+                    for c, z in zip(self.run.compensators, Zt.T)
+                    if _at_limit(z, c.limit).any()
+                ],
             }
             if t.kind == "DFA":
                 row["orientation"] = t.orientation if phi is None else phi
@@ -2468,22 +2717,11 @@ class _Part:
                 }
                 for k, v0 in enumerate(self.nominal_fields)
             ],
-            compensators=[
-                {
-                    "compensator": c.label,
-                    # the refocus of the nominal lens itself (best focus need
-                    # not be the image plane), and what tolerances add to it
-                    "nominal": float(Z0[0, k]),
-                    "mean": float(Z[:, k].mean()),
-                    "std": float(Z[:, k].std()),
-                    "max_abs": float(np.max(np.abs(Z[:, k]))),
-                    "max_change": float(np.max(np.abs(Z[:, k] - Z0[0, k]))),
-                }
-                for k, c in enumerate(self.run.compensators)
-            ],
+            compensators=_moves(self.run.compensators, Z, Z0[0], *self.hold),
             trials=trials,
             vignetting=list(probe.pupils),
             reduced_fields=probe.reduced_fields,
+            added_fields=_added(self.run),
             metric=metric,
             nominal=value0,
             fields=self.fields,
@@ -2499,6 +2737,79 @@ class _Part:
             _limits=[c.limit for c in self.run.compensators],
             _tolerances=tolerances,
         )
+
+
+def _moves(
+    compensators: Sequence[Compensator],
+    Z: np.ndarray,
+    nominal: np.ndarray,
+    hold: Optional[Hold] = None,
+    columns: Optional[np.ndarray] = None,
+) -> list[dict]:
+    """How far each compensator went in builds whose settings are the rows of
+    ``Z``; ``hold`` has theirs in ``columns``."""
+    out = []
+    for k, c in enumerate(compensators):
+        z = Z[:, k]
+        change = np.abs(z - nominal[k])
+        alike: list[str] = []
+        if hold is not None and columns is not None:
+            at = columns.tolist()
+            for group in hold.alike:
+                if at[k] in group:
+                    alike = [
+                        compensators[at.index(j)].label
+                        for j in group
+                        if j != at[k] and j in at
+                    ]
+        out.append(
+            {
+                "compensator": c.label,
+                "kind": c.kind,
+                "units": c.units,
+                "limit": c.limit,
+                # the refocus of the nominal lens itself (best focus need
+                # not be the image plane), and what tolerances add to it
+                "nominal": float(nominal[k]),
+                "mean": float(z.mean()),
+                "std": float(z.std()),
+                "max_abs": float(np.max(np.abs(z))),
+                "typical_change": float(np.sqrt(np.mean(change**2))),
+                "max_change": float(np.max(change)),
+                "at_limit": (
+                    0.0 if c.limit is None else float(np.mean(_at_limit(z, c.limit)))
+                ),
+                # by nature: what it does another one does too, or it does
+                # nothing to this lens
+                "same_as": alike,
+                "idle": bool(
+                    hold is not None
+                    and columns is not None
+                    and hold.idle[columns.tolist()[k]]
+                ),
+            }
+        )
+    return out
+
+
+def _at_limit(z: Any, limit: Optional[float]) -> Any:
+    return np.abs(z) >= (math.inf if limit is None else AT_LIMIT * limit)
+
+
+def _added(run: _Run) -> list[dict]:
+    """The fields added to those listed: number (from 0), where it is, in the
+    units of the field table, and of which listed one it is an image."""
+    fields = run.nominal.fields or []
+    first = len(fields) - len(run.images)
+    return [
+        {
+            "field": first + k,
+            "x": fields[first + k].x,
+            "y": fields[first + k].y,
+            "of": i,
+        }
+        for k, i in enumerate(run.images)
+    ]
 
 
 def inverse_limits(
@@ -2573,6 +2884,7 @@ def monte_carlo(
     workers: Optional[int] = 1,
     configuration: int = 0,
     configurations: Configurations = None,
+    whole_field: Optional[bool] = None,
 ) -> dict:
     """
     Exact Monte Carlo: each trial is perturbed, traced, its compensators
@@ -2590,11 +2902,19 @@ def monte_carlo(
     has none.
     """
     metric = metric or RMS_WAVEFRONT
-    compensators = list(compensators if compensators is not None else [Compensator()])
+    compensators = _adjustments(compensators)
     errors = _Errors(tolerances)
     builds, numbers = _begin(
-        lens, errors.terms, compensators, metric, rings, configuration, configurations
+        lens,
+        errors.terms,
+        compensators,
+        metric,
+        rings,
+        configuration,
+        configurations,
+        whole_field,
     )
+    metric = builds.runs[0].metric
     for run in builds.runs:
         for t in errors.terms:
             try:
@@ -2603,10 +2923,11 @@ def monte_carlo(
             except ValueError:
                 pass  # trials near a limit the lens cannot take count as failed
         run.finish()
+    builds.find_alike()
     nominal = [math.nan] * len(builds.measured)
+    still = np.zeros(len(errors.terms))
+    Z = builds.refocus(still)
     if metric.better == "nominal":  # what the percentiles are counted from
-        still = np.zeros(len(errors.terms))
-        Z = builds.refocus(still)
         for i, p in enumerate(builds.measured):
             with _named(builds.names[p]):
                 run = builds.runs[p]
@@ -2618,8 +2939,19 @@ def monte_carlo(
         one = [b[i] for b in built]
         out = _counted(metric, one, nominal[i])
         out["compensation"] = [z for v, z, _ in one if math.isfinite(v)]
+        out["compensators"] = (
+            _moves(
+                compensators,
+                np.array(out["compensation"]),
+                np.asarray(Z[p]),
+                *builds.hold_of(p),
+            )
+            if out["compensation"]
+            else []
+        )
         out["vignetting"] = list(builds.runs[p].probe.pupils)
         out["reduced_fields"] = builds.runs[p].probe.reduced_fields
+        out["added_fields"] = _added(builds.runs[p])
         if len(numbers) > 1:
             out |= {"configuration": numbers[p], "name": builds.names[p]}
         positions.append(out)

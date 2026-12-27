@@ -128,10 +128,12 @@ class _Change:
     #: numbers of the surfaces it moves (also of the stop)
     first: int
     last: int
+    #: whether it turns the image plane, about x (TRX) or y, and no surface
+    image: bool = False
 
     @property
     def moves(self) -> bool:
-        return self.tolerance.kind in tl._MISALIGN
+        return self.tolerance.kind in tl._MISALIGN and not self.image
 
     def around(self, other: "_Change") -> bool:
         """Whether the errors of ``other`` are made within the group that
@@ -183,9 +185,21 @@ class _Slopes:
             for t in run.tolerances
         ]
         for c in run.compensators:
-            i = tl._compensator_surface(run.nominal, c)
-            step = tl.Tolerance(kind="DLT", surface=i, limit=_STEP)
-            self.changes.append(_Change(step, i, i))
+            if c.kind == "image_tilt":
+                i = len(run.nominal.surfaces) - 1
+                step = tl.Tolerance(
+                    kind="TRX" if c.axis == "x" else "TRY",
+                    surface=i,
+                    limit=c.step(_STEP),
+                )
+                self.changes.append(_Change(step, i, i, image=True))
+            elif c.surface is not None and c.last is not None and c.centres:
+                step = c.as_tolerance(c.step(_STEP))
+                self.changes.append(_Change(step, c.surface, c.last))
+            else:
+                i = tl._compensator_surface(run.nominal, c)
+                step = tl.Tolerance(kind="DLT", surface=i, limit=_STEP)
+                self.changes.append(_Change(step, i, i))
         self.signs = [
             tl._direction(run.nominal.surfaces[c.first].thickness) for c in self.changes
         ]
@@ -193,6 +207,7 @@ class _Slopes:
         seq = self.nominal.sequence(run.probe.wavelengths[0][0])
         self.origins = [s.origin for s in seq.surfaces]
         self.frames = [s.rotation for s in seq.surfaces]
+        self.image_frame = seq.image_rotation
         self.stop = seq.stop_index
         self.indices: dict = {}
         # the size of the stop follows the errors in front of it where the
@@ -231,24 +246,33 @@ class _Slopes:
 
     def _in_front(self, k: int) -> bool:
         """Whether the error acts before rays reach the stop."""
+        if self.changes[k].image:
+            return False
         first = self.nominal.index[self.changes[k].first]
         return first < self.stop or (first == self.stop and self.changes[k].moves)
 
     def _motions(self, lens: _Lens, seq: rt.Sequence) -> tuple[np.ndarray, np.ndarray]:
         """How a unit of each error moves the surfaces of the ``lens``: a
         translation t and a rotation w (rows t, w by surface), which move a
-        point P by t + w x P; and how it moves the image plane."""
+        point P by t + w x P; and how it moves the image plane and turns it
+        about the image's vertex (t, w)."""
         out = np.zeros((len(self.changes), len(seq.surfaces), 6))
-        image = np.zeros((len(self.changes), 3))
+        image = np.zeros((len(self.changes), 6))
         made = None if lens.j is None else self.changes[lens.j]
         turned = np.eye(3)
-        if made is not None and made.moves:
+        if made is not None and (made.moves or made.image):
             kind = tl._MISALIGN[made.tolerance.kind]
             if kind.startswith("tilt"):
                 angles = {"tilt_x": 0.0, "tilt_y": 0.0, kind: lens.amount}
                 turned = rt._rotation(angles["tilt_x"], angles["tilt_y"], 0.0)
         for k, change in enumerate(self.changes):
             kind = change.tolerance.kind
+            if change.image:
+                axis = np.eye(3)[0 if kind == "TRX" else 1]
+                if made is not None and made.image and kind == "TRX":
+                    axis = turned @ axis
+                image[k, 3:] = self.image_frame @ axis
+                continue
             first, last = lens.index[change.first], lens.index[change.last]
             frame = self.frames[first]
             around = made is not None and made.moves and made.around(change)
@@ -256,7 +280,7 @@ class _Slopes:
             if kind == "DLT":
                 axis = self.signs[k] * frame[:, 2]
                 out[k, first + 1 :, :3] = axis
-                image[k] = axis
+                image[k, :3] = axis
                 if around and made is not None and made.last > change.last:
                     inner = slice(first + 1, lens.index[made.last] + 1)
                     out[k, inner, :3] = self.signs[k] * (frame @ turned)[:, 2]
@@ -482,7 +506,11 @@ class _Slopes:
             [of_errors(turned[chief, x], chief) for x in range(3)], axis=-1
         )
         onward = D / (D @ plane)[:, None]
-        landed += (image @ plane)[:, None, None] * onward[chief]
+        # how each error moves the image plane where a ray meets it
+        shift, turning = image[:, :3], image[:, 3:]
+        off = at - seq.image_origin
+        carried = shift[:, None] + _turned(turning, off)  # (errors, rays, 3)
+        landed += (carried[:, chief] @ plane)[:, :, None] * onward[chief]
         # coefficients from values at the rays, and with the chief ray's
         # value less the others'
         alone = np.concatenate([np.zeros((1, terms)), fit.T])
@@ -501,7 +529,9 @@ class _Slopes:
             if math.isfinite(back):
                 # to where the exit pupil goes the chief ray goes further
                 slope = D[chief[f]] @ plane
-                further = (pupil - back * (tilted[:, f] @ plane)) / slope
+                facing = tilted[:, f] @ plane
+                facing += _turned(turning, plane[None])[:, 0] @ D[chief[f]]
+                further = (pupil - back * facing) / slope
                 turn[:, f] = n * np.outer(further, np.einsum("r,rt->t", ends, relative))
             else:
                 by_turn = np.einsum("rx,rt->xt", ends, relative)
@@ -519,11 +549,16 @@ class _Slopes:
                 way = flat_way.reshape(-1, count, terms)
                 for f, one in enumerate(ones):
                     beyond = np.einsum("r,rt->t", onward[one] @ axis, alone)
-                    way[:, f] += np.multiply.outer(image @ plane, beyond)
-                way -= np.multiply.outer(image @ axis, alone.sum(axis=0))[:, None]
+                    way[:, f] += np.multiply.outer(shift @ plane, beyond)
+                    if turning.any():
+                        swing = _turned(turning, off[one])
+                        also = (swing @ plane) * (onward[one] @ axis) - swing @ axis
+                        way[:, f] += np.einsum("kr,rt->kt", also, alone)
+                way -= np.multiply.outer(shift @ axis, alone.sum(axis=0))[:, None]
                 xy.append(way)
             landing = np.stack(xy, axis=-1)
-        return W, (landed - image[:, None]) @ seq.image_rotation[:, :2], landing
+        chiefs = (landed - carried[:, chief]) @ seq.image_rotation[:, :2]
+        return W, chiefs, landing
 
     def _pupil_motions(
         self, lens: _Lens, seq: rt.Sequence, wavelength: float
@@ -625,6 +660,14 @@ def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
         ],
         axis=1,
     )
+
+
+def _turned(turning: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """(turns, points, 3): each of ``turning`` x each of ``points``."""
+    out = np.zeros((len(turning), len(points), 3))
+    for k in np.flatnonzero(turning.any(axis=1)):
+        out[k] = np.cross(turning[k], points)
+    return out
 
 
 def _directions(seq: rt.Sequence, b: rt.RayBundle) -> list[np.ndarray]:
@@ -858,13 +901,16 @@ def pair_terms(
         by_error = [
             Waves(*h[0]) if j >= K or known[j] else nothing for j, h in enumerate(half)
         ]
-        out.append(_summed(by_error, limits, known))
+        steps = np.array([c.tolerance.limit for c in by.changes[K:]])
+        out.append(_summed(by_error, limits, known, steps))
     return out
 
 
-def _summed(half: list[Waves], limits: np.ndarray, known: np.ndarray) -> PairTerms:
+def _summed(
+    half: list[Waves], limits: np.ndarray, known: np.ndarray, steps: np.ndarray
+) -> PairTerms:
     """The terms from half the difference of all derivatives between the
-    limits of each error and compensator."""
+    limits of each error, and the ``steps`` of each compensator."""
     K = len(limits)
     all_of = Waves.together([h.each(lambda a: a[None]) for h in half])
 
@@ -898,7 +944,7 @@ def _summed(half: list[Waves], limits: np.ndarray, known: np.ndarray) -> PairTer
         return (inverse.T @ flat).reshape(r, *a.shape[1:])
 
     def bend(a: np.ndarray) -> np.ndarray:
-        a = a[K:, K:] / _STEP
+        a = a[K:, K:] / steps.reshape(-1, *[1] * (a.ndim - 1))
         return 0.5 * (a + np.swapaxes(a, 0, 1))
 
     return PairTerms(
