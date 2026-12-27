@@ -6,6 +6,50 @@ All notable changes to this project will be documented in this file.
 
 Project files are now **format 3**; 0.7.1 and earlier do not open them.
 
+### Added (tolerances that act together)
+
+- The quick estimate of tolerancing now has the **cross terms**: what two
+  errors do together beyond what each does alone, such as a tilt that undoes a
+  decenter. It has them for every pair, also of an error and a refocus, and for
+  every metric, all zoom positions and the inverse limits.
+- They follow from the rays of the lens with one error at a time (Fermat's
+  principle, [OPTICS.md](OPTICS.md#tolerancing)), so no pair has to be traced,
+  picked or left out. They are always on.
+- **The predicted mean, spread and yield of existing lenses change**, most
+  where alignment errors dominate. Over 25 lenses with their default
+  tolerances, 100 builds of each estimated and traced, the estimate of a build
+  was off by a median of 2.1 % of the builds' spread for the RMS wavefront and
+  3.8 % for an MTF; now it is 0.08 % and 0.5 %. The yield of a zoom at an MTF
+  limit that 80 % of its builds pass was estimated at 88 %, 92 % and 87 % at
+  three positions, and now at 81 %, 82 % and 80 %.
+- What is left are products of three errors and more. Where the default
+  tolerances are large for a lens the estimate can still be poor: of the 25
+  lenses for 2 by the RMS wavefront and 4 by the MTF, against 6 and 6. Three of
+  those four have wavefronts too large for the MTF's own model; there cross
+  terms do not apply, and the result says so. The check against traced builds
+  warns as before.
+- Where the cross terms of a tolerance cannot be worked out (behind an ideal
+  lens off axis, in a fisheye at 89°) the result names it
+  (`without_cross_terms`).
+- The MTF of lenses with two errors at once agrees with Optiland within
+  2e-5; without cross terms it was off by up to 2e-3 (VALIDATION.md).
+- It takes longer: about 3 to 4 times for the RMS wavefront (a triplet 12 s
+  instead of 3 s, a 19-surface aspheric lens with 97 tolerances 54 s instead of
+  16 s, a five-times zoom at three positions 160 s instead of 50 s, on a busy
+  laptop) and about twice for an MTF. The times given below are without cross
+  terms.
+
+### Changed (tolerancing)
+
+- The estimate starts from the exact best focus of the lens as designed. It
+  started from a refocus of 0, and where the best focus is far from there its
+  straight line missed it.
+- The estimate of an MTF follows the change of the F-number by an error. Where
+  one error takes the MTF of a zoom from 0.82 to 0.07 it was off by 3e-4 and
+  is now within 2e-6 of Optiland.
+- Exact builds are refocused as far as it takes; a refocus of more than 10 mm
+  used to stop short.
+
 ### Added (tolerancing all zoom positions)
 
 - A zoom lens is toleranced at all its positions, or at some, in one run. A
@@ -30,9 +74,8 @@ Project files are now **format 3**; 0.7.1 and earlier do not open them.
   the position alone, so results of zoom lenses with automatic apertures and
   radius tolerances change; other lenses give the same numbers as before.
 - The MTF of a five-times zoom with errors agrees with Optiland within 1e-4
-  at three positions, focused at each and once for all (VALIDATION.md). Where
-  one error takes most of the MTF, traced builds still do, and the quick
-  estimate is off by up to 3e-4.
+  at three positions, focused at each and once for all (VALIDATION.md), also
+  where one error takes most of the MTF.
 - Time goes with the number of positions. That zoom, with 133 tolerances at
   all three positions and 20 builds traced as a check, takes about 50 s on a
   laptop for the RMS wavefront, 100 s for the MTF at one field and 160 s for

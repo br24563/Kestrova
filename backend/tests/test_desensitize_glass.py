@@ -52,7 +52,8 @@ class TestDesensitize:
     def test_term_matches_the_fast_tolerancing(self):
         lens = SASIAN_TRIPLET.build()
         s = sensitivity_residuals(lens, TOLS)
-        a = analyze(lens, TOLS, rings=4, trials=200)
+        # the term is of errors alone, whose refocus is linear in it
+        a = analyze(lens, TOLS, rings=4, trials=200, cross_terms=False)
         base = a.nominal_rms
         for row, v in zip(a.sensitivities, s):
             expected = 0.5 * (row["rms_plus"] ** 2 + row["rms_minus"] ** 2) - base**2

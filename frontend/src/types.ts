@@ -868,6 +868,8 @@ export interface LensToleranceResult {
   vignetting?: [number, number, number, number][];
   /** Fields (from 1) analysed on the part of the pupil the lens passes. */
   reduced_fields?: number[];
+  /** Tolerances whose joint effect with the others is not in the estimate. */
+  without_cross_terms?: string[];
   inverse_limits?: {
     tolerance: string;
     limit: number;

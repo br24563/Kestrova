@@ -160,9 +160,10 @@ network. So:
 - **Sensitivity:** how much each tolerance changes what is measured, the
   worst offender first. Every build is refocused for the least RMS wavefront
   over the field (**Refocus limit**), also when an MTF is measured.
-- **Predicted distribution:** over many builds (**Builds**). For anything
-  but the RMS wavefront a line says how far the estimate is off on 20 builds
-  traced exactly. Where it says the estimate is poor, go by the next item.
+- **Predicted distribution:** over many builds (**Builds**), with what any
+  two errors do together. For anything but the RMS wavefront a line says how
+  far the estimate is off on 20 builds traced exactly. Where it says the
+  estimate is poor, go by the next item.
 - **Check with Monte Carlo:** traces and refocuses real random builds, and
   counts the yield. Builds that cannot be measured are listed with the reason
   and do not pass.
@@ -188,8 +189,8 @@ Every position takes as long as a run on it alone; choose **Only the one
 shown** to try things quickly.
 
 A Python target has to be approved first, as in the merit function. An MTF
-takes 5 to 20 times as long as the RMS wavefront: from half a minute for a
-triplet to a few minutes for a long lens at its worst field.
+takes 2 to 6 times as long as the RMS wavefront: from a minute for a triplet
+to several minutes for a long lens or a zoom.
 
 If the lens cannot pass the whole pupil at some fields, a note names them:
 their results are for the part of the pupil it passes. An error that names a

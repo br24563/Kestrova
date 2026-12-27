@@ -545,7 +545,7 @@ def tolerances_section() -> list[str]:
     from optics.tolerance_metric import ToleranceMetric
     from tests.corpus import all_lenses
     from tests.test_reference_tolerances import (
-        ESTIMATE_ABS,
+        ALL_ABS,
         FOCUS_MM,
         MTF_ABS,
         RESULTS,
@@ -591,27 +591,47 @@ def tolerances_section() -> list[str]:
                 f"{'pass' if ok else 'FAIL'} |"
             )
         if "large" in r:
-            ok = r["large"] <= MTF_ABS and r["large estimate"] <= ESTIMATE_ABS
+            ok = max(r["large"], r["large estimate"]) <= MTF_ABS
             notes += [
                 "",
                 f"An error large enough to take most of the MTF of {lens_id} at one "
-                f"position: the traced build differs by {r['large']:.1e} (threshold "
-                f"{MTF_ABS:g}), and the sensitivity table, an estimate there, by "
-                f"{r['large estimate']:.1e} (threshold {ESTIMATE_ABS:g}, what the fit "
-                f"of its overlap integral is held to): {'pass' if ok else 'FAIL'}.",
+                f"position: the traced build differs by {r['large']:.1e}, and the "
+                f"sensitivity table, an estimate there, by {r['large estimate']:.1e} "
+                f"(threshold {MTF_ABS:g}): {'pass' if ok else 'FAIL'}.",
             ]
     lines += notes
+    lines += [
+        "",
+        "What the quick estimate gives for one build, against Optiland's lens with the "
+        "same errors: two at once, not refocused, and all at once, refocused. Without "
+        "cross terms each error acts as if it were alone.",
+        "",
+        "| Lens | Two errors: worst difference | Without cross terms | "
+        "All errors: worst difference | Without cross terms | |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for lens_id in sorted(RESULTS):
+        r = compare(lens_id)
+        two, every = r["pair estimate"], r["all estimate"]
+        ok = two <= MTF_ABS and every <= ALL_ABS[lens_id]
+        lines.append(
+            f"| {lens_id} | {two:.1e} (threshold {MTF_ABS:g}) | "
+            f"{r['pair estimate without']:.1e} | "
+            f"{every:.1e} (threshold {ALL_ABS[lens_id]:g}) | "
+            f"{r['all estimate without']:.1e} | {'pass' if ok else 'FAIL'} |"
+        )
     lens = dict(all_lenses())["geiser-triplet"]
     builds = 40
     lines += [
         "",
         "How close the estimate of the statistics comes, a consistency check: "
         f"{builds} random builds of the Geiser triplet with its starting tolerances, "
-        "each estimated from the fitted model and traced and refocused exactly.",
+        "each estimated from the fitted model and traced and refocused exactly. The last "
+        "column is the same without cross terms.",
         "",
         "| Metric | Nominal | Mean of the builds | Spread (1 sigma) | "
-        "Estimate off by (RMS) | of the spread |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "Estimate off by (RMS) | of the spread | each error alone |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     metrics = {
         "RMS wavefront, whole field (waves)": tl.RMS_WAVEFRONT,
@@ -625,14 +645,25 @@ def tolerances_section() -> list[str]:
         "Focal length (mm)": ToleranceMetric(kind="efl"),
     }
     for name, metric in metrics.items():
-        a = tl.analyze(lens, tl.default_tolerances(lens), metric=metric, check=builds)
+        a, alone = (
+            tl.analyze(
+                lens,
+                tl.default_tolerances(lens),
+                metric=metric,
+                check=builds,
+                cross_terms=cross_terms,
+            )
+            for cross_terms in (True, False)
+        )
         scale = 1e3 if "(mm)" in name else 1.0
         assert a.check is not None and not a.check["failed"]
+        assert alone.check is not None
         lines.append(
             f"| {name} | {a.nominal * scale:.4g} | {a.predicted['mean'] * scale:.4g} | "
             f"{a.predicted['std'] * scale:.2g} | "
             f"{a.check['rms_difference'] * scale:.1e} | "
-            f"{100 * a.check['relative_difference']:.1f} % |"
+            f"{100 * a.check['relative_difference']:.2f} % | "
+            f"{100 * alone.check['relative_difference']:.1f} % |"
         )
     return [*lines, ""]
 
