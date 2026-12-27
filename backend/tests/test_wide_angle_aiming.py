@@ -7,11 +7,8 @@ band of start points sends a ray through to the stop at all. The check is
 the definition of aiming itself: each aimed ray, traced on its own, must
 cross the real stop at the requested point.
 
-The lenses are corpus patents (tests/corpus/lenses), analysed here at
-fields well beyond the ones the regression snapshots freeze. Field angles
-are direction tangents for an object at infinity, so the widest field
-traced is 89 deg (see ROADMAP.md: fields at or beyond 90 deg need direction
-cosines).
+The lenses are corpus patents (tests/corpus/lenses), analysed here at many
+more fields than the ones the regression snapshots freeze, up to 100 deg.
 """
 
 import json
@@ -46,8 +43,9 @@ def _tolerance(seq, fo, p0):
 # ray is within 0.02 mm of the height where surfaces 2 and 3 of the
 # transcription cross.
 CASES = [
-    ("us7046458-ex1", [40.0, 50.0, 60.0, 70.0, 80.0, 85.0, 89.0]),
-    ("us7684127-ex1", [50.0, 60.0, 70.0, 80.0, 85.0, 89.0]),
+    ("us7046458-ex1", [40.0, 50.0, 60.0, 70.0, 80.0, 85.0, 89.0]
+     + [89.99, 90.0, 90.01, 92.5, 95.0, 100.0]),
+    ("us7684127-ex1", [50.0, 60.0, 70.0, 80.0, 85.0, 89.0, 90.0, 92.5, 100.0]),
     ("us7280289-ex1", [50.0, 60.0, 65.0, 70.0, 75.0]),
 ]
 

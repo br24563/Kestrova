@@ -18,6 +18,7 @@ results must still match where nothing was lost.
 """
 
 import json
+import math
 import warnings
 
 import pytest
@@ -40,11 +41,17 @@ def moved_row(lens, warning: str) -> bool:
     )
 
 
+def wide_field(lens, warning: str) -> bool:
+    """Whether this says that the lens's field of 90 degrees or more, written
+    as it is, may be refused by other programs (nothing is lost)."""
+    return "of 90 degrees or more are written" in warning and lens.field_angle >= math.pi / 2
+
+
 @pytest.mark.parametrize("lens_id", [i for i, _, _ in LENSES])
 def test_lens_survives_a_code_v_file(lens_id):
     _, lens, snapshot_ids = next(entry for entry in LENSES if entry[0] == lens_id)
     text, written = write_codev(lens)
-    assert [w for w in written if not moved_row(lens, w)] == []
+    assert [w for w in written if not (moved_row(lens, w) or wide_field(lens, w))] == []
     result = read_codev(text)
     assert result.warnings == []
     back = result.lens
@@ -76,7 +83,7 @@ def test_lens_survives_a_zemax_file(lens_id):
     limit, changes_results = ZEMAX_LIMITS.get(lens_id, (None, False))
     if limit:
         assert any(limit in w for w in written)
-    written = [w for w in written if not moved_row(lens, w)]
+    written = [w for w in written if not (moved_row(lens, w) or wide_field(lens, w))]
     assert [w for w in written if ZEMAX_SOLVE not in w and not (limit and limit in w)] == []
     result = read_zemax(text)
     assert result.warnings == []

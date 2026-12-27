@@ -229,7 +229,10 @@ def stated_quantity(entry: dict, name: str, lens: Optional[LensData] = None) -> 
       it for a lens scaled to f = 100); ``petzval_radius_f``: the Petzval
       surface's radius in units of the focal length, |1 / (sum x efl)|;
     - ``group_efl_ratio:A-B/C-D``: the focal length of rows A to B over
-      that of rows C to D.
+      that of rows C to D;
+    - ``max_field_height_ratio``: Y / (f theta), the chief ray's image height
+      Y at the largest field theta (radians), and
+      ``max_field_height_slope``: |dY / d theta| / f there.
 
     The last lens vertex is ``last_lens_row``: its position in the lens
     file's surface list, counted from 1 (a stop row the patent leaves
@@ -291,6 +294,19 @@ def stated_quantity(entry: dict, name: str, lens: Optional[LensData] = None) -> 
         return (fo.image_z - last_z) / MM
     if name == "magnification":
         return abs(fo.magnification)
+    if name.startswith("max_field_"):
+        theta, step = lens.field_angle, 1e-4
+
+        def height(angle: float) -> float:
+            at = lens.model_copy(
+                update={"field_angle": angle, "fields": None, "field_type": None}
+            )
+            b, *_ = rt.trace_field_rays(ld.to_system(at), 0.0, 1.0, [0.0], [0.0])
+            return abs(float(b.image[0, 1]))
+
+        if name == "max_field_height_ratio":
+            return height(theta) / (fo.efl * theta)
+        return (height(theta + step) - height(theta - step)) / (2 * step * fo.efl)
     if name == "petzval_sum":
         sums = rt.seidel_sums(ld.to_system(lens))
         return sums.S4 / fo.lagrange_invariant**2 * MM
