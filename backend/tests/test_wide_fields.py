@@ -764,3 +764,74 @@ def test_a_code_v_file_holds_a_field_zoomed_past_90_degrees():
 
 def test_the_module_lists_its_types():
     assert fa.ANGLE_TYPES == ("angle", "polar_angle")
+
+
+# ---------------------------------------------------------------------------
+# API, assistant and scripts
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def client():
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    return TestClient(app)
+
+
+def _json(lens) -> dict:
+    return lens.model_dump(mode="json")
+
+
+def test_the_api_takes_wide_fields_and_names_the_reference(client):
+    lens = fisheye(**table((0, 0), (65.4, 65.4), kind="polar_angle"))
+    r = client.post("/api/lens/resolve", json={"lens": _json(lens)})
+    assert r.status_code == 200, r.text
+    system = r.json()["system"]
+    assert r.json()["first_order"]["ideal_image"] == "f_theta"
+    for path in ("field-plots", "field-curves"):
+        r = client.post(f"/api/analyze/{path}", json={"system": system, "num_fields": 4})
+        assert r.status_code == 200, r.text
+        assert r.json()["distortion_reference"] == "f_theta"
+    r = client.post("/api/analyze/distortion-grid", json={"system": system, "points": 5})
+    assert r.json()["reference"] == "f_theta"
+
+
+@pytest.mark.parametrize(
+    "fields,message",
+    [
+        (table((10, 92.5)), "polar_angle"),
+        (table(180.0), "below 180"),
+        ({"fields": None, "field_type": None, "field_angle": RAD(190.0)}, "below 180"),
+    ],
+)
+def test_the_api_says_why_it_refuses_a_field(client, fields, message):
+    """The largest field at once, and a point of the field table where it is
+    used: in the analyses and the drawing."""
+    lens = _json(fisheye(**fields))
+    r = client.post("/api/lens/resolve", json={"lens": lens})
+    replies = [r]
+    if r.status_code == 200:
+        body = {"system": r.json()["system"]}
+        replies = [
+            client.post("/api/analyze/fields", json=body),
+            client.post("/api/lens/layout", json={"lens": lens}),
+        ]
+    for r in replies:
+        assert r.status_code == 400, r.text
+        assert message in r.json()["detail"]
+
+
+def test_the_assistant_sets_wide_fields():
+    from ai.lens_engine import apply_edit
+    from ai.lens_parser import LensCommandParser
+
+    lens = fisheye(60.0, fields=None)
+    command = LensCommandParser().parse("set the field angle to 92.5 deg", {})[0]
+    after, said = apply_edit(lens, command)
+    assert math.degrees(after.field_angle) == pytest.approx(92.5)
+    assert "92.5" in said
+    command = LensCommandParser().parse("set the field angle to 200 deg", {})[0]
+    with pytest.raises(ValueError, match="below 180"):
+        apply_edit(lens, command)

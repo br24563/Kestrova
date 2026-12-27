@@ -346,7 +346,7 @@
       "type": "object"
     },
     "FieldPoint": {
-      "description": "One field point, as in Code V's field table.\n\n``x`` and ``y`` are in the units of the system's ``field_type``: object\nheight (m), angle (rad, the direction tangents being tan x and tan y)\nor paraxial image height (m). ``weight`` weights the field in\noptimization and in field-averaged results. The vignetting factors\nshrink the pupil for this field the way Code V's VUX, VLX, VUY and VLY\ndo: the pupil spans -(1 - vlx) .. (1 - vux) in x and -(1 - vly) ..\n(1 - vuy) in y.",
+      "description": "One field point, as in Code V's field table.\n\n``x`` and ``y`` are in the units of the system's ``field_type``: object\nheight (m), angle (rad, the direction tangents being tan x and tan y),\npolar angle (rad, hypot(x, y) off axis towards (x, y); see\n:mod:`optics.field_angles`) or paraxial image height (m). ``weight`` weights the field in\noptimization and in field-averaged results. The vignetting factors\nshrink the pupil for this field the way Code V's VUX, VLX, VUY and VLY\ndo: the pupil spans -(1 - vlx) .. (1 - vux) in x and -(1 - vly) ..\n(1 - vuy) in y.",
       "properties": {
         "vlx": {
           "default": 0.0,
@@ -1161,7 +1161,7 @@
     },
     "field_angle": {
       "default": 0.0,
-      "description": "Field half-angle (rad) for an object at infinity",
+      "description": "Field half-angle (rad, below 180 degrees) for an object at infinity",
       "title": "Field Angle",
       "type": "number"
     },
@@ -1171,6 +1171,7 @@
           "enum": [
             "object_height",
             "angle",
+            "polar_angle",
             "paraxial_image_height"
           ],
           "type": "string"
@@ -1180,7 +1181,7 @@
         }
       ],
       "default": null,
-      "description": "object_height, angle or paraxial_image_height (None = by object distance)",
+      "description": "object_height, angle (x and y as direction tangents), polar_angle (hypot(x, y) off axis, towards (x, y)) or paraxial_image_height (None = by object distance)",
       "title": "Field Type"
     },
     "fields": {

@@ -17,8 +17,9 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from optics.fields import field_summary
 from optics.io import project as P
-from optics.lens_data import LensData, aperture_of, configuration_system
+from optics.lens_data import LensData, aperture_of, configuration_system, to_system
 from optics.lens_optimize import evaluate_constraints, merit_report
 from optics.materials import D_LINE, get_material, material_label, refractive_index
 from optics.mtf_analysis import diffraction_limited_mtf
@@ -283,6 +284,27 @@ def test_format_3_tilted_surfaces():
     y = np.array([0.0, 0.0, 0.8, -0.9, 0.5])
     rays, _, _ = trace_field_rays(system, 0.0, 0.0, x, y)
     np.testing.assert_allclose(rays.image, np.tile(focus, (5, 1)), atol=1e-15)
+
+
+def test_format_3_wide_fields():
+    """What format 3 added keeps its meaning. ``polar_angle``: hypot(x, y) off
+    the axis, towards (x, y). A mirror ball of radius R is seen through a
+    pinhole D before it: the chief ray meets it where the normal is at a to the
+    axis and leaves at b, tan b = R sin a / (D + R (1 - cos a)), so the field
+    is at 2 a + b and its image L tan b from the axis, L behind the pinhole."""
+    lens = P.loads((FILES / "v3-wide-fields.json").read_text())
+    assert lens.field_type == "polar_angle"
+    R, D, L = 0.02, 0.06, 0.02
+    rows = field_summary(to_system(lens))["fields"]
+    for f, row in zip(lens.fields, rows, strict=True):
+        low, high = 0.0, math.pi / 2
+        for _ in range(80):
+            a = (low + high) / 2
+            b = math.atan2(R * math.sin(a), D + R * (1 - math.cos(a)))
+            low, high = (a, high) if 2 * a + b < math.hypot(f.x, f.y) else (low, a)
+        size = math.hypot(f.x, f.y) or 1.0
+        image = [L * math.tan(b) * f.x / size, L * math.tan(b) * f.y / size]
+        np.testing.assert_allclose(row["chief_ray"], image, atol=1e-11)
 
 
 @pytest.mark.parametrize("version", [1, 2])
