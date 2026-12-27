@@ -1194,6 +1194,14 @@ class FirstOrder:
     marginal: ParaxialRay
     chief: ParaxialRay
 
+    @property
+    def ideal_image(self) -> str:
+        """What ``image_height`` is the height of, and distortion is measured
+        against: "paraxial", f tan(theta) at infinity, or "f_theta" for a
+        field of 90 degrees or more, which has no such image."""
+        wide = self.object_infinite and abs(self.field_angle) >= WIDE_FIELD
+        return "f_theta" if wide else "paraxial"
+
 
 def _solve_linear(f0, f1, target):
     """Given values f(0)=f0 and f(1)=f1 of a linear function, return x with f(x)=target."""

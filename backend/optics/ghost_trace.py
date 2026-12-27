@@ -70,14 +70,20 @@ def _ghost_sequence(seq, i: int, j: int):
     S = seq.surfaces
     si, sj = S[i], S[j]
     back = [
-        dataclasses.replace(s, n_before=s.n_after, n_after=s.n_before)
+        dataclasses.replace(
+            s, n_before=s.n_after, n_after=s.n_before, direction=-s.direction
+        )
         for s in reversed(S[j + 1 : i])
     ]
     surfaces = (
         list(S[:i])
         + [
             dataclasses.replace(
-                si, kind="reflect", n_before=si.n_before, n_after=si.n_before
+                si,
+                kind="reflect",
+                n_before=si.n_before,
+                n_after=si.n_before,
+                direction=-si.direction,
             )
         ]
         + back

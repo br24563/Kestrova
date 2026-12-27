@@ -25,6 +25,7 @@ from .lens_data import (
     resolve,
     to_system,
 )
+from .field_angles import ANGLE_TYPES
 from .materials import material_label
 
 _COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2"]
@@ -194,7 +195,14 @@ def _first_order_section(system) -> str:
         ("Image-space NA", _num(fo.na_image)),
         ("Entrance pupil diameter (mm)", _mm(2 * fo.entrance_pupil_semi_diameter)),
         ("Exit pupil position (mm, from image)", _mm(fo.exit_pupil_z - fo.image_z)),
-        ("Paraxial image height (mm)", _mm(fo.image_height)),
+        (
+            (
+                "F-theta image height (mm)"
+                if fo.ideal_image == "f_theta"
+                else "Paraxial image height (mm)"
+            ),
+            _mm(fo.image_height),
+        ),
         ("Magnification", _num(fo.magnification)),
     ]
     if fo.object_infinite:
@@ -265,7 +273,8 @@ def _field_section(system) -> str:
     from .fields import field_summary
 
     fs = field_summary(system)
-    angle = fs["field_type"] == "angle"
+    angle = fs["field_type"] in ANGLE_TYPES
+    ftheta = fs["distortion_reference"] == "f_theta"
     rows = []
     for f in fs["fields"]:
         value = math.hypot(f["x"], f["y"])
@@ -273,9 +282,9 @@ def _field_section(system) -> str:
             [
                 f["index"] + 1,
                 f"{math.degrees(value):.3f}" if angle else _mm(value),
-                _mm(math.hypot(*f["chief_ray"])),
+                "—" if f["chief_ray"] is None else _mm(math.hypot(*f["chief_ray"])),
                 "—" if f["distortion"] is None else f"{f['distortion'] * 100:.4f}",
-                f"{f['rms_spot'] * 1e6:.3f}",
+                "—" if f["rms_spot"] is None else f"{f['rms_spot'] * 1e6:.3f}",
                 f"{f['vignetted_fraction'] * 100:.1f}",
             ]
         )
@@ -286,7 +295,7 @@ def _field_section(system) -> str:
                 "Field",
                 "Field (deg)" if angle else "Object height (mm)",
                 "Chief ray height (mm)",
-                "Distortion (%)",
+                "F-theta distortion (%)" if ftheta else "Distortion (%)",
                 "RMS spot (µm)",
                 "Vignetted (%)",
             ],
@@ -443,6 +452,7 @@ def _distortion_grid_section(system) -> str:
     except ValueError as e:  # no field, or the image at infinity
         return f'<h2>Distortion grid</h2><p class="note">{escape(str(e))}.</p>'
     worst = grid["max_distortion"]
+    ideal = "f-theta image" if grid["reference"] == "f_theta" else "paraxial image"
     rows = [
         ("Largest distortion", "—" if worst is None else f"{worst * 100:+.3g} %"),
         ("Largest displacement (mm)", f"{grid['max_displacement_mm']:.4g}"),
@@ -456,7 +466,7 @@ def _distortion_grid_section(system) -> str:
         + _grid_svg(grid)
         + _kv(rows)
         + '<p class="note">Chief-ray image points of a square grid of field points '
-        "(blue) against the paraxial image (grey), to scale, in the paraxial image "
+        f"(blue) against the {ideal} (grey), to scale, in the paraxial image "
         "plane; the corners are the full field.</p>"
     )
 

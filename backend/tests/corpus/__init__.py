@@ -34,6 +34,7 @@ import numpy as np
 
 from optics import lens_data as ld
 from optics import raytrace as rt
+from optics.field_angles import relative_angle
 from optics.lens_data import LensData, LensSurface, Solve, ZoomRow
 from optics.materials import model_glass_name
 from optics.models import AnalysisSettings, FieldPoint
@@ -152,7 +153,7 @@ def build_lens(entry: dict) -> LensData:
             half = max(math.hypot(f.x, f.y) for f in fields)
         else:
             half = math.radians(zoom["field_deg"][0] if zoom else entry["field_deg"])
-            fields = [FieldPoint(y=math.atan(f * math.tan(half))) for f in (0.0, 0.7071, 1.0)]
+            fields = [FieldPoint(y=relative_angle(half, f)) for f in (0.0, 0.7071, 1.0)]
     rows: list[ZoomRow] = []
     if zoom:
         for row_no, values in zoom["spacings"].items():

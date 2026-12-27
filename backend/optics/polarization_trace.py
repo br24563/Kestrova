@@ -219,7 +219,10 @@ def jones_matrices(rays: dict) -> np.ndarray:
     global x) carried to the exit by Q."""
     k = rays["k_in"]
     ex = np.array([1.0, 0.0, 0.0])
-    x_in = _unit(ex - np.sum(ex * k, axis=1, keepdims=True) * k)
+    across = ex - np.sum(ex * k, axis=1, keepdims=True) * k
+    # a ray along x (a field of 90 degrees in x) has no x' of its own
+    along = np.linalg.norm(across, axis=1, keepdims=True) < 1e-6
+    x_in = _unit(np.where(along, _perpendicular(k), across))
     y_in = np.cross(k, x_in)
     Q = rays["Q"]
     x_out = np.einsum("nij,nj->ni", Q, x_in)

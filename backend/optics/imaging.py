@@ -461,7 +461,9 @@ def distortion_curve(
 ) -> dict:
     """
     Distortion from real chief rays at the paraxial image plane:
-    D = 100 (h_real - h_paraxial) / h_paraxial.
+    D = 100 (h_real - h_paraxial) / h_paraxial. For a full field of 90 degrees
+    or more the f-theta heights take the place of the paraxial ones
+    (``distortion_reference``).
     """
     from . import raytrace as rt
 
@@ -497,6 +499,7 @@ def distortion_curve(
         "real_image_height_mm": real_mm,
         "paraxial_image_height_mm": par_mm,
         "distortion_percent": dist,
+        "distortion_reference": fo.ideal_image,
         "edge_distortion_percent": dist[-1],
         "max_abs_distortion_percent": max(abs(d) for d in dist),
     }
@@ -937,6 +940,7 @@ def simulate_image(
         "with_noise": with_noise,
         "psf_fwhm_pixels": _psf_fwhm_pixels(psf_axis),
         "edge_distortion_percent": (curve or {}).get("edge_distortion_percent", 0.0),
+        "distortion_reference": (curve or {}).get("distortion_reference", "paraxial"),
         "min_relative_illumination": float(illum_map.min()),
         "saturated_pixels": response["saturated_pixels"],
         "mean_snr": response["mean_snr"],

@@ -192,7 +192,9 @@ def field_summary(system: OpticalSystem, rings: int = 8) -> dict:
     Per-field real-ray results at the image plane:
 
     - chief ray position (stop centre, reference wavelength) and paraxial
-      image position; distortion = (real - paraxial) / paraxial radially;
+      image position; distortion = (real - paraxial) / paraxial radially.
+      Where a field is at 90 degrees or more, which has no paraxial image, it
+      is the f-theta image instead for every field (``distortion_reference``);
     - polychromatic spot: rays sampled by Gaussian quadrature over the
       pupil (each carrying its share of pupil area), each wavelength
       weighted by its weight, RMS radius about the weighted centroid, plus
@@ -297,6 +299,7 @@ def field_summary(system: OpticalSystem, rings: int = 8) -> dict:
             field_type(system) if system.fields is not None else "default_fractions"
         ),
         "fields": rows,
+        "distortion_reference": fo_ref.ideal_image,
         "wavelength_weights": weights,
         "weighted_rms_spot": weighted,
     }

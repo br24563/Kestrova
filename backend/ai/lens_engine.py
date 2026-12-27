@@ -19,6 +19,7 @@ from optics import glass_library
 from optics import lens_data as ld
 from optics import materials as mat
 from optics import raytrace as rt
+from optics.field_angles import check_full_field
 from optics.lens_data import (
     APERTURE_KINDS,
     APERTURE_NAMES,
@@ -249,7 +250,7 @@ def apply_edit(lens: LensData, command: LensCommand) -> tuple[LensData, str]:
             out.object_height = command.object_height
             parts.append(f"object height {_mm(command.object_height)}")
         if command.field_angle is not None:
-            out.field_angle = command.field_angle
+            out.field_angle = check_full_field(command.field_angle)
             parts.append(f"field angle {math.degrees(command.field_angle):.4g}°")
         apertures = [
             (kind, value)

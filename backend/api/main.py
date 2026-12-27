@@ -650,7 +650,8 @@ def analyze_field_curves(request: FieldCurvesRequest):
 
     Tangential, sagittal and medial foci are relative to the paraxial image
     (meters, positive in the direction of travel); distortion is a fraction
-    of the paraxial image height.
+    of the paraxial image height, or of the f-theta one for a full field of 90
+    degrees or more (``distortion_reference``).
     """
     require_finite_image(request.system)
     result = run_field_curves(request.system, request.num_fields)
@@ -712,6 +713,7 @@ def _first_order_summary(system: OpticalSystem) -> dict:
         "working_f_number": fo.working_f_number,
         "image_z": fo.image_z,
         "image_height": fo.image_height,
+        "ideal_image": fo.ideal_image,
         "magnification": fo.magnification,
         "entrance_pupil_diameter": 2 * fo.entrance_pupil_semi_diameter,
         "image_na": _numerical_aperture(fo.na_image, fo.n_image),
@@ -1600,7 +1602,9 @@ class DistortionGridRequest(BaseModel):
     system: OpticalSystem
     points: int = Field(11, ge=2, le=41, description="Grid lines each way")
     reference: Literal["paraxial", "f_theta"] = Field(
-        "paraxial", description="The ideal image: f tan(theta) or f theta"
+        "paraxial",
+        description="The ideal image: f tan(theta) or f theta. For a full field of "
+        "90 degrees or more, which has no paraxial image, always f theta",
     )
     wavelength: Optional[float] = Field(None, gt=0)
 
