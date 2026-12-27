@@ -38,6 +38,7 @@ from .lens_commands import (
     InsertSurfaceCommand,
     LensCommand,
     OptimizeCommand,
+    SetAxisCommand,
     SetMaterialCommand,
     SetParameterCommand,
     SetSystemCommand,
@@ -143,6 +144,7 @@ def _length_like(name: str) -> bool:
         "focal_length",
         "decenter_x",
         "decenter_y",
+        "decenter_z",
     )
 
 
@@ -172,8 +174,24 @@ def apply_edit(lens: LensData, command: LensCommand) -> tuple[LensData, str]:
         _check_surface(out, i)
         material = canonical_material(command.material)
         out.surfaces[i].material = material
+        done = f"Set the medium after surface {i} to {material or 'air'}."
+        if material != "MIRROR" and out.surfaces[i].axis_after == "bend":
+            out.surfaces[i].axis_after = "return"
+            done += " The axis no longer bends there."
+        return _validated(out), done
+
+    if isinstance(command, SetAxisCommand):
+        i = command.surface
+        _check_surface(out, i)
+        out.surfaces[i].axis_after = command.axis
+        if command.axis == "bend" and out.surfaces[i].material != "MIRROR":
+            raise ValueError(
+                f"Surface {i} is not a mirror: the axis can only follow a reflection"
+            )
         return _validated(out), (
-            f"Set the medium after surface {i} to {material or 'air'}."
+            f"The axis follows the reflection at surface {i}."
+            if command.axis == "bend"
+            else f"The axis after surface {i} is the one before it."
         )
 
     if isinstance(command, InsertSurfaceCommand):

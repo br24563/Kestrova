@@ -8,17 +8,25 @@ and in test_reference_tilts.py against ray-optics and Optiland.
 """
 
 import math
+import re
 
 import numpy as np
 import pytest
 
 from optics import lens_data as ld
 from optics import raytrace as rt
+from optics import tolerancing as tl
 from optics.fields import resolve_fields
+from optics.io import cad_export
 from optics.io.breaks import with_coordinate_breaks
+from optics.io.lensfile import read_codev, read_zemax, write_codev, write_zemax
 from optics.lens_data import LensData, LensSurface, Pickup, Solve, ZoomRow
+from optics.io.element_drawing import element_drawings
+from optics.lens_layout import lens_layout
+from optics.lens_report import _position_notes
 from optics.models import AnalysisSettings, FieldPoint
 from optics.placement import angles, bent, rotation
+from tests.test_tolerance_pairs import cross, traced_pair, wavefronts
 
 MM = 1e-3
 D_LINE = 587.5618e-9
@@ -63,10 +71,10 @@ def two_mirrors_and_a_lens(first: dict, second: dict, glass: dict) -> LensData:
     return lens_of(
         [
             surface(thickness=10 * MM, is_stop=True),
-            surface(radius=60 * MM, thickness=5 * MM, material="N-BK7", **glass),
-            surface(radius=-90 * MM, conic=-0.4, thickness=40 * MM),
-            surface(radius=-300 * MM, conic=-1.2, thickness=-35 * MM, material="MIRROR", **first),
-            surface(radius=500 * MM, thickness=30 * MM, material="MIRROR", **second),
+            surface(radius=110 * MM, thickness=5 * MM, material="N-BK7", **glass),
+            surface(radius=-190 * MM, conic=-0.4, thickness=40 * MM),
+            surface(radius=-3000 * MM, conic=-1.2, thickness=-35 * MM, material="MIRROR", **first),
+            surface(radius=900 * MM, thickness=36 * MM, material="MIRROR", **second),
         ],
         field=0.02,
     )
@@ -382,3 +390,286 @@ class TestModel:
         bend = two_mirrors_and_a_lens(dict(axis_after="bend"), dict(axis_after="bend"), {})
         for x, y in zip(traced(plain)[:3], traced(bend)[:3]):
             np.testing.assert_array_equal(x, y)
+
+
+class TestTolerancing:
+    """Errors of moved surfaces are those of the same system in breaks: about
+    the surface's own vertex, along its own axes, and nothing behind it moves."""
+
+    def lens(self):
+        lens = two_mirrors_and_a_lens(moved("bend"), moved(), {})
+        # a lens that is tilted as a whole: both its surfaces about one point
+        turn = rotation(0.06, -0.04, 0.0)
+        front, back = lens.surfaces[1:3]
+        for s, at in ((front, 0.0), (back, front.thickness)):
+            shift = turn @ [0, 0, at] - [0, 0, at]
+            s.decenter_x, s.decenter_y, s.decenter_z = (float(v) for v in shift)
+            s.tilt_x, s.tilt_y = 0.06, -0.04
+        return lens
+
+    def errors(self, rows):
+        one = [(k, i, None) for i in (1, 3, 4) for k in ("DSX", "DSY", "TRX", "TRY")]
+        one += [("DLT", i, None) for i in (1, 2, 3)]
+        two = [(k, 1, 2) for k in ("DLX", "DLY", "BTX", "BTY")]
+        out = []
+        for kind, i, last in one + two:
+            first = rows[i]
+            if kind == "DLT":  # the break behind a surface has its thickness
+                first += rows[i] != i
+            out.append(
+                tl.Tolerance(
+                    kind=kind,
+                    surface=first,
+                    last_surface=None if last is None else rows[last],
+                    limit=2e-5 if kind[0] == "D" else 1e-4,
+                )
+            )
+        return out
+
+    def test_each_error_as_with_breaks(self):
+        lens = tl.freeze(self.lens())
+        breaks, rows, _ = with_coordinate_breaks(lens)
+        for a, b in zip(self.errors(range(5)), self.errors(rows)):
+            assert_same_optics(tl.apply(lens, [(a, a.limit)]), tl.apply(breaks, [(b, b.limit)]))
+
+    def test_errors_together(self):
+        """An element's own errors and those of one of its surfaces, and a
+        mirror's, add up in either way of writing the lens."""
+        lens = tl.freeze(self.lens())
+        breaks, rows, _ = with_coordinate_breaks(lens)
+        a = [(t, t.limit) for t in self.errors(range(5))]
+        b = [(t, t.limit) for t in self.errors(rows)]
+        assert_same_optics(tl.apply(lens, a), tl.apply(breaks, b))
+
+    def test_a_tilted_element_is_an_element_tilted_more(self):
+        """The error of an element tilted by a adds to a."""
+        lens = tl.freeze(self.lens())
+        lens.surfaces[1].tilt_y = lens.surfaces[2].tilt_y = 0.0
+        turned = lens.model_copy(deep=True)
+        t = lens.surfaces[1].thickness
+        for one, a in ((lens, 0.06), (turned, 0.061)):
+            for s, at in zip(one.surfaces[1:3], (0.0, t)):
+                s.tilt_x = a
+                s.decenter_x = 0.0
+                s.decenter_y, s.decenter_z = -at * math.sin(a), at * (math.cos(a) - 1)
+        error = tl.Tolerance(kind="BTX", surface=1, last_surface=2, limit=1e-3)
+        # (not the first-order data: z decenters count as lengths in them)
+        for x, y in zip(traced(tl.apply(lens, [(error, 1e-3)]))[:3], traced(turned)[:3]):
+            np.testing.assert_allclose(x, y, rtol=0, atol=1e-13)
+
+    @pytest.mark.parametrize("metric", [None, tl.ToleranceMetric(kind="mtf_average", frequency=20)])
+    @pytest.mark.parametrize("centred", [False, True])
+    def test_analysis_as_with_breaks(self, metric, centred):
+        """The whole run, its cross terms and its compensators included. The
+        focus is found to rounding; where a mirror is tilted too, the search
+        ends anywhere in a flat valley."""
+        lens = self.lens()
+        breaks, rows, _ = with_coordinate_breaks(tl.freeze(lens))
+        out = []
+        for one, where in ((lens, list(range(5))), (breaks, rows)):
+            out.append(
+                tl.analyze(
+                    one,
+                    self.errors(where),
+                    trials=200,
+                    seed=3,
+                    metric=metric,
+                    compensators=[tl.Compensator()]
+                    + centred * [tl.Compensator(kind="tilt", surface=where[4])],
+                )
+            )
+        a, b = out
+        assert a.nominal_rms == pytest.approx(b.nominal_rms, rel=1e-3 if centred else 1e-9)
+        # rounding of the paths, 1e-13 m, is 2e-7 waves
+        near = 1e-3 if centred else 1e-6
+        assert len(a.sensitivities) == len(b.sensitivities) == 19
+        for x, y in zip(a.sensitivities, b.sensitivities):
+            for name in ("change_plus", "change_minus"):
+                assert x[name] == pytest.approx(y[name], rel=near, abs=near), x["kind"]
+        assert a.predicted["mean"] == pytest.approx(b.predicted["mean"], rel=near)
+
+    def test_cross_terms_are_those_of_two_errors_traced_together(self):
+        """Every pair of errors, some within a group that others move, on
+        surfaces that are moved by design (as TestTracedPairs does)."""
+        tolerances = self.errors(range(5))
+        for t in tolerances:
+            t.limit *= 50
+        run, model = wavefronts(self.lens(), tolerances, [tl.Compensator()])
+        assert model.pairs.without == []
+        K = len(tolerances)
+        off, size = np.zeros((2, K, K))
+        for j in range(K):
+            for k in range(j):
+                c = traced_pair(run, model.start, j, k)
+                size[j, k] = np.linalg.norm(c)
+                off[j, k] = np.linalg.norm(cross(model, j, k) - c)
+        assert size.max() > 1e-3  # waves
+        worst = np.max(off / np.maximum(0.03 * size, 0.01 * size.max()))
+        assert worst < 1.0, off / size.max()
+        assert np.linalg.norm(off) < 0.02 * np.linalg.norm(size)
+
+
+class TestDrawing:
+    """Elements are drawn, and written for CAD, where the trace has them."""
+
+    def lens(self):
+        lens = TestTolerancing().lens()
+        lens.surfaces[1].element = lens.surfaces[2].element = "L1"
+        return lens
+
+    def test_frames_are_those_of_the_trace(self):
+        for lens in (self.lens(), with_coordinate_breaks(self.lens())[0]):
+            lens = ld.resolve(lens)
+            system, labels, rows = ld._build_rows(
+                lens, lens.surfaces[lens.stop_index].semi_diameter, True, keep_dummies=True
+            )
+            seq = {s.label: s for s in rt.build_sequence(system).surfaces}
+            frames = cad_export.vertex_frames(lens)
+            assert len(rows) == 5
+            for i, label in rows.items():
+                np.testing.assert_allclose(frames[i][0], seq[label].origin, atol=1e-15)
+                np.testing.assert_allclose(frames[i][1], seq[label].rotation, atol=1e-15)
+
+    @pytest.mark.parametrize("breaks", [False, True])
+    def test_rays_meet_the_drawn_surfaces(self, breaks):
+        lens = self.lens()
+        if breaks:
+            lens = with_coordinate_breaks(lens)[0]
+        out = lens_layout(lens, rays=5, pupil="ring")
+        assert out["warnings"] == [] and len(out["elements"]) == 3
+        # rays: start, stop, front, back, mirror, mirror, image
+        hits = np.array([r["points"] for r in out["rays"]])
+        for element, at in zip(out["elements"], ((2, 3), (4,), (5,))):
+            frame = element["frame"]
+            z, r = np.array(element["outline"]).T
+            for k in at:
+                p = (hits[:, k] - frame["origin"]) @ np.array(frame["rotation"])
+                h = np.hypot(p[:, 0], p[:, 1])
+                # on one of the outline's faces (sampled: to a micrometre)
+                gap = [
+                    min(
+                        abs(z0 + (z1 - z0) * (hh - r0) / (r1 - r0) - zz)
+                        for z0, r0, z1, r1 in zip(z, r, z[1:], r[1:])
+                        if r0 != r1 and min(r0, r1) - 1e-9 <= hh <= max(r0, r1) + 1e-9
+                    )
+                    for hh, zz in zip(h, p[:, 2])
+                ]
+                assert max(gap) < 2e-6
+        image = out["image"]["frame"]
+        p = (hits[:, -1] - image["origin"]) @ np.array(image["rotation"])
+        np.testing.assert_allclose(p[:, 2], 0, atol=1e-15)
+        assert np.hypot(p[:, 0], p[:, 1]).max() == pytest.approx(out["image"]["half_height"])
+
+    def test_cad_files_put_the_bodies_there(self):
+        """The rim of every face in the STEP file, and the ends of every IGES
+        axis, are the points of the body, turned and moved."""
+        lens = self.lens()
+        bodies, _ = cad_export.lens_bodies(lens)
+        text = cad_export.write_step(lens)[0]
+        points = np.array(
+            [
+                [float(v) for v in m.split(",")]
+                for m in re.findall(r"CARTESIAN_POINT\('',\(([^)]*)\)\)", text)
+            ]
+        )
+        iges = cad_export.write_iges(lens)[0]
+        assert "110," in iges
+        for body in bodies:
+            assert not body.on_axis
+            for face in body.faces:
+                for z, r in (face.a, face.b):
+                    at = body.origin + body.rotation @ [r, 0, z]
+                    if r > 0:
+                        assert np.linalg.norm(points - at, axis=1).min() < 1e-6
+
+    def test_a_wedge_is_left_out(self):
+        lens = self.lens()
+        lens.surfaces[2].tilt_x += 1e-3
+        out = lens_layout(lens)
+        assert len(out["elements"]) == 2
+        assert "decentred or tilted against each other" in out["warnings"][0]
+
+
+class TestLensFiles:
+    """Files have coordinate breaks in place of a surface's own tilts, and
+    say so."""
+
+    @pytest.mark.parametrize("write, read", [(write_codev, read_codev), (write_zemax, read_zemax)])
+    @pytest.mark.parametrize("order", ["decenter_then_tilt", "tilt_then_decenter"])
+    def test_a_file_has_the_same_lens(self, write, read, order):
+        lens = two_mirrors_and_a_lens(
+            moved("bend", order), moved(order=order), moved(order=order)
+        )
+        text, warnings = write(lens)
+        assert [w.split(":")[0] for w in warnings] == [
+            f"Surface {i} is tilted or decentered by itself" for i in (1, 3, 4)
+        ]
+        back = read(text).lens
+        assert_same_optics(lens, back.model_copy(update={"analysis_settings": lens.analysis_settings}))
+
+    def test_a_break_that_tilts_first_in_code_v(self):
+        """Its decenter comes first in the file: it is turned to fit (the
+        order was lost before, and the lens was another)."""
+        lens = lens_of(
+            [
+                surface(thickness=10 * MM, is_stop=True),
+                surface(
+                    surface_type="coordinate_break",
+                    **{**moved(order="tilt_then_decenter"), "axis_after": "return"},
+                ),
+                surface(radius=60 * MM, thickness=5 * MM, material="N-BK7"),
+                surface(radius=-90 * MM, thickness=50 * MM),
+            ],
+            field=0.02,
+        )
+        back = read_codev(write_codev(lens)[0]).lens
+        assert_same_optics(lens, back.model_copy(update={"analysis_settings": lens.analysis_settings}))
+
+    def test_zoomed_tilts(self):
+        """A scan mirror: its angle zooms, and the axis behind it follows."""
+        lens = lens_of(
+            [
+                surface(thickness=30 * MM, is_stop=True, semi_diameter=4 * MM),
+                surface(thickness=-40 * MM, material="MIRROR", tilt_x=0.7, axis_after="bend"),
+            ],
+        )
+        lens.zoom = [ZoomRow(surface=1, parameter="tilt_x", values=[0.7, 0.8])]
+        lens.configuration_names = ["a", "b"]
+        lens = LensData.model_validate(lens.model_dump())
+        back = read_codev(write_codev(lens)[0]).lens
+        for k in range(2):
+            one = ld.configured(back, k)
+            one.analysis_settings = lens.analysis_settings
+            assert_same_optics(ld.configured(lens, k), one)
+
+
+class TestDrawingsAndReport:
+    def test_a_wedge_is_on_its_drawing(self):
+        lens = TestDrawing().lens()
+        (plain,) = element_drawings(lens)
+        assert plain["center_thickness"] == pytest.approx(5 * MM, rel=1e-12)
+        assert not any("Against" in label for label, _ in plain["right"])
+        lens.surfaces[1].tilt_x = lens.surfaces[1].tilt_y = 0.0
+        lens.surfaces[1].decenter_y = 0.0
+        lens.surfaces[2].tilt_x = math.radians(0.5)
+        lens.surfaces[2].tilt_y = lens.surfaces[2].decenter_y = 0.0
+        lens.surfaces[2].decenter_x = lens.surfaces[2].decenter_z = 0.0
+        (wedge,) = element_drawings(lens)
+        assert dict(wedge["right"])["Against the left surface"] == "tilt x 0.5000°"
+
+    def test_the_report_says_where_a_surface_is(self):
+        lens = lens_of(
+            [
+                surface(thickness=10 * MM, is_stop=True),
+                surface(
+                    material="MIRROR",
+                    thickness=-20 * MM,
+                    tilt_x=math.radians(30),
+                    decenter_y=1 * MM,
+                    axis_after="bend",
+                ),
+            ]
+        )
+        notes = _position_notes(lens.surfaces[1])
+        assert notes == ["decenter y 1.0000", "tilt x 30°", "axis bent"]
+        assert _position_notes(lens.surfaces[0]) == []

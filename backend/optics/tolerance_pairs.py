@@ -208,6 +208,10 @@ class _Slopes:
         self.origins = [s.origin for s in seq.surfaces]
         self.frames = [s.rotation for s in seq.surfaces]
         self.image_frame = seq.image_rotation
+        #: the axes along which the spaces behind the surfaces are measured
+        self.axes = [
+            s.rotation if s.axis_after is None else s.axis_after for s in seq.surfaces
+        ]
         self.stop = seq.stop_index
         self.indices: dict = {}
         # the size of the stop follows the errors in front of it where the
@@ -265,6 +269,12 @@ class _Slopes:
             if kind.startswith("tilt"):
                 angles = {"tilt_x": 0.0, "tilt_y": 0.0, kind: lens.amount}
                 turned = rt._rotation(angles["tilt_x"], angles["tilt_y"], 0.0)
+        # surfaces that are tilted by themselves have frames of their own
+        placed = any(s.axis_after is not None for s in seq.surfaces)
+        world = np.eye(3)
+        if placed and made is not None and made.moves:
+            own = self.frames[self.nominal.index[made.first]]
+            world = own @ turned @ own.T
         for k, change in enumerate(self.changes):
             kind = change.tolerance.kind
             if change.image:
@@ -278,21 +288,28 @@ class _Slopes:
             around = made is not None and made.moves and made.around(change)
             same = around and made is not None and change.around(made)
             if kind == "DLT":
-                axis = self.signs[k] * frame[:, 2]
+                axis = self.signs[k] * self.axes[first][:, 2]
                 out[k, first + 1 :, :3] = axis
                 image[k, :3] = axis
                 if around and made is not None and made.last > change.last:
                     inner = slice(first + 1, lens.index[made.last] + 1)
-                    out[k, inner, :3] = self.signs[k] * (frame @ turned)[:, 2]
+                    out[k, inner, :3] = (
+                        world @ axis
+                        if placed
+                        else self.signs[k] * (frame @ turned)[:, 2]
+                    )
                 continue
             if not change.moves:
                 continue
             motion = tl._MISALIGN[kind]
             axis = np.eye(3)[0 if motion.endswith("x") else 1]
             # the group's own tilt about y comes after that about x
-            if around and (not same or motion == "tilt_x"):
+            within = around and (not same or motion == "tilt_x")
+            if within and not placed:
                 axis = turned @ axis
             axis = frame @ axis
+            if within and placed:
+                axis = world @ axis
             if motion.startswith("decenter"):
                 out[k, first : last + 1, :3] = axis
                 continue

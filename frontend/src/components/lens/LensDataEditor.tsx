@@ -60,6 +60,7 @@ import {
   materialLabel,
   setMaterial,
   setModifier,
+  setSurfaceType,
   setStop,
   SHAPED_TYPES,
   SURFACE_PARAMETERS,
@@ -72,7 +73,7 @@ import {
   equivalentAperture,
   withAperture,
 } from "./aperture";
-import { SurfaceDetails } from "./SurfaceDetails";
+import { PLACEMENT_LABELS, SurfaceDetails } from "./SurfaceDetails";
 import { ConfigurationsPanel } from "./ConfigurationsPanel";
 import { MeritPanel } from "./MeritPanel";
 import { GlobalSearchPanel } from "./GlobalSearchPanel";
@@ -111,6 +112,9 @@ const LENGTH_PARAMS = new Set([
   "thickness",
   "semi_diameter",
   "focal_length",
+  "decenter_x",
+  "decenter_y",
+  "decenter_z",
 ]);
 
 const PARAM_LABELS: Record<string, string> = {
@@ -121,6 +125,7 @@ const PARAM_LABELS: Record<string, string> = {
   focal_length: "Focal length",
   glass_nd: "Glass nd",
   glass_vd: "Glass Vd",
+  ...PLACEMENT_LABELS,
 };
 
 const SOLVE_LABELS: Record<SolveKind, string> = {
@@ -499,21 +504,12 @@ export function LensDataEditor({
 
   const changeType = (row: number, type: SurfaceType) => {
     const s = lens.surfaces[row];
-    let next: LensSurface = { ...s, surface_type: type };
+    const next = setSurfaceType(s, type);
     if (type === "paraxial" && !next.focal_length) next.focal_length = 0.1;
     if (NORMALISED_TYPES.includes(type) && !next.norm_radius)
       next.norm_radius = s.semi_diameter ?? 0.01;
     if (type === "toroid" && next.radius_x === undefined)
       next.radius_x = s.radius;
-    // drop flags on parameters the new type does not have
-    for (const p of new Set([
-      ...s.variables,
-      ...Object.keys(s.solves),
-      ...Object.keys(s.pickups),
-    ])) {
-      if (!SURFACE_PARAMETERS[type].includes(p))
-        next = setModifier(next, p, { kind: "fixed" });
-    }
     update({
       ...lens,
       surfaces: lens.surfaces.map((x, k) => (k === row ? next : x)),
@@ -1186,6 +1182,7 @@ export function LensDataEditor({
           row={selectedRow}
           displayUnit={displayUnit}
           onChange={(patch) => updateSurface(selectedRow, patch)}
+          flagButton={(param) => flagButton(selectedRow, param)}
         />
       )}
 

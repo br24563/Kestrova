@@ -793,7 +793,8 @@ A prompt it cannot read is a 400 whose `detail` lists examples.
 
 Commands (`backend/ai/lens_commands.py`; surfaces from 0, metres,
 radians): `set_parameter {surface, parameter, value}`, `set_material
-{surface, material}` (null = air, `"MIRROR"`), `insert_surface {index,
+{surface, material}` (null = air, `"MIRROR"`), `set_axis {surface, axis}`
+(`"bend"` or `"return"`, after a tilted mirror), `insert_surface {index,
 radius, thickness, material}`, `delete_surface {surface}`, `vary
 {surface, parameter, on}`, `set_system {object_distance,
 object_at_infinity, object_height, field_angle, entrance_pupil_diameter,

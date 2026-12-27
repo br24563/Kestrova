@@ -61,6 +61,7 @@ export type AICommand =
       value: number;
     }
   | { action: "set_material"; surface: number; material: string | null }
+  | { action: "set_axis"; surface: number; axis: "return" | "bend" }
   | {
       action: "insert_surface";
       index: number;
@@ -1494,16 +1495,28 @@ export async function scriptReference(): Promise<{
 }
 
 /** Element outlines and traced rays of the lens (metres). */
+/** Where something stands: its point p is at origin + rotation p. */
+export interface LayoutFrame {
+  origin: [number, number, number];
+  rotation: number[][];
+}
+
 export interface LensLayout {
-  elements: { name: string; outline: [number, number][] }[];
+  /** Outlines are (z, r) from the element's own axis, which is the z axis
+   * without a frame. */
+  elements: {
+    name: string;
+    outline: [number, number][];
+    frame?: LayoutFrame;
+  }[];
   rays: {
     field: number;
     pupil: [number, number];
     points: [number, number, number][];
   }[];
   fields: number;
-  stop: { z: number; semi_diameter: number };
-  image: { z: number; half_height: number };
+  stop: { z: number; semi_diameter: number; frame?: LayoutFrame };
+  image: { z: number; half_height: number; frame?: LayoutFrame };
   warnings: string[];
 }
 

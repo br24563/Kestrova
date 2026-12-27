@@ -17,9 +17,11 @@ revolution in its place along the axis, in millimetres:
 
 STEP (ISO 10303-21, AP214) holds one part with a closed B-rep solid per
 element; IGES (5.3) holds the faces as surfaces of revolution (type 120).
-Surfaces without rotational symmetry (toroids, XY polynomials, Zernike,
-tilted or decentred surfaces) and ideal (paraxial) lenses cannot be
-exported this way; they are left out and listed in the warnings.
+Elements that coordinate breaks, or tilts and decenters of their own, move off
+the axis are written where they stand (:attr:`Body.origin`). Surfaces without
+rotational symmetry (toroids, XY polynomials, Zernike), elements whose two
+surfaces do not share an axis and ideal (paraxial) lenses cannot be exported
+this way; they are left out and listed in the warnings.
 """
 
 from __future__ import annotations
@@ -31,7 +33,18 @@ from typing import Optional
 
 import numpy as np
 
-from ..lens_data import LensData, LensSurface, resolve, surface_shape
+from ..lens_data import (
+    _CB_PARAMS,
+    LensData,
+    LensSurface,
+    axial_shift,
+    placement_of,
+    resolve,
+    surface_shape,
+    vertex_positions,
+)
+from ..base import SurfacePlacement
+from ..placement import axis_frame, surface_frame
 
 MM = 1e3  # m -> mm
 #: Largest allowed difference between a B-spline profile and the sag (mm).
@@ -66,8 +79,18 @@ class Face:
 
 @dataclass
 class Body:
+    """A solid of revolution. Its faces are drawn along the z axis; a body
+    that stands elsewhere is turned by ``rotation`` and then moved by
+    ``origin`` (mm)."""
+
     name: str
     faces: list[Face] = field(default_factory=list)
+    origin: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    rotation: np.ndarray = field(default_factory=lambda: np.eye(3))
+
+    @property
+    def on_axis(self) -> bool:
+        return not self.origin.any() and bool((self.rotation == np.eye(3)).all())
 
 
 def _sag(surface: LensSurface, h: float) -> float:
@@ -88,9 +111,48 @@ def _exportable(s: LensSurface) -> Optional[str]:
     """Why a surface cannot be exported (None when it can)."""
     if s.surface_type not in _SYMMETRIC:
         return f"a {s.surface_type} surface is not rotationally symmetric"
-    if s.decenter_x or s.decenter_y or s.tilt_x or s.tilt_y:
-        return "the surface is decentred or tilted"
     return None
+
+
+def vertex_frames(lens: LensData) -> list[tuple[np.ndarray, np.ndarray]]:
+    """(vertex in metres, rotation) of every surface of a resolved lens. The
+    vertices of a lens whose axis is straight are where the thicknesses put
+    them; the ray trace places the rest the same way."""
+    out = []
+    origin, turn = np.zeros(3), np.eye(3)  # of the axis, from ``start`` on
+    zs = vertex_positions(lens)
+    start = 0.0
+    for z, s in zip(zs, lens.surfaces):
+        here = origin + turn @ np.array([0.0, 0.0, z - start])
+        if s.surface_type == "coordinate_break":
+            given = {name: getattr(s, name) for name in _CB_PARAMS}
+            moved, turned = surface_frame(
+                SurfacePlacement(**given, order=s.break_order)
+            )
+            origin, turn, start = here + turn @ moved, turn @ turned, z
+            out.append((origin, turn))
+            continue
+        placed = placement_of(s)
+        if placed is None:
+            out.append((here, turn))
+            continue
+        moved, turned = surface_frame(placed)
+        out.append((here + turn @ moved, turn @ turned))
+        if placed.bend:
+            moved, turned = axis_frame(placed)
+            origin, turn = here + turn @ moved, turn @ turned
+            start = z + axial_shift(s)
+    return out
+
+
+def _share_an_axis(a: tuple, b: tuple) -> bool:
+    """Whether two surfaces' frames have one z axis between them (to 1e-9 m
+    and rad, far below what tolerances leave)."""
+    away = (b[0] - a[0]) @ a[1]
+    turned = a[1].T @ b[1]
+    return bool(
+        np.hypot(*away[:2]) < 1e-9 and np.hypot(turned[0, 2], turned[1, 2]) < 1e-9
+    )
 
 
 def _outline(
@@ -126,10 +188,18 @@ def lens_bodies(
     surfaces = lens.surfaces
     warnings: list[str] = []
     # vertex positions along the axis (signed thicknesses, as traced)
-    zs, z = [], lens.first_surface_position
-    for s in surfaces:
-        zs.append(z * MM)
-        z += s.thickness
+    zs = [z * MM for z in vertex_positions(lens)]
+    frames = vertex_frames(lens)
+
+    def body_at(name: str, i: int, faces: list[Face]) -> Body:
+        """The body whose faces are drawn with the vertex of surface i at
+        zs[i] on the z axis, where the surface really is."""
+        origin, turn = frames[i]
+        away = origin * MM - turn @ np.array([0.0, 0.0, zs[i]])
+        if (turn == np.eye(3)).all() and np.abs(away).max() < 1e-9:
+            return Body(name, faces)
+        return Body(name, faces, away, turn)
+
     margin = edge_margin * MM / 2
     bodies: list[Body] = []
     n_glass = 0
@@ -158,7 +228,9 @@ def lens_bodies(
             pts = [(zs[i], 0.0), (rim, h), (rim, outer), (zb, outer), (zb, 0.0)]
             kinds = ["surface", "plane", "cylinder", "plane"]
             surf = [(s, zs[i]), None, None, None]
-            bodies.append(Body(s.label or f"Mirror S{i}", _outline(pts, kinds, surf)))
+            bodies.append(
+                body_at(s.label or f"Mirror S{i}", i, _outline(pts, kinds, surf))
+            )
             continue
         if s.material is None or s.surface_type in ("paraxial", "component"):
             if s.surface_type in ("paraxial", "component") and s.material is not None:
@@ -175,6 +247,8 @@ def lens_bodies(
         n_glass += 1
         name = s.element or f"Element {n_glass}"
         reasons = [r for r in (_exportable(s), _exportable(back_s)) if r]
+        if not _share_an_axis(frames[i], frames[j]):
+            reasons.append("its surfaces are decentred or tilted against each other")
         if back_s.surface_type in ("paraxial", "component"):
             reasons.append(f"a {back_s.surface_type} surface has no shape")
         if reasons:
@@ -187,16 +261,23 @@ def lens_bodies(
             continue
         outer = max(hf, hb) + margin
         front = Face("surface", (0, 0), (0, 0), s, zs[i])
-        rear = Face("surface", (0, 0), (0, 0), back_s, zs[j])
+        # the back vertex as far along the element's own axis as it is
+        zj = zs[j]
+        if any(
+            placement_of(r) is not None or r.surface_type == "coordinate_break"
+            for r in surfaces[i : j + 1]
+        ):
+            zj = zs[i] + MM * float((frames[j][0] - frames[i][0]) @ frames[i][1][:, 2])
+        rear = Face("surface", (0, 0), (0, 0), back_s, zj)
         zf, zb = front.sag(hf), rear.sag(hb)
-        direction = 1.0 if zs[j] >= zs[i] else -1.0
+        direction = 1.0 if zj >= zs[i] else -1.0
         if (zb - zf) * direction <= 0:
             warnings.append(f"{name} left out: its edge thickness is not positive")
             continue
-        pts = [(zs[i], 0.0), (zf, hf), (zf, outer), (zb, outer), (zb, hb), (zs[j], 0.0)]
+        pts = [(zs[i], 0.0), (zf, hf), (zf, outer), (zb, outer), (zb, hb), (zj, 0.0)]
         kinds = ["surface", "plane", "cylinder", "plane", "surface"]
-        surf = [(s, zs[i]), None, None, None, (back_s, zs[j])]
-        bodies.append(Body(name, _outline(pts, kinds, surf)))
+        surf = [(s, zs[i]), None, None, None, (back_s, zj)]
+        bodies.append(body_at(name, i, _outline(pts, kinds, surf)))
     return bodies, warnings
 
 
@@ -287,15 +368,26 @@ def _f(x: float) -> str:
 class _Step:
     def __init__(self):
         self.lines: list[str] = []
+        self.origin: np.ndarray = np.zeros(3)
+        self.rotation: Optional[np.ndarray] = None  # None: on the z axis
+
+    def stand_at(self, body: Body) -> None:
+        """Points and directions from here on are the body's own."""
+        self.origin = body.origin
+        self.rotation = None if body.on_axis else body.rotation
 
     def add(self, text: str) -> str:
         self.lines.append(text)
         return f"#{len(self.lines)}"
 
     def point(self, x, y, z) -> str:
+        if self.rotation is not None:
+            x, y, z = self.origin + self.rotation @ np.array([x, y, z], dtype=float)
         return self.add(f"CARTESIAN_POINT('',({_f(x)},{_f(y)},{_f(z)}))")
 
     def direction(self, x, y, z) -> str:
+        if self.rotation is not None:
+            x, y, z = self.rotation @ np.array([x, y, z], dtype=float)
         return self.add(f"DIRECTION('',({_f(x)},{_f(y)},{_f(z)}))")
 
     def placement(self, z: float, axis=(0.0, 0.0, 1.0)) -> str:
@@ -319,6 +411,7 @@ def _outward(face: Face, z: float, r: float) -> tuple[float, float]:
 
 
 def _step_body(st: _Step, body: Body) -> str:
+    st.stand_at(body)
     circles: dict[tuple[float, float], tuple[str, str]] = {}
 
     def circle_edge(z: float, r: float) -> tuple[str, str]:
@@ -491,6 +584,20 @@ class _Iges:
         self.entities: list[tuple[int, list, int, int]] = (
             []
         )  # type, params, status, form
+        self.body: Optional[Body] = None  # where the points stand
+
+    def point(self, x: float, z: float) -> list[float]:
+        """A point of the x-z plane of the body."""
+        if self.body is None or self.body.on_axis:
+            return [x, 0.0, z]
+        at = self.body.origin + self.body.rotation @ np.array([x, 0.0, z])
+        return [float(v) for v in at]
+
+    def normal(self) -> list[float]:
+        """Of that plane."""
+        if self.body is None or self.body.on_axis:
+            return [0.0, 1.0, 0.0]
+        return [float(v) for v in self.body.rotation[:, 1]]
 
     def add(
         self, etype: int, params: list, subordinate: bool = False, form: int = 0
@@ -596,7 +703,7 @@ def _iges_profile(ig: _Iges, face: Face) -> int:
     arc (rational quadratic B-spline) or cubic B-spline."""
     (za, ra), (zb, rb) = face.a, face.b
     if face.kind != "surface" or _is_plane(face.surface):  # type: ignore[arg-type]
-        return ig.add(110, [ra, 0.0, za, rb, 0.0, zb], subordinate=True)
+        return ig.add(110, ig.point(ra, za) + ig.point(rb, zb), subordinate=True)
     s = face.surface
     assert s is not None
     if _is_sphere(s):
@@ -612,8 +719,8 @@ def _iges_profile(ig: _Iges, face: Face) -> int:
         arc: list[int | float] = [2, 2, 0, 0, 0, 0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
         arc += weights
         for z, r in (p0, p1, p2):
-            arc += [float(r), 0.0, float(z)]
-        arc += [0.0, 1.0, 0.0, 1.0, 0.0]
+            arc += ig.point(float(r), float(z))
+        arc += [0.0, 1.0, *ig.normal()]
         return ig.add(126, arc, subordinate=True)
     ctrl, U = profile_spline(
         Face(face.kind, (face.vertex_z, 0.0), (0.0, max(ra, rb)), s, face.vertex_z)
@@ -625,8 +732,8 @@ def _iges_profile(ig: _Iges, face: Face) -> int:
     params: list[int | float] = [n, 3, 0, 0, 1, 0]
     params += [float(u) for u in U] + [1.0] * (n + 1)
     for z, r in ctrl:
-        params += [float(r), 0.0, float(z)]
-    params += [0.0, 1.0, 0.0, 1.0, 0.0]
+        params += ig.point(float(r), float(z))
+    params += [0.0, 1.0, *ig.normal()]
     return ig.add(126, params, subordinate=True)
 
 
@@ -643,11 +750,12 @@ def write_iges(
         )
     ig = _Iges()
     for body in bodies:
+        ig.body = body
         z0 = min(min(f.a[0], f.b[0]) for f in body.faces)
         z1 = max(max(f.a[0], f.b[0]) for f in body.faces)
         for face in body.faces:
             axis = ig.add(
-                110, [0.0, 0.0, z0 - 1.0, 0.0, 0.0, z1 + 1.0], subordinate=True
+                110, ig.point(0.0, z0 - 1.0) + ig.point(0.0, z1 + 1.0), subordinate=True
             )
             gen = _iges_profile(ig, face)
             ig.add(120, [axis, gen, 0.0, 2 * math.pi])

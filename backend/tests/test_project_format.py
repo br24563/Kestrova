@@ -23,7 +23,7 @@ from optics.lens_optimize import evaluate_constraints, merit_report
 from optics.materials import D_LINE, get_material, material_label, refractive_index
 from optics.mtf_analysis import diffraction_limited_mtf
 from optics.python_targets import TargetNotRun, approve
-from optics.raytrace import first_order
+from optics.raytrace import build_sequence, first_order, trace_field_rays
 from optics.reference_lenses import get_reference
 
 FILES = Path(__file__).parent / "project_files"
@@ -259,6 +259,48 @@ def test_format_3_merit_targets():
     assert average["value"] == pytest.approx((mtf + otf_c) / 2, abs=2e-4)
     assert average["satisfied"] is False
     assert abs(z11["value"]) < 1e-3
+
+
+def test_format_3_tilted_surfaces():
+    """What format 3 added keeps its meaning. A beam along z meets a fold
+    mirror, tilted by 30 degrees about x, 40 mm behind the stop; the axis
+    follows its reflection for 30 mm to a paraboloid of f = 50 mm, moved off
+    the axis by 12 mm, to which the axis returns. The rays meet in the focus
+    of the moved paraboloid: 12 mm off the axis in the image plane, f from it."""
+    lens = P.loads((FILES / "v3-tilted-surfaces.json").read_text())
+    a, f, e = math.radians(30), 0.05, 0.012
+    normal = np.array([0.0, -math.sin(a), math.cos(a)])
+    z = np.array([0.0, 0.0, 1.0])
+    onward = z - 2 * (z @ normal) * normal  # where the light goes
+    side = np.array([0.0, math.cos(2 * a), math.sin(2 * a)])  # y of the bent axis
+    vertex = 0.04 * z + 0.03 * onward
+    focus = vertex - f * onward + e * side
+    system = configuration_system(lens, 0)
+    seq = build_sequence(system)
+    np.testing.assert_allclose(seq.surfaces[-1].origin, vertex + e * side, atol=1e-15)
+    np.testing.assert_allclose(seq.image_origin, vertex - f * onward, atol=1e-15)
+    x = np.array([0.0, 0.7, -0.4, 0.0, 0.5])
+    y = np.array([0.0, 0.0, 0.8, -0.9, 0.5])
+    rays, _, _ = trace_field_rays(system, 0.0, 0.0, x, y)
+    np.testing.assert_allclose(rays.image, np.tile(focus, (5, 1)), atol=1e-15)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_tilts_that_did_nothing_before_format_3(version):
+    """Only a coordinate break used its tilts and decenters: one left on
+    another surface, as by a change of its type, still does nothing."""
+    doc = json.loads((FILES / f"v{version}.json").read_text())
+    plain = P.upgrade(doc)["lens"]
+    moved = {"decenter_y": 1e-3, "tilt_x": 0.1, "break_order": "tilt_then_decenter"}
+    doc["lens"]["surfaces"][0].update(moved)
+    doc["lens"]["surfaces"].append(
+        {"surface_type": "coordinate_break", "thickness": 0.0, **moved}
+    )
+    upgraded = LensData.model_validate(P.upgrade(doc)["lens"])
+    assert upgraded.surfaces[0] == LensData.model_validate(plain).surfaces[0]
+    assert upgraded.surfaces[-1].tilt_x == 0.1
+    assert upgraded.surfaces[-1].decenter_y == 1e-3
+    assert upgraded.surfaces[-1].break_order == "tilt_then_decenter"
 
 
 def test_format_3_python_targets(tmp_path, monkeypatch):

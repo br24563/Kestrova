@@ -7,7 +7,7 @@ import { useMemo, useRef, useState } from "react";
 import type { LengthUnit, LensData } from "../../types";
 import { fromMeters, LENGTH_UNIT_LABELS } from "../../types";
 import { lensLayout } from "../../api";
-import type { LensLayout } from "../../api";
+import type { LayoutFrame, LensLayout } from "../../api";
 import { useAnalysis } from "./useAnalysis";
 
 const FIELD_COLORS = ["#2563eb", "#16a34a", "#dc2626", "#9333ea", "#ea580c"];
@@ -16,6 +16,19 @@ const H = 360;
 const PAD = 24;
 
 type P3 = [number, number, number];
+
+/** A point of something that stands in a frame (or on the z axis). */
+export function placed(p: P3, frame?: LayoutFrame): P3 {
+  if (!frame) return p;
+  return frame.origin.map(
+    (o, i) => o + frame.rotation[i].reduce((sum, r, k) => sum + r * p[k], 0),
+  ) as P3;
+}
+
+/** The same for a plane at z, whose frame has its centre as the origin. */
+function onPlane(at: { z: number; frame?: LayoutFrame }, x: number, y: number) {
+  return placed([x, y, at.frame ? 0 : at.z], at.frame);
+}
 
 /** Screen point of a 3D point: turned by yaw about y, then pitch. */
 export function project(p: P3, yaw: number, pitch: number): [number, number] {
@@ -96,14 +109,22 @@ export function LensLayoutPanel({
   const drawing = useMemo(() => {
     if (!data) return null;
     if (mode === "2d") {
-      const us: number[] = [data.image.z];
-      const vs: number[] = [data.image.half_height, -data.image.half_height];
-      data.elements.forEach((e) =>
-        e.outline.forEach(([z, r]) => {
-          us.push(z);
-          vs.push(r, -r);
-        }),
+      const us: number[] = [];
+      const vs: number[] = [];
+      const image = [1, -1].map((s) =>
+        onPlane(data.image, 0, s * data.image.half_height),
       );
+      // the section of each element with its own y-z plane
+      const sections = data.elements.map((e) =>
+        [
+          ...e.outline.map(([z, r]) => [0, r, z] as P3),
+          ...[...e.outline].reverse().map(([z, r]) => [0, -r, z] as P3),
+        ].map((p) => placed(p, e.frame)),
+      );
+      [image, ...sections].flat().forEach((p) => {
+        us.push(p[2]);
+        vs.push(p[1]);
+      });
       data.rays.forEach((r) =>
         r.points.forEach((p) => {
           us.push(p[2]);
@@ -111,26 +132,21 @@ export function LensLayoutPanel({
         }),
       );
       const xy = fit(us, vs);
+      const line = (pts: P3[]) => pts.map((p) => xy(p[2], p[1])).join(" ");
       return (
         <>
-          {data.elements.map((e) => {
-            const pts = [
-              ...e.outline.map(([z, r]) => xy(z, r)),
-              ...[...e.outline].reverse().map(([z, r]) => xy(z, -r)),
-            ];
-            return (
-              <polygon
-                key={e.name}
-                points={pts.join(" ")}
-                fill="#dbeafe"
-                fillOpacity={0.6}
-                stroke="#1e3a8a"
-                strokeWidth={1}
-              >
-                <title>{e.name}</title>
-              </polygon>
-            );
-          })}
+          {data.elements.map((e, k) => (
+            <polygon
+              key={e.name}
+              points={line(sections[k])}
+              fill="#dbeafe"
+              fillOpacity={0.6}
+              stroke="#1e3a8a"
+              strokeWidth={1}
+            >
+              <title>{e.name}</title>
+            </polygon>
+          ))}
           {data.rays.map((r, k) => (
             <polyline
               key={k}
@@ -143,26 +159,22 @@ export function LensLayoutPanel({
           {[1, -1].map((s) => (
             <polyline
               key={s}
-              points={[
-                xy(data.stop.z, s * data.stop.semi_diameter),
-                xy(data.stop.z, s * data.stop.semi_diameter * 1.25),
-              ].join(" ")}
+              points={line(
+                [1, 1.25].map((k) =>
+                  onPlane(data.stop, 0, s * k * data.stop.semi_diameter),
+                ),
+              )}
               stroke="#111"
               strokeWidth={2}
             />
           ))}
-          <polyline
-            points={[
-              xy(data.image.z, -data.image.half_height),
-              xy(data.image.z, data.image.half_height),
-            ].join(" ")}
-            stroke="#111"
-            strokeWidth={1.5}
-          />
+          <polyline points={line(image)} stroke="#111" strokeWidth={1.5} />
         </>
       );
     }
-    const wires = data.elements.flatMap((e) => wireframe(e.outline));
+    const wires = data.elements.flatMap((e) =>
+      wireframe(e.outline).map((w) => w.map((p) => placed(p, e.frame))),
+    );
     const paths = data.rays.map((r) => r.points as P3[]);
     const flat = [...wires.flat(), ...paths.flat()].map((p) =>
       project(p, yaw, pitch),
@@ -212,13 +224,19 @@ export function LensLayoutPanel({
     );
 
   const unit = LENGTH_UNIT_LABELS[displayUnit];
-  const length = data
-    ? fromMeters(
-        Math.max(...data.rays.flatMap((r) => r.points.map((p) => p[2]))) -
-          Math.min(...data.elements.flatMap((e) => e.outline.map((p) => p[0]))),
-        displayUnit,
-      )
-    : null;
+  // of a folded or tilted lens, no one length says how long it is
+  const straight =
+    data && !data.image.frame && data.elements.every((e) => !e.frame);
+  const length =
+    data && straight
+      ? fromMeters(
+          Math.max(...data.rays.flatMap((r) => r.points.map((p) => p[2]))) -
+            Math.min(
+              ...data.elements.flatMap((e) => e.outline.map((p) => p[0])),
+            ),
+          displayUnit,
+        )
+      : null;
 
   return (
     <div className="p-4 space-y-2 text-xs" data-testid="lens-layout">

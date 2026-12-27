@@ -146,6 +146,7 @@ def with_coordinate_breaks(
         note = f"Surface {i} is tilted or decentered by itself: written between"
         warnings.append(
             f"{note} coordinate breaks"
+            + " (rows of their own in the file)"
             + (f", with {', '.join(fixed)} as a fixed value" if fixed else "")
         )
         less = each[0].surfaces[i].thickness - after.thickness
@@ -278,9 +279,7 @@ def _moved_pickup(
         return p.model_copy(update={"source": where[source]})
     if what == "thickness":
         row, less = thickness[source]
-        return p.model_copy(
-            update={"source": row, "offset": p.offset + p.scale * less}
-        )
+        return p.model_copy(update={"source": row, "offset": p.offset + p.scale * less})
     if what in _CB_PARAMS:  # held by the break before the surface
         return p.model_copy(update={"source": where[source] - 1})
     return p.model_copy(update={"source": where[source]})

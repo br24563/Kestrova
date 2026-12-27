@@ -39,15 +39,6 @@ const LENGTHS = new Set([
   "entrance_pupil_diameter",
 ]);
 const ANGLES = new Set(["tilt_x", "tilt_y", "tilt_z", "field_angle"]);
-const BREAK_PARAMETERS = [
-  "thickness",
-  "decenter_x",
-  "decenter_y",
-  "decenter_z",
-  "tilt_x",
-  "tilt_y",
-  "tilt_z",
-];
 
 const LABELS: Record<string, string> = {
   object_distance: "Object distance",
@@ -66,7 +57,6 @@ function parametersOf(lens: LensData, surface: LensSurface | null): string[] {
       (p) => p === aperture || !(p in APERTURE_LABELS),
     );
   }
-  if (surface.surface_type === "coordinate_break") return BREAK_PARAMETERS;
   return SURFACE_PARAMETERS[surface.surface_type];
 }
 

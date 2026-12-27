@@ -95,6 +95,22 @@ def test_set_material_uses_the_catalog_spelling():
         canonical_material("unobtainium")
 
 
+def test_a_fold_mirror_in_three_commands():
+    lens = singlet()
+    for command in (
+        C.SetMaterialCommand(surface=1, material="mirror"),
+        C.SetParameterCommand(surface=1, parameter="tilt_x", value=math.radians(45)),
+        C.SetAxisCommand(surface=1, axis="bend"),
+    ):
+        lens = run(lens, command)["lens"]
+    assert (lens.surfaces[1].tilt_x, lens.surfaces[1].axis_after) == (math.radians(45), "bend")
+    out = run(lens, C.SetMaterialCommand(surface=1, material=None))
+    assert out["lens"].surfaces[1].axis_after == "return"
+    assert "no longer bends" in out["message"]
+    with pytest.raises(ValueError, match="not a mirror"):
+        run(lens, C.SetAxisCommand(surface=0, axis="bend"))
+
+
 def test_insert_and_delete_keep_pickups_constraints_and_zoom_rows_aligned():
     lens = get_reference("geiser-triplet").build()
     # surface 4 picks up surface 0's radius; a constraint and a zoom row
@@ -265,6 +281,12 @@ def ctx():
         ),
         ("set the glass of surface 0 to N-SF5", {"action": "set_material", "surface": 0, "material": "N-SF5"}),
         ("make surface 3 a mirror", {"action": "set_material", "surface": 3, "material": "mirror"}),
+        ("bend the axis at surface 3", {"action": "set_axis", "surface": 3, "axis": "bend"}),
+        ("return the optical axis after the stop", {"action": "set_axis", "surface": 2, "axis": "return"}),
+        (
+            "set the tilt z of surface 3 to 90 deg",
+            {"action": "set_parameter", "surface": 3, "parameter": "tilt_z", "value": math.pi / 2},
+        ),
         ("vary radius of surface 1", {"action": "vary", "surface": 1, "parameter": "radius", "on": True}),
         (
             "make the thickness of the stop variable",

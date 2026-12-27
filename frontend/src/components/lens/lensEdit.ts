@@ -21,8 +21,18 @@ export type Modifier =
   | { kind: "solve"; solve: Solve }
   | { kind: "pickup"; pickup: Pickup };
 
-/** Parameters each surface type has (mirrors lens_data.PARAMETERS, minus aspheric terms). */
-export const SURFACE_PARAMETERS: Record<SurfaceType, string[]> = {
+/** Tilts and decenters: of a coordinate break those of the axis, of any other
+ * surface its own. */
+export const PLACEMENT_PARAMETERS = [
+  "decenter_x",
+  "decenter_y",
+  "decenter_z",
+  "tilt_x",
+  "tilt_y",
+  "tilt_z",
+] as const;
+
+const OWN_PARAMETERS: Record<SurfaceType, string[]> = {
   standard: ["radius", "thickness", "conic", "semi_diameter"],
   even_asphere: ["radius", "thickness", "conic", "semi_diameter"],
   odd_asphere: ["radius", "thickness", "conic", "semi_diameter"],
@@ -35,6 +45,14 @@ export const SURFACE_PARAMETERS: Record<SurfaceType, string[]> = {
   coordinate_break: ["thickness"],
   component: ["thickness"],
 };
+
+/** Parameters each surface type has (mirrors lens_data.PARAMETERS, minus aspheric terms). */
+export const SURFACE_PARAMETERS = Object.fromEntries(
+  Object.entries(OWN_PARAMETERS).map(([type, own]) => [
+    type,
+    [...own, ...PLACEMENT_PARAMETERS],
+  ]),
+) as Record<SurfaceType, string[]>;
 
 /** Surface types with a base conic, glass after them and a clear aperture. */
 export const SHAPED_TYPES: SurfaceType[] = [
@@ -93,9 +111,48 @@ export function hasParameter(surface: LensSurface, param: string): boolean {
   return SURFACE_PARAMETERS[surface.surface_type].includes(param);
 }
 
+/** Whether a surface is tilted or decentered by itself. */
+export function isMoved(surface: LensSurface): boolean {
+  return (
+    surface.surface_type !== "coordinate_break" &&
+    PLACEMENT_PARAMETERS.some((p) => surface[p])
+  );
+}
+
+/**
+ * The surface as another type. Flags on parameters the new type does not have
+ * go, and the tilts and decenters where a coordinate break becomes a surface
+ * or a surface a break: they would mean something else.
+ */
+export function setSurfaceType(
+  surface: LensSurface,
+  type: SurfaceType,
+): LensSurface {
+  let next: LensSurface = { ...surface, surface_type: type };
+  const kept = new Set(SURFACE_PARAMETERS[type]);
+  const wasBreak = surface.surface_type === "coordinate_break";
+  if (wasBreak !== (type === "coordinate_break")) {
+    for (const p of PLACEMENT_PARAMETERS) {
+      kept.delete(p);
+      next[p] = 0;
+    }
+    next.break_order = "decenter_then_tilt";
+    next.axis_after = "return";
+  }
+  for (const p of new Set([
+    ...surface.variables,
+    ...Object.keys(surface.solves),
+    ...Object.keys(surface.pickups),
+  ])) {
+    if (!kept.has(p)) next = setModifier(next, p, { kind: "fixed" });
+  }
+  return next;
+}
+
 /**
  * The surface with a new material; nd / Vd flags are dropped when the new
- * material is not a model glass (the backend rejects them otherwise).
+ * material is not a model glass (the backend rejects them otherwise), and
+ * the axis only follows the reflection of a mirror.
  */
 export function setMaterial(
   surface: LensSurface,
@@ -106,6 +163,8 @@ export function setMaterial(
     for (const p of GLASS_PARAMETERS)
       next = setModifier(next, p, { kind: "fixed" });
   }
+  if (material !== "MIRROR" && next.axis_after === "bend")
+    next.axis_after = "return";
   return next;
 }
 

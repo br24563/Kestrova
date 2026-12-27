@@ -8,7 +8,9 @@ coordinate breaks), glass
 (catalog names and model glasses), the stop, clear semi-apertures, the
 entrance pupil, wavelengths with weights, the field table with weights and
 vignetting, and the paraxial image solve and variables where the format has
-them. Anything else is reported in the returned warnings, never silently
+them. A surface that is tilted or decentered by itself, or a mirror that bends
+the axis, is written between coordinate breaks (:mod:`optics.io.breaks`), with
+a warning, and is read back as those breaks. Anything else is reported in the returned warnings, never silently
 dropped: on reading, commands this module does not interpret; on writing,
 solves and pickups that the format cannot express here (written as their
 current values).
@@ -127,6 +129,7 @@ from ..materials import (
     refractive_index,
     table_glass_name,
 )
+from .breaks import with_coordinate_breaks
 from .prescription import resolve_glass
 
 _CODEV_UNITS = {"M": 1e-3, "C": 1e-2, "I": 25.4e-3}
@@ -1216,6 +1219,8 @@ def write_codev(lens: LensData) -> tuple[str, list[str]]:
     A zoom lens is written with its zoom table (ZOO rows); the surfaces
     and system data carry configuration 1's values."""
     warnings: list[str] = _targets_warning(lens)
+    lens, _, moved = with_coordinate_breaks(lens, decenter_first=True)
+    warnings += moved
     n_zoom = lens.num_configurations
     held = ["object_na", "image_na"]
     if _image_in_air(lens):
@@ -1759,6 +1764,8 @@ def _write_zemax_glass(material, lines: list, warnings: list) -> None:
 def write_zemax(lens: LensData) -> tuple[str, list[str]]:
     """A Zemax text lens file of the lens (millimetres) and the warnings."""
     warnings: list[str] = _configuration_warning(lens) + _targets_warning(lens)
+    lens, _, moved = with_coordinate_breaks(lens)
+    warnings += moved
     if lens.image_na is not None:
         # the same image cone as a paraxial working F-number, which the
         # format has: 1 / (2 n' tan U') with n' sin U' the NA

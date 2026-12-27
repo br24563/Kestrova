@@ -37,6 +37,11 @@ from ..lens_data import LensData
 FORMAT = "kestrova-project"
 FORMAT_VERSION = 3
 
+#: What only coordinate breaks used before format 3.
+_BREAK_FIELDS = {
+    f"{kind}_{axis}" for kind in ("decenter", "tilt") for axis in "xyz"
+} | {"break_order"}
+
 SCHEMA_DIR = Path(__file__).resolve().parent / "schemas"
 
 
@@ -59,8 +64,23 @@ def _v1_to_v2(doc: dict) -> dict:
 def _v2_to_v3(doc: dict) -> dict:
     """Operands and constraints can also be on a real ray, the MTF or a
     Zernike term, with settings that say where, or written in Python
-    (``python_targets``); older lenses have none."""
+    (``python_targets``); older lenses have none. The tilts and decenters of
+    a surface are its own from now on: only a coordinate break's counted
+    before, so any left on another surface go."""
+    lens = doc.get("lens")
+    if isinstance(lens, dict) and isinstance(lens.get("surfaces"), list):
+        lens = {**lens, "surfaces": [_undisturbed(s) for s in lens["surfaces"]]}
+        doc = {**doc, "lens": lens}
     return {**doc, "format_version": 3}
+
+
+def _undisturbed(surface: Any) -> Any:
+    """A surface of format 2 without values that did nothing."""
+    if not isinstance(surface, dict):
+        return surface
+    if surface.get("surface_type") == "coordinate_break":
+        return surface
+    return {k: v for k, v in surface.items() if k not in _BREAK_FIELDS}
 
 
 #: Upgrade from version N to N + 1, keyed by N.

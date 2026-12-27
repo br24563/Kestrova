@@ -86,7 +86,7 @@ LENS_NAMES = """
     beam bfl configuration copy default_tolerances distortion_grid drawings
     efl environment f_number fields first_order footprint get ghosts
     global_search line_spread merit monte_carlo mtf name optimize polarization
-    python_target report resolve save seidel set set_material spot_rms surfaces to_dict tolerance
+    python_target report resolve save seidel set set_axis set_material spot_rms surfaces to_dict tolerance
     value variables vary wavefront_rms
 """.split()
 

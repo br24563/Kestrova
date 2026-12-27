@@ -43,6 +43,16 @@ class SetMaterialCommand(BaseModel):
     )
 
 
+class SetAxisCommand(BaseModel):
+    """Where the axis goes after a mirror that is tilted by itself."""
+
+    action: Literal["set_axis"] = "set_axis"
+    surface: int = Field(..., ge=0)
+    axis: Literal["return", "bend"] = Field(
+        ..., description='"bend" follows the reflection, "return" stays'
+    )
+
+
 class InsertSurfaceCommand(BaseModel):
     """Insert a standard surface so that it becomes surface ``index``."""
 
@@ -167,6 +177,7 @@ EDITING_ACTIONS = frozenset(
     {
         "set_parameter",
         "set_material",
+        "set_axis",
         "insert_surface",
         "delete_surface",
         "vary",
@@ -180,6 +191,7 @@ LensCommand = Annotated[
     Union[
         SetParameterCommand,
         SetMaterialCommand,
+        SetAxisCommand,
         InsertSurfaceCommand,
         DeleteSurfaceCommand,
         VaryCommand,

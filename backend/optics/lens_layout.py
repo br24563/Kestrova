@@ -2,17 +2,20 @@
 Layout of a prescription for drawing: element outlines and real rays.
 
 - ``elements``: the outline of each glass element and mirror in its
-  meridional section, as (z, r) points in metres from the axis outward
+  meridional section, as (z, r) points in metres from its axis outward
   over the front, along the edge and back to the axis over the rear (the
-  same solids as the STEP export, so the drawing and the CAD agree);
+  same solids as the STEP export, so the drawing and the CAD agree). An
+  element whose axis is not the z axis has a ``frame``: the point (x, y, z)
+  of the element is at origin + rotation (x, y, z);
 - ``rays``: exact rays per field through the real system, each a list of
   (x, y, z) points: the start, every surface and the image plane. A
   "fan" pupil traces the meridional (y) fan for a 2D section; a "ring"
   pupil adds the marginal ring for a 3D view. Vignetted rays are dropped;
 - ``stop`` and ``image``: the aperture stop (z, semi-diameter) and the
-  image plane (z, half height covering the rays).
+  image plane (z, half height covering the rays), with a ``frame`` whose
+  origin is their centre where they are not square to the z axis and on it.
 
-Surfaces that the outlines cannot show (tilted or non-symmetric ones) are
+Elements that the outlines cannot show (wedges and non-symmetric ones) are
 listed in ``warnings``; their rays are still traced.
 """
 
@@ -47,6 +50,23 @@ def _sampled_outline(body) -> list[list[float]]:
     return out
 
 
+def _frame(origin, rotation) -> dict:
+    """The ``frame`` entry of what stands at an origin (m), turned."""
+    return {
+        "origin": [float(v) for v in origin],
+        "rotation": [[float(v) for v in row] for row in rotation],
+    }
+
+
+def _plane_frame(origin, rotation) -> dict:
+    """The same, for a plane: nothing where it is on the z axis and square
+    to it."""
+    square = np.array_equal(rotation[:, 2], [0.0, 0.0, 1.0])
+    if square and not np.any(np.asarray(origin)[:2]):
+        return {}
+    return {"frame": _frame(origin, rotation)}
+
+
 def lens_layout(
     lens: LensData,
     configuration: int = 0,
@@ -64,7 +84,14 @@ def lens_layout(
     lens = resolve(lens)
     system = to_system(lens)
     bodies, warnings = lens_bodies(lens)
-    elements = [{"name": b.name, "outline": _sampled_outline(b)} for b in bodies]
+    elements = [
+        {
+            "name": b.name,
+            "outline": _sampled_outline(b),
+            **({} if b.on_axis else {"frame": _frame(b.origin * _KM, b.rotation)}),
+        }
+        for b in bodies
+    ]
 
     tracing, fields = resolve_fields(system)
     wl = wavelength or system.analysis_settings.wavelength
@@ -96,13 +123,22 @@ def lens_layout(
                     "points": path.tolist(),
                 }
             )
-            max_h = max(max_h, float(np.hypot(path[-1, 0], path[-1, 1])))
+            at_image = (path[-1] - seq.image_origin) @ seq.image_rotation
+            max_h = max(max_h, float(np.hypot(at_image[0], at_image[1])))
     stop = seq.surfaces[seq.stop_index]
     return {
         "elements": elements,
         "rays": out_rays,
         "fields": len(fields),
-        "stop": {"z": float(stop.z), "semi_diameter": float(fo.stop_semi_diameter)},
-        "image": {"z": float(system.image_plane.position), "half_height": max_h},
+        "stop": {
+            "z": float(stop.z),
+            "semi_diameter": float(fo.stop_semi_diameter),
+            **_plane_frame(stop.origin, stop.rotation),
+        },
+        "image": {
+            "z": float(system.image_plane.position),
+            "half_height": max_h,
+            **_plane_frame(seq.image_origin, seq.image_rotation),
+        },
         "warnings": warnings,
     }
