@@ -21,10 +21,10 @@ Tolerances are named as in Code V:
 Decenters and tilts are applied with a coordinate break before the surfaces
 and an exact inverse after them, so everything after is on the original
 axis. An irregularity is added to the sag of the surface, whatever its type,
-and rays meet the whole shape. Before tolerancing, solves and pickups are frozen at their values:
-each surface is made independently, and only compensators move. The
-compensators are the back focus (the thickness to the image) and any other
-thicknesses.
+and rays meet the whole shape. Before tolerancing, solves and pickups are
+frozen at their values: each surface is made independently, and only
+compensators move. The compensators are the back focus (the thickness to the
+image) and any other thicknesses.
 
 Performance is by default the RMS wavefront error in waves, piston and tilt
 removed, over the field table and wavelengths (their weights) on a Gaussian
@@ -58,11 +58,11 @@ tolerance to which that theory does not apply has none
 (``without_cross_terms`` names it). An astigmatic irregularity of any
 direction is the sum of two, along x and 45 degrees from it: these are two of
 the d_k (:class:`_Errors`), and a build draws its size and its direction. The
-sensitivity table has it at the direction that does most harm. Compensators are set by least squares
-within their limits. The sensitivity table uses the traced wavefronts at the
-limits; the statistics come from Monte Carlo on the model, which needs no
-further tracing. :func:`monte_carlo` is the reference: it perturbs, traces and
-re-optimizes the compensators exactly for every trial.
+sensitivity table has it at the direction that does most harm. Compensators
+are set by least squares within their limits. The sensitivity table uses the
+traced wavefronts at the limits; the statistics come from Monte Carlo on the
+model, which needs no further tracing. :func:`monte_carlo` is the reference: it
+perturbs, traces and re-optimizes the compensators exactly for every trial.
 
 For another metric the lens is traced again at every limit, with the
 compensators where that model puts them, and what is interpolated in the same
