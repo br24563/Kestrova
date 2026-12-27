@@ -13,6 +13,29 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 
+class SurfacePlacement(BaseModel):
+    """How a component is moved from its place on the axis, by itself
+    (:mod:`optics.placement`)."""
+
+    decenter_x: float = 0.0
+    decenter_y: float = 0.0
+    decenter_z: float = 0.0
+    tilt_x: float = 0.0
+    tilt_y: float = 0.0
+    tilt_z: float = 0.0
+    order: str = "decenter_then_tilt"
+    bend: bool = Field(
+        default=False,
+        description="A mirror after which the axis follows its reflection "
+        "(otherwise it goes on as if the component had not been moved)",
+    )
+    pivot: float = Field(
+        default=0.0,
+        description="Distance along the axis from the point the tilts turn "
+        "about to the component's position (m)",
+    )
+
+
 class OpticalComponentBase(BaseModel):
     """
     Base model for all optical components.
@@ -44,6 +67,10 @@ class OpticalComponentBase(BaseModel):
     coating: Optional[dict[str, Any]] = Field(
         default=None,
         description="Thin-film coating of the surface (optics.coating_spec.CoatingSpec)",
+    )
+    placement: Optional[SurfacePlacement] = Field(
+        default=None,
+        description="Tilts and decenters of this component alone",
     )
     #: Error of the surface's figure (optics.raytrace.FiguredShape): set while
     #: tolerancing, from LensSurface, and no part of a saved system.

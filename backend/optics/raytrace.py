@@ -41,7 +41,10 @@ Modelling conventions
   the next surface changes it. ``ThickLens`` is two refracting surfaces
   with the lens glass between them.
 - A ``CoordinateBreak`` decenters and tilts the coordinate frame of every
-  surface after it, pivoting about its own axial position.
+  surface after it, pivoting about its own axial position. A component's
+  ``placement`` tilts and decenters that component alone; after it the axis
+  goes on undisturbed or, at a mirror that bends it, along its reflection
+  (:mod:`optics.placement`).
 - The object is treated as at infinity when it is more than
   ``INFINITE_OBJECT_DISTANCE`` from the first surface; the field angle is
   then atan(height / distance).
@@ -58,6 +61,7 @@ import numpy as np
 from scipy.special import eval_jacobi, jacobi
 
 from .materials import refractive_index, F_LINE, C_LINE, D_LINE
+from .placement import axis_frame, rotation as _rotation, surface_frame
 from .models import (
     OpticalSystem,
     ThinLens,
@@ -618,6 +622,9 @@ class Surface:
     direction: int = 1  # +1 or -1: travel along local z after
     origin: np.ndarray = field(default_factory=lambda: np.zeros(3))
     rotation: np.ndarray = field(default_factory=lambda: np.eye(3))
+    #: Rotation of the axis along which the space after the surface is
+    #: measured, where that is not the surface's own (None: it is).
+    axis_after: Optional[np.ndarray] = None
 
     @property
     def curvature(self) -> float:
@@ -657,17 +664,6 @@ def _medium_dn(material: Optional[str]) -> float:
         return refractive_index(material, F_LINE) - refractive_index(material, C_LINE)
     except ValueError:
         return 0.0
-
-
-def _rotation(tx, ty, tz):
-    """Rotation matrix for tilts about x, then y, then z (radians)."""
-    cx, sx = math.cos(tx), math.sin(tx)
-    cy, sy = math.cos(ty), math.sin(ty)
-    cz, sz = math.cos(tz), math.sin(tz)
-    Rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
-    Ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
-    Rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
-    return Rz @ Ry @ Rx
 
 
 def ordered_components(system: OpticalSystem) -> list:
@@ -817,6 +813,7 @@ def build_sequence(
     O = np.zeros(3)  # global position of the frame's pivot
     R = np.eye(3)  # frame rotation
     pivot = 0.0  # axial coordinate of the pivot
+    shift = 0.0  # by which a component is moved along the axis by itself
 
     def frame(z):
         # global position of the point at axial coordinate z on the current axis
@@ -827,6 +824,7 @@ def build_sequence(
         n_b = med_index(medium)
         dn_b = _medium_dn(medium)
         after = medium if keep_medium else new_medium
+        z = z + shift
         s = Surface(
             kind=kind,
             z=z,
@@ -859,6 +857,17 @@ def build_sequence(
             R = R_new
             pivot = comp.position
             continue
+        placed, first_of_it = comp.placement, len(surfaces)
+        if placed is not None:
+            if placed.bend and not isinstance(comp, Mirror):
+                raise ValueError(f"{cid}: only a mirror can bend the axis")
+            axis = O, R, pivot
+            at = comp.position - placed.pivot
+            here = frame(at)
+            moved, turn = surface_frame(placed)
+            O, R = here + R @ moved, R @ turn
+            shift = placed.decenter_z
+            pivot = at + shift
         if isinstance(comp, ThinLens):
             f = ideal_lens_focal_length(
                 comp, wavelength, system.analysis_settings.wavelength
@@ -973,6 +982,15 @@ def build_sequence(
             s.direction = direction
         else:
             raise ValueError(f"Unsupported component type: {type(comp).__name__}")
+        if placed is not None:
+            if placed.bend:
+                moved, turn = axis_frame(placed)
+                O, R = here + axis[1] @ moved, axis[1] @ turn
+            else:
+                O, R, pivot = axis
+            shift = 0.0
+            for s in surfaces[first_of_it:]:
+                s.axis_after = R.copy()
 
     by_id = {c.id: c for c in system.components}
     for s_ in surfaces:
