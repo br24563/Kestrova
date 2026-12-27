@@ -24,7 +24,9 @@ axis. An irregularity is added to the sag of the surface, whatever its type,
 and rays meet the whole shape. Before tolerancing, solves and pickups are
 frozen at their values: each surface is made independently, and only
 compensators move. The compensators are the back focus (the thickness to the
-image) and any other thicknesses.
+image), any other thicknesses, and what centres a lens: elements, groups and
+mirrors moved sideways or tilted, and a tilt of the image plane, each in two
+directions (:class:`Compensator`).
 
 Performance is by default the RMS wavefront error in waves, piston and tilt
 removed, over the field table and wavelengths (their weights) on a Gaussian
@@ -38,7 +40,12 @@ Compensators always minimise that composite RMS wavefront, whatever the
 metric, in the sensitivities, the estimate and the Monte Carlo runs alike:
 it is how a lens is focused on its whole image, it is defined for metrics
 that no focus improves (a focal length, a distortion), and an MTF at one
-field must not be improved by defocusing the others.
+field must not be improved by defocusing the others. As soon as one of them
+centres something the fields are taken on all sides of the axis, for the
+compensators and for the metric (``whole_field``): the points listed on one
+side stand for the others only while the lens is the same all round.
+Compensators that do the same to a lens share what there is to do, and one that
+does nothing stays where it is (both in :mod:`optics.tolerance_centring`).
 
 Many lenses cannot pass the whole pupil at the edge of the field: outer rays
 miss a surface or reflect totally whatever the clear apertures. The pupil of

@@ -403,6 +403,47 @@ no focus improves the metric (a focal length), and an MTF at one field is not
 improved by defocusing the others. A lens focused on its MTF would do a
 little better than reported.
 
+They are the back focus, any other thickness, and what a shop does to
+**centre** a lens: an element, a group or a mirror moved sideways
+(`decenter`) or tilted (`tilt`, about the vertex of its first surface), and
+the image plane tilted (`image_tilt`). The last three have two adjustments
+each, along or about x and y. All are set jointly by least squares, each
+within its own limit. The cross terms below, of an error with a compensator
+and of two compensators, cover them too.
+
+- **All sides of the field.** The field table of a centred lens usually lists
+  points on one side of the axis, which stand for the whole field. A build with
+  tilts and decenters has no such symmetry. Centred for the listed side alone,
+  it would tilt the image to follow the field curvature there and spoil the
+  other side. So as soon as a compensator centres something, the points that the
+  listed ones stand for are added, for the compensators and for the metric: at
+  90, 180 and 270 degrees when the fields lie on one line through the axis of a
+  centred lens, and otherwise the mirror images across the planes in which the
+  lens is symmetric. A point shares its weight with its images, so the nominal
+  averages do not change. `whole_field` turns this on without such a
+  compensator, or off. A run that only refocuses keeps the fields as listed, as
+  before: errors on the other side of the axis are then not seen. A lens
+  whose design is itself tilted has to list the fields on both sides of the tilt:
+  nothing stands for them.
+- **Adjustments that do the same, or nothing.** A sphere moved sideways and one
+  turned about its centre are the same, and least squares alone would find huge
+  moves that cancel. For the nominal lens the combinations of the centring moves
+  are found (principal axes, each move scaled to the same effect, less what the
+  thicknesses can do) that achieve less than a twentieth of what their moves do
+  by themselves. These are held at zero: of all settings that do the same, the
+  one that moves least is taken, and the result names the compensators that
+  share (`same_as`). If one of them reaches its limit the other goes on. A
+  compensator that changes the wavefront by less than 1e-4 waves over 1 mm or 1
+  degree stays where it is (`idle`). What is held is chosen once for a run, so
+  the estimate and the traced builds agree on it. A combination that is held
+  could still have gained a little, so the result errs on the safe side.
+- **Give the focus too.** Without a back focus or thickness a decenter or a
+  tilt is used to refocus: it changes the path by the second order of the move,
+  and goes far to do so. That is the true minimum of what was asked.
+
+The result says how far each one moved from its nominal setting, typically
+(RMS) and at most, and in what share of the builds it was at its limit.
+
 **Fields that do not pass the whole pupil.** At the edge of the field of many
 lenses the outer rays miss a surface or reflect totally, whatever the clear
 apertures. The pupil of such a field is reduced to the ellipse (Code V's

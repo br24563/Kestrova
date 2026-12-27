@@ -6,6 +6,31 @@ All notable changes to this project will be documented in this file.
 
 Project files are now **format 3**; 0.7.1 and earlier do not open them.
 
+### Added (centring when a lens is built)
+
+- New compensators: an element, a group or a mirror moved sideways
+  (**decenter**) or tilted (**tilt**), and the **tilt of the image plane**, each
+  in x and y and up to a limit. They are solved together with the focus and the
+  spaces, in the sensitivities, the estimate with its cross terms, inverse
+  limits, the yield and the exact Monte Carlo, for every metric and at all
+  zoom positions, where they are set once for all by default.
+- **Centring** in the Tolerancing panel adds them. The result shows how far each
+  one moves in a typical build and at most, and how often it is at its limit.
+- With such a compensator the fields are taken on all sides of the axis, for the
+  adjustment and for what is measured: a build with tilts and decenters is not
+  the same all round, and centred for one side it can be bad on the other.
+  Results with one are therefore not directly comparable to those without. Set
+  `whole_field` in the API or a script to compare them on the same fields.
+- Two compensators that do the same to a lens share the move, one that does
+  nothing stays where it is, and the result says so. Give the focus as well: a
+  centring compensator alone is used to refocus, and moves far for it.
+- **Results without the new compensators do not change.** With one, a run takes
+  about three times as long, for the fields added: a 19-surface aspheric lens
+  with 97 tolerances 152 s instead of 52 s for the RMS wavefront.
+- A triplet with nine errors that is centred by Optiland's own search has the
+  same settings within 1e-6 mm and 1e-7 rad, and the same MTF within 2e-5
+  (VALIDATION.md).
+
 ### Added (surface irregularity)
 
 - Two new kinds of tolerance, in fringes of 546 nm peak to valley over the

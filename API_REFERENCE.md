@@ -397,7 +397,7 @@ Fast tolerancing in the manner of Code V's TOR.
 
 `{ "lens", "tolerances": [...], "compensators": [...], "trials": 20000,
 "rings": 6, "seed": 0, "rss_budget": 0.05, "metric": {...}, "check": null,
-"configuration": 0, "configurations": null }`
+"configuration": 0, "configurations": null, "whole_field": null }`
 
 `metric` is what is measured. Default: the RMS wavefront error over the
 whole field, `{"kind": "wavefront_rms", "over_fields": "average"}`. It takes
@@ -434,11 +434,28 @@ A `DFA` lies along a random direction in every build, unless it has an
 `orientation` (rad, from x toward y, where a positive error is highest). The
 shapes are in [OPTICS.md](OPTICS.md#tolerancing).
 
-Compensators: `{"kind": "back_focus"}` (the default) or `{"kind":
-"thickness", "surface": i}`, with an optional `limit`. They minimise the RMS
-wavefront error over the field, whatever the metric. Over several
-configurations each is set once for all, or with `"per_position": true` anew
-at each.
+Compensators minimise the RMS wavefront error over the field, whatever the
+metric, all together:
+
+| Kind | Adjusts |
+|---|---|
+| `back_focus` | the thickness to the image (m); the default, alone |
+| `thickness` | the thickness after `surface` (m) |
+| `decenter` | `surface`..`last_surface` sideways (m) |
+| `tilt` | `surface`..`last_surface` about the first vertex (rad) |
+| `image_tilt` | the image plane about its vertex (rad) |
+
+Each takes an optional `limit` (±). The last three act along or about both x and
+y, each within the limit, unless `axis` is `"x"` or `"y"`; results list the two
+separately, as in `"decenter x S2..S3"`. Without `last_surface` one surface
+moves by itself, which has to be a mirror. Surfaces that move together with a
+compensator and those of an element tolerance must be the same, apart, or one
+inside the other. Over several configurations each is set once for all, or with
+`"per_position": true` anew at each.
+
+`whole_field` (default null) says whether fields on the other sides of the axis
+are added to those listed, for the compensators and the metric: null adds them
+when a compensator is a `decenter`, `tilt` or `image_tilt`.
 
 Returns, in the metric's SI `units` (`"waves"`, `"m"`, `"rad"` or `""`):
 
@@ -449,7 +466,8 @@ Returns, in the metric's SI `units` (`"waves"`, `"m"`, `"rad"` or `""`):
 - `sensitivities`: for each tolerance the traced, compensated metric at
   +limit and -limit (`plus`, `minus`), its change (`change_plus`,
   `change_minus`), and `loss`, how much worse it gets at the worse one. A
-  `DFA` has them along the `orientation` that does most harm (or its own);
+  `DFA` has them along the `orientation` that does most harm (or its own).
+  `at_limit` names the compensators that are at their limit at one of the two;
 - `rss_increase`: the root of the sum of squares of the larger changes;
 - `predicted`: `mean`, `std`, the 50 / 84.13 / 97.72 / 99.87 % `percentiles`
   (the value that share of the builds does at least as well as; for
@@ -465,8 +483,13 @@ Returns, in the metric's SI `units` (`"waves"`, `"m"`, `"rad"` or `""`):
   when not checked;
 - `predicted_fields`, and for each compensator its `nominal` value (the
   nominal lens's own refocus: its best focus need not be the image plane),
-  the `mean`, `std` and `max_abs` over the builds, and `max_change`, the
-  largest change from `nominal`;
+  the `mean`, `std` and `max_abs` over the builds, and how far it moved from
+  `nominal`: `typical_change` (RMS) and `max_change`. Also its `kind`, `units`
+  (`"m"` or `"rad"`) and `limit`, the share of the builds `at_limit`, `same_as`
+  (others that do the same to this lens, with which it shares the move) and
+  `idle` (it does nothing, and stays);
+- `added_fields`: the fields added on the other sides of the axis: `field` (from
+  0, after those listed), `x`, `y`, and `of`, the listed one it is an image of;
 - `vignetting`: the vignetting factors `[vux, vlx, vuy, vly]` of the pupil
   used for each field, and `reduced_fields`: the numbers (from 1) of the
   fields whose pupil was reduced because the lens does not pass all of it;
@@ -495,8 +518,8 @@ a whole, which is as good as its worst configuration:
   all);
 - `without_cross_terms`: those of any configuration.
 
-`fields`, `nominal_fields`, `predicted_fields`, `vignetting` and
-`reduced_fields` are only in `positions`.
+`fields`, `nominal_fields`, `predicted_fields`, `vignetting`,
+`reduced_fields` and `added_fields` are only in `positions`.
 
 Solves and pickups are frozen before tolerancing. A Python target that is
 not approved gets a 403.
@@ -509,7 +532,8 @@ Returns `values` (for the default metric also as `rms`), `mean`, `std` and
 `percentiles` of the `trials` builds that have a value, how many have none
 (`failed_trials`, with their `failures`), the `yield` of all builds, those
 included, with its 95 % interval `yield_range`, the `compensation` applied,
-and `vignetting` and `reduced_fields` as above. Of several `configurations`
+how far each of the `compensators` moved, and `vignetting`, `reduced_fields`
+and `added_fields` as above. Of several `configurations`
 these are of the lens as a whole, and each one's are in `positions`; a build
 that has no value in one configuration has none as a whole.
 

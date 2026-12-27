@@ -235,11 +235,6 @@ class Hold:
     def matters(self) -> bool:
         return bool(self._held.any())
 
-    def slopes(self, G: np.ndarray) -> np.ndarray:
-        """The derivatives ``G`` (..., compensators) by the moves made."""
-        kept = self.scale[:, None] * self._kept / self.scale
-        return np.einsum("...j,jk->...k", G, kept)
-
     def along(self, Z: np.ndarray) -> np.ndarray:
         """The part of the moves ``Z`` (..., compensators) that does
         something."""
@@ -254,8 +249,9 @@ class Hold:
         H = np.einsum("ij,njk,kl->nil", kept, s[:, None] * H * s, kept)
         H = 0.5 * (H + np.swapaxes(H, 1, 2)) + _COST**2 * self._held
         g = (g * s) @ kept
-        most = np.array([np.inf if v is None else v for v in limits]) / s
-        return bounded(H, g, most) * s
+        most = np.array([np.inf if v is None else v for v in limits])
+        # clipped once more, for the last digit the scale costs
+        return np.clip(bounded(H, g, most / s) * s, -most, most)
 
 
 def _groups(held: np.ndarray, moves: list[int]) -> list[list[int]]:
