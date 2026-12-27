@@ -672,6 +672,38 @@ def test_a_wide_field_survives_a_project_and_a_system():
 
 
 # ---------------------------------------------------------------------------
+# Steep rays of ordinary fields: ghosts
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("lens_id,i,j", [("us7239455-ex1", 4, 3), ("us5000548-ex1", 6, 5)])
+def test_steep_ghost_rays_do_not_run_backwards(lens_id, i, j, monkeypatch):
+    """A ray reflected at a steep place travels nearly across the axis. It
+    goes on to the surface ahead of it, not back to that sphere's far side
+    (up to 64 mm back, in the first of these ghosts, before 0.8.0)."""
+    from optics import ghost_trace
+    from tests.corpus import all_lenses
+
+    ghosts = []
+    trace = rt.trace_bundle
+
+    def spy(seq, *args, **kwargs):
+        ghosts.append(trace(seq, *args, **kwargs))
+        return ghosts[-1]
+
+    monkeypatch.setattr(rt, "trace_bundle", spy)
+    system = ld.to_system(dict(all_lenses())[lens_id])
+    pairs = [g["surfaces"] for g in ghost_trace.ghost_analysis(system, 2, rings=3)["ghosts"]]
+    assert [i, j] in pairs
+    order = [(a, b) for a in range(len(ghosts)) for b in range(a)]  # as they are traced
+    b = ghosts[1 + order.index((i, j))]
+    legs = np.diff(b.points[b.valid], axis=1)
+    before = np.diff(b.surface_opl[b.valid], axis=1)
+    assert b.valid.sum() > 20 and legs.shape[1] > before.shape[1]
+    assert before.min() > -1e-3
+
+
+# ---------------------------------------------------------------------------
 # Lens files
 # ---------------------------------------------------------------------------
 
