@@ -95,8 +95,12 @@ def _listed(lens: LensData) -> tuple[Optional[str], list[FieldPoint]]:
     if not seq.object_infinite:
         points = [FieldPoint(y=f.hy * height, weight=f.weight) for f in fields]
         return "object_height", points
+    full = tracing.object.field_angle
     return "angle", [
-        FieldPoint(y=math.atan(f.hy * height / distance), weight=f.weight)
+        FieldPoint(
+            y=f.hy * full if full else math.atan(f.hy * height / distance),
+            weight=f.weight,
+        )
         for f in fields
     ]
 

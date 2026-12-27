@@ -1314,7 +1314,11 @@ def _as_measured(nominal: LensData, probe: _Probe) -> LensData:
     )
     height, distance = probe.tracing_object.height, seq.surfaces[0].z - seq.object_z
 
+    full = seq.object_angle  # of 90 degrees or more
+
     def place(h: float) -> float:
+        if full:
+            return h * full
         return math.atan(h * height / distance) if seq.object_infinite else h * height
 
     fields = []
@@ -1333,6 +1337,8 @@ def _as_measured(nominal: LensData, probe: _Probe) -> LensData:
             )
         )
     kind = "angle" if seq.object_infinite else "object_height"
+    if full:
+        kind = "polar_angle"  # as fractions of the angle are
     return nominal.model_copy(update={"fields": fields, "field_type": kind})
 
 

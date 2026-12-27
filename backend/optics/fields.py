@@ -2,11 +2,14 @@
 Field points, wavelength weights and field-by-field analyses.
 
 A system's field table (:class:`~optics.models.FieldPoint`) lists points
-in x and y in one of three units, as Code V does:
+in x and y in one of these units:
 
 - ``object_height``: object coordinates (m), for a finite object;
 - ``angle``: field angles (rad) for an object at infinity; the incoming
   ray direction has tangents (tan x, tan y);
+- ``polar_angle``: the same by the angle to the axis, hypot(x, y), towards
+  (x, y), which may reach 90 degrees and more in any direction
+  (:mod:`optics.field_angles`);
 - ``paraxial_image_height``: the paraxial image point (m); the object
   point is found through the paraxial magnification.
 
@@ -17,7 +20,8 @@ The engine traces a field point (hx, hy) as fractions of
 ``system.object.height``. :func:`resolve_fields` converts the table into
 those fractions on a tracing copy of the system whose object height is the
 largest field, so every point is traced at its true position whatever the
-system's own object height is.
+system's own object height is. Where the largest field is at 90 degrees or
+more they are fractions of its angle.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from typing import Any, Optional
 import numpy as np
 
 from . import raytrace as rt
+from .field_angles import ANGLE_TYPES, is_wide, off_axis
 from .models import Object, OpticalSystem
 from .pupil import image_space_na, vignetted_pupil
 
@@ -83,20 +88,26 @@ def resolve_fields(system: OpticalSystem) -> tuple[OpticalSystem, list[ResolvedF
     seq = rt.build_sequence(system)
     ftype = field_type(system)
     distance = seq.surfaces[0].z - seq.object_z
-    if ftype == "angle" and not seq.object_infinite:
+    if ftype in ANGLE_TYPES and not seq.object_infinite:
         raise ValueError("Angle fields need an object at infinity; use object heights")
     if ftype == "object_height" and seq.object_infinite:
         raise ValueError("Object-height fields need a finite object; use angles")
     # object-space coordinates of each field point
+    wide = False
     if ftype == "object_height":
         obj = [(f.x, f.y) for f in system.fields]
-    elif ftype == "angle":
-        for f in system.fields:
-            if abs(f.x) >= math.pi / 2 or abs(f.y) >= math.pi / 2:
-                raise ValueError("Field angles must be below 90 degrees")
-        obj = [
-            (distance * math.tan(f.x), distance * math.tan(f.y)) for f in system.fields
-        ]
+    elif ftype in ANGLE_TYPES:
+        wide = is_wide(system.fields, ftype)
+        if ftype == "angle" and not wide:
+            obj = [
+                (distance * math.tan(f.x), distance * math.tan(f.y))
+                for f in system.fields
+            ]
+        else:  # tangents of the angles to the axis, or those angles themselves
+            obj = []
+            for angle, sx, sy in (off_axis(f, ftype) for f in system.fields):
+                h = distance * (angle if wide else math.tan(angle))
+                obj.append((h * sx, h * sy))
     else:
         # paraxial image height = k * object height, k from a unit field
         h_ref = system.object.height or (
@@ -112,12 +123,17 @@ def resolve_fields(system: OpticalSystem) -> tuple[OpticalSystem, list[ResolvedF
             )
         obj = [(f.x / k, f.y / k) for f in system.fields]
     h_max = max(math.hypot(x, y) for x, y in obj)
+    full = h_max / distance if wide else None
     if h_max == 0:
         tracing = system
         scale = system.object.height or 1.0
     else:
         tracing = system.model_copy(
-            update={"object": Object(position=system.object.position, height=h_max)}
+            update={
+                "object": Object(
+                    position=system.object.position, height=h_max, field_angle=full
+                )
+            }
         )
         scale = h_max
     fields = [
