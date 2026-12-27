@@ -95,7 +95,11 @@ def test_aimed_rays_lie_on_the_axis_side_of_every_fold(lens_id, hy):
     assert np.all(orientation(seq, fo, p0, d0) == axis_orientation(seq, fo))
 
 
-@pytest.mark.parametrize("lens_id", sorted(LENSES))
+#: Surfaces tilted and decentered by themselves.
+NOT_CENTRED = {"us4265510-sys10"}
+
+
+@pytest.mark.parametrize("lens_id", sorted(set(LENSES) - NOT_CENTRED))
 def test_the_orientation_on_the_axis_of_a_centred_lens_needs_no_trace(lens_id):
     seq, fo = setup(lens_id)
     assert rt._centred(seq)
@@ -107,3 +111,5 @@ def test_a_tilted_lens_is_not_centred():
     seq, _ = setup("geiser-triplet")
     seq.surfaces[2].rotation = rt._rotation(0.01, 0.0, 0.0)
     assert not rt._centred(seq)
+    for lens_id in NOT_CENTRED:
+        assert not rt._centred(setup(lens_id)[0])
