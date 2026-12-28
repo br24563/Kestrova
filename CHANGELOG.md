@@ -6,6 +6,16 @@ All notable changes to this project will be documented in this file.
 
 Project files are now **format 3**; 0.7.1 and earlier do not open them.
 
+### Changed (speed of tolerancing)
+
+- Tolerancing an MTF takes less time: with 97 tolerances on a 19-surface
+  aspheric lens 1.9 minutes instead of 2.5 at one field, and 3.6 instead of 6
+  at the worst of three, on a laptop (Core i7-1255U). TESTING.md has all
+  timings.
+- Its results change by up to 1e-7 of the MTF, and no longer depend by more
+  than about 2e-9 on how many threads the computer's linear algebra library
+  uses. Results for other metrics and traced Monte Carlo runs stay the same.
+
 ### Added (fields of 90 degrees and more)
 
 - The field of a lens can be **any angle below 180 degrees**, in every
