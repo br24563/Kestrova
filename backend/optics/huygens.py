@@ -98,6 +98,8 @@ _WEIGHT_MISFIT = 1e-5
 _EDGE_RAYS = 180
 _SCAN = 48
 _BISECTIONS = 30
+#: Rays traced together, which bounds the memory.
+_RAY_BLOCK = 16384
 #: Most rays times image points of one wavelength, and most image points along
 #: an axis: a few seconds, and some tens of megabytes.
 _MOST_WORK = 1.5e10
@@ -248,6 +250,17 @@ class Wavelets:
         return U.real**2 + U.imag**2
 
 
+@dataclass
+class _Traced:
+    """What the wavelets need of a traced bundle."""
+
+    valid: np.ndarray
+    points: np.ndarray  # (N, 2, 3): the start and the first surface
+    directions: np.ndarray
+    image: np.ndarray
+    opl: np.ndarray
+
+
 class Beam:
     """One field at one wavelength: traces its wavelets."""
 
@@ -267,11 +280,26 @@ class Beam:
         cx, cy, ax, ay = self._ellipse
         return cx + ax * x, cy + ay * y
 
-    def _trace(self, px, py, clip: bool):
-        f = self.field
-        return rt.trace_field_rays(
-            self.system, f.hx, f.hy, px, py, clip=clip, seq=self.seq, fo=self.fo
-        )[0]
+    def _trace(self, px, py, clip: bool) -> "_Traced":
+        """Rays at stop points, by blocks: a bundle holds every ray's points on
+        every surface, of which only the first two are kept."""
+        f, parts = self.field, []
+        for k in range(0, len(px), _RAY_BLOCK):
+            part = slice(k, k + _RAY_BLOCK)
+            b = rt.trace_field_rays(
+                self.system,
+                f.hx,
+                f.hy,
+                px[part],
+                py[part],
+                clip=clip,
+                seq=self.seq,
+                fo=self.fo,
+            )[0]
+            parts.append(
+                (b.valid, b.points[:, :2].copy(), b.directions, b.image, b.opl)
+            )
+        return _Traced(*(np.concatenate(v) for v in zip(*parts)))
 
     def chief(self) -> Optional[tuple]:
         """(point, direction) of the chief ray, or None."""
@@ -497,6 +525,7 @@ class Beam:
     def wavelets(self, patch: ImagePatch, rings: int) -> Optional[Wavelets]:
         """The rays of ``rings`` rings that reach the image, or None."""
         x, y, w = self.nodes(rings)
+        n = self.seq.n_image
         px, py = self._pupil(x, y)
         b = self._trace(px, py, clip=True)
         s = b.directions @ patch.axes
@@ -509,14 +538,14 @@ class Beam:
         light, solid = self._weights(x, y)
         P = (b.image[ok] - patch.origin) @ patch.axes
         on = -P[:, 2] / s[:, 2]  # to the touching plane
-        path = b.opl[ok] + b.n_image * on
+        path = b.opl[ok] + n * on
         landing = P + on[:, None] * s
         turned = np.sign(np.sum(w * np.sign(solid)))
         _, _, ax, ay = self._ellipse
         area = math.pi * ax * ay * w  # of the stop, in its radii squared
         return Wavelets(
             wavelength=self.wavelength,
-            n=b.n_image,
+            n=n,
             direction=s.T,
             landing=landing.T,
             path=(path - path[0]) / self.wavelength,
@@ -908,7 +937,7 @@ def _difference(beam: Beam, f, curves) -> Optional[dict]:
 
 #: Samples per period of the finest detail where the PSF is interpolated for the
 #: energies: fewer for wide images, which hold their light in many periods.
-_FINE = (4.4, 3.2, 2.4)
+_FINE = (3.2, 2.4)
 
 
 def huygens_psf(

@@ -387,6 +387,94 @@ Line spreads not compared (fields numbered from 0, the axis):
 
 Neither program traces a ray or chief ray that the other cannot; 24 of the paraxial grids' points fail in both.
 
+## Huygens PSF and MTF against Optiland
+
+The Huygens PSF of Optiland 0.7.0 on 25 x 25 image points, from 301 x 301 rays, at every wavelength of the design. All numbers are the largest difference over the grid as a share of a perfect image's peak, whose own height the column Peak gives (the lowest of the wavelengths). ray-optics has no Huygens calculation.
+
+- **Same strengths:** Kestrova's sum against Optiland's summation kernel over Optiland's own rays, with each ray as strong as OPTICS.md says, measured on Optiland's rays.
+- **Equal strengths:** Kestrova's sum with every ray equally strong, which is Optiland's definition, against its Huygens PSF.
+- **As they are:** what the two programs give a user.
+
+The first two are the same calculation twice (threshold 0.0004); what is left is the ragged edge of Optiland's square grid of rays. In US 4,213,674, whose exit pupil is 0.93 mm from the image, it is also that Optiland starts the wavelets on a sphere about the image point and Kestrova at one distance along the rays (threshold 0.0012; 1.4e-4 with that sphere in Kestrova's sum).
+
+| Case | Peak | Same strengths | Equal strengths | As they are | |
+| --- | --- | --- | --- | --- | --- |
+| paraboloid, NA 0.05 | 1 | 1.1e-04 | 1.1e-04 | 7.2e-05 | pass |
+| paraboloid, NA 0.93 | 1 | 8.8e-05 | 1.2e-04 | 2.1e-02 | pass |
+| US 4,190,324, axis | 0.99 | 1.2e-04 | 1.2e-04 | 1.5e-04 | pass |
+| US 4,190,324, edge | 0.98 | 1.2e-04 | 1.2e-04 | 1.6e-04 | pass |
+| US 6,212,016 1b, edge | 0.4 | 1.5e-04 | 1.5e-04 | 3.7e-03 | pass |
+| US 6,212,016 1b, axis, image tilted by 35 degrees | 0.87 | 9.3e-05 | 9.3e-05 | 1.7e-04 | pass |
+| US 6,212,016 1b, edge, image radius -45 mm | 0.046 | 1.3e-04 | 1.3e-04 | 7.0e-04 | pass |
+| US 8,154,801, middle zoom, edge | 0.0013 | 2.9e-05 | 2.8e-05 | 1.3e-03 | pass |
+| US 4,213,674, edge | 0.72 | 1.0e-03 | 1.0e-03 | 3.9e-02 | pass |
+| US 10,330,892, axis (19 surfaces, aspheres) | 0.0083 | 1.4e-04 | 9.1e-05 | 1.0e-02 | pass |
+| US 10,330,892, axis, image tilted by 40 degrees | 0.0083 | 1.7e-04 | 8.7e-05 | 1.0e-02 | pass |
+| US 7,046,458, axis | 0.14 | 1.1e-04 | 1.1e-04 | 7.6e-03 | pass |
+| US 7,280,289, axis (aspheres) | 0.083 | 1.2e-04 | 1.2e-04 | 4.4e-03 | pass |
+| US 4,265,510, an edge field (three tilted mirrors) | 0.0064 | 3.3e-05 | no value | no value | pass |
+
+Why the programs differ as they are:
+
+- Optiland gives every ray the same strength whatever the cone it stands for. At the focus of a paraboloid of NA 0.93, a closed form, its PSF is 0.021 of the peak off and Kestrova's less than 1e-6 (test_who_is_right_at_a_large_aperture).
+- It takes the wavelets from the side the light comes from even where the exit pupil lies beyond the image (US 8,154,801), and its pupil is the paraxial one; Kestrova measures the distance from the field's own chief rays.
+- It has no Huygens PSF for the anastigmat: tilted curved surfaces have no paraxial data there, which its reference sphere needs. Its rays and its summation kernel, with the exit pupil measured from its own chief rays, give the value compared.
+
+Its Huygens MTF is the transform of the PSF on N x N points, 128 unless asked otherwise. The light outside them is missing from it, which it does not report: 
+| Case | N | Difference | Optiland from the exact MTF | Kestrova from it | Kestrova's own estimate |
+| --- | --- | --- | --- | --- | --- |
+| paraboloid, NA 0.05 | 128 | 2.3e-02 | 2.3e-02 | 4.0e-05 | 1.4e-04 |
+| paraboloid, NA 0.05 | 256 | 1.0e-02 | 1.0e-02 | 4.0e-05 | 1.4e-04 |
+| paraboloid, NA 0.05 | 512 | 5.1e-03 | 5.1e-03 | 4.0e-05 | 1.4e-04 |
+| paraboloid, NA 0.93 | 128 | 5.1e-02 | 5.1e-02 | 1.6e-04 | 6.6e-04 |
+| paraboloid, NA 0.93 | 256 | 3.8e-02 | 3.8e-02 | 1.6e-04 | 6.6e-04 |
+| paraboloid, NA 0.93 | 512 | 5.3e-02 | 5.3e-02 | 1.6e-04 | 6.6e-04 |
+| US 4,190,324, axis | 128 | 2.3e-02 | not known | not known | 8.2e-05 |
+| US 4,190,324, axis | 256 | 1.0e-02 | not known | not known | 8.2e-05 |
+| US 4,190,324, axis | 512 | 5.1e-03 | not known | not known | 8.2e-05 |
+| US 6,212,016 1b, edge | 128 | 4.1e-02 | not known | not known | 9.1e-05 |
+| US 6,212,016 1b, edge | 256 | 1.1e-02 | not known | not known | 9.1e-05 |
+| US 6,212,016 1b, edge | 512 | 4.9e-03 | not known | not known | 9.1e-05 |
+
+At NA 0.93 more points do not help: there its equal strengths are what is wrong.
+
+### Against Kestrova's own MTF from the pupil
+
+Every field of every lens at its reference wavelength, up to the cutoff. The methods that work from the pupil assume that directions depend linearly on the place in the stop and that equal parts of the stop are equally bright in the image. With these two put into the Huygens sum it gives their MTF (threshold 0.003, or 0.006 against the FFT where rays are blocked), so they are all that makes the two differ.
+
+| Lens | Fields compared | Difference of the MTFs | With the same assumptions | Not compared | |
+| --- | --- | --- | --- | --- | --- |
+| us10330892-ex1 | 2 of 3 | 2.7e-02 | 3.7e-04 | field 2: too wide | pass |
+| us4190324-ex1 | 3 of 3 | 3.4e-04 | 2.1e-04 | - | pass |
+| us4213674-ex1 | 3 of 3 | 2.8e-02 | 2.0e-04 | - | pass |
+| us4217034-ex1 | 1 of 3 | 2.0e-02 | 2.5e-05 | field 1: too wide; field 2: too wide | pass |
+| us4265510-sys10 | 9 of 9 | 1.5e-02 | 6.5e-05 | - | pass |
+| us4286844-tab1 | 1 of 3 | 2.0e-02 | 1.2e-04 | field 1: no light; field 2: no light | pass |
+| us4707085-ex1 | 3 of 3 | 6.3e-02 | 2.1e-04 | - | pass |
+| us4787724-ex1 | 1 of 3 | 4.1e-03 | 3.1e-05 | field 1: too wide; field 2: too wide | pass |
+| us5000548-ex1 | 1 of 3 | 7.1e-03 | 1.7e-04 | field 1: too wide; field 2: too wide | pass |
+| us5808804-ex1 | 0 of 3 | - | - | field 0: too wide; field 1: too wide; field 2: too wide | pass |
+| us6181484-ex1-wide | 2 of 3 | 3.6e-02 | 2.2e-04 | field 2: too wide | pass |
+| us6181484-ex1-tele | 2 of 3 | 3.2e-02 | 8.5e-05 | field 2: too wide | pass |
+| us6212016-ex1a | 3 of 3 | 1.7e-03 | 2.1e-04 | - | pass |
+| us6212016-ex1b | 3 of 3 | 3.3e-03 | 2.1e-04 | - | pass |
+| us6519097-ex1 | 1 of 3 | 2.6e-03 | 8.4e-05 | field 1: too wide; field 2: too wide | pass |
+| us7046458-ex1 | 1 of 3 | 4.8e-03 | 1.5e-04 | field 1: too wide; field 2: too wide | pass |
+| us7239455-ex1 | 1 of 3 | 1.7e-03 | 1.5e-04 | field 1: too wide; field 2: too wide | pass |
+| us7280289-ex1 | 2 of 3 | 3.0e-02 | 1.5e-04 | field 2: too wide | pass |
+| us7684127-ex1 | 3 of 3 | 9.7e-02 | 6.4e-05 | - | pass |
+| us8154801-ex1-wide | 3 of 3 | 5.0e-02 | 2.0e-04 | - | pass |
+| us8154801-ex1-middle | 3 of 3 | 5.7e-02 | 3.4e-04 | - | pass |
+| us8154801-ex1-tele | 3 of 3 | 4.9e-02 | 2.1e-04 | - | pass |
+| us8767318-ex1 | 3 of 3 | 2.5e-03 | 1.9e-04 | - | pass |
+| geiser-triplet | 3 of 3 | 2.3e-02 | 4.2e-04 | - | pass |
+| double-gauss-us2784643 | 0 of 3 | - | - | field 0: too wide; field 1: too wide; field 2: too wide | pass |
+| petzval-kidger | 3 of 3 | 1.2e-02 | 6.4e-04 | - | pass |
+| phone-camera-us7535658 | 3 of 3 | 3.9e-02 | 1.8e-04 | - | pass |
+| hubble-ota | 3 of 3 | 1.1e-03 | 2.0e-04 | - | pass |
+
+Fields are numbered from 0, the axis. Too wide: the image covers some fifty periods of its finest detail or more, too many for a Huygens sum, which says so. No light: no ray of the field reaches the image. Unresolved: the wavefront is too steep for the method that works from the pupil, by its own account.
+
 ## Closed forms
 
 Expected values written out in the tests from textbook formulas or exact geometry:
@@ -395,6 +483,7 @@ Expected values written out in the tests from textbook formulas or exact geometr
 - Thick-lens focal length and back focus (lensmaker), conjugates of a relay, an ideal lens and an on-axis paraboloid without aberration, exact defocus wavefront, Airy radius, encircled energy and the diffraction MTF of a perfect lens (tests/test_scientific_validation.py).
 - Paraxial imaging, two-lens focal lengths, Snell's law and total internal reflection, Airy and MTF cutoff, catalog indices and Abbe numbers, ABCD matrices (tests/test_validation_suite.py); Seidel spherical aberration of a mirror (h^2/4R), the Petzval sum, and third-order scaling laws (tests/test_seidel.py).
 - The line spread of a perfect circular pupil (a Struve function) and of a disc of rays, and its Fourier transform against the MTF (tests/test_line_spread.py); beam footprints of a perfect lens by similar triangles and the common area of two circles (tests/test_footprint.py); a perfect lens's undistorted grid, and tan(theta)/theta - 1 against f-theta (tests/test_distortion_grid.py).
+- Huygens PSF and MTF (tests/test_huygens.py): the Airy pattern, its energy and MTF; the focus of a paraboloid up to NA 0.985 by direct integration of the scalar field, and its MTF to NA 0.84 by the overlap of its spectrum; an ellipsoid between two near points, NA 0.55; annular, rectangular and elliptical pupils; defocus, slow (sinc^2, and exp(-(2 pi sigma)^2) while small) and at NA 0.84; the same field cut by a tilted plane and by a sphere, with its MTF on the plane; a perfect wave at a Fresnel number of 10, where the distance of the exit pupil matters.
 - Tilted and decentered surfaces (tests/test_tilted_surfaces.py): the place and direction of the image behind a 45 degree fold mirror; a mirror that deflects by twice its tilt; a decentered ideal lens; a sphere tilted about its center; the sideways shift of a tilted plate; an off-axis part of a paraboloid, also with a fold mirror before its focus, that focuses a collimated beam to a point.
 - Fields of 90 degrees and more (tests/test_wide_fields.py): a refracting sphere met by light from 60 to 165 degrees off axis, by plane geometry and because it looks the same from every side (2e-14); a mirror ball seen through a pinhole, whose chief ray's point, image and field angle the law of reflection gives, from 60 to 150 degrees (1e-11 m); a lens turned by a coordinate break together with its light, also until the light runs along z, which gives the same rays (1e-12 m).
 
@@ -437,6 +526,6 @@ for all 13 formulas and both private catalogs.
 ## Not validated yet
 
 - The glass catalog's dispersion against another program: both are given Kestrova's indices.
-- The two-dimensional PSF on real designs (its line spread is compared above), the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and the statistics and yield of tolerancing are checked against closed forms and Kestrova's own consistency checks (TESTING.md), not yet against another program.
-- The wavefront, MTF and tolerancing of tilted and decentered systems against another program: Optiland has no paraxial data for tilted powered surfaces, which its pupils and reference spheres need. Their rays and optical paths are compared above, and every analysis with the same system written with coordinate breaks. ray-optics' `.seq` reader fails on every file with a mirror; it is given these systems by its Python API.
-- The wavefront, MTF and spots of a field of 90 degrees or more against another program: neither takes such a field. Its rays and optical paths, which they are computed from, are compared above.
+- The two-dimensional FFT PSF on real designs (its line spread and the Huygens PSF are compared above), the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and the statistics and yield of tolerancing are checked against closed forms and Kestrova's own consistency checks (TESTING.md), not yet against another program.
+- The wavefront, tolerancing and, but for the Huygens PSF above, the diffraction analyses of tilted and decentered systems against another program: Optiland has no paraxial data for tilted powered surfaces, which its pupils and reference spheres need. Their rays and optical paths are compared above, and every analysis with the same system written with coordinate breaks. ray-optics' `.seq` reader fails on every file with a mirror; it is given these systems by its Python API.
+- The wavefront, MTF and spots of a field of 90 degrees or more against another program, the Huygens PSF and MTF included: neither takes such a field. Its rays and optical paths, which they are computed from, are compared above.

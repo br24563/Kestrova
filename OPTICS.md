@@ -1212,8 +1212,8 @@ to round-off.
 The Huygens sum has a kernel of its own (`optics/_fastwaves.py`). Along a row of
 the image the phase of a wavelet is stepped by complex products, from three
 exact values in every run of points. Each row is summed by one thread, so the
-result does not depend on their number, and memory stays at a few tens of
-megabytes.
+result does not depend on their number. Rays are traced and wavelets added in
+blocks, which keeps the memory at about a hundred megabytes at most.
 
 Surface slopes are analytic for every type:
 

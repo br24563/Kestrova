@@ -104,6 +104,7 @@ to start from.
   - polychromatic diffraction MTF (FFT and Hopkins), including obscured
     pupils;
   - PSF, line and edge spread, encircled energy and Strehl ratio;
+  - Huygens PSF and MTF for tilted or curved image surfaces and fast lenses;
   - distortion grid and beam footprints;
   - through-focus MTF and MTF across the field.
 - **Physical optics:**

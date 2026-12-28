@@ -357,7 +357,7 @@ HUYGENS_CASES = {
     "fast-tilted": "US 10,330,892, axis, image tilted by 40 degrees",
     "fisheye-axis": "US 7,046,458, axis",
     "phone-axis": "US 7,280,289, axis (aspheres)",
-    "anastigmat": "US 4,265,510, a corner (three tilted mirrors)",
+    "anastigmat": "US 4,265,510, an edge field (three tilted mirrors)",
 }
 
 
