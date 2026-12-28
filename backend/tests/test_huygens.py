@@ -16,13 +16,17 @@ An ellipsoid does the same between two near points. Cutting that field by a
 tilted plane or a sphere gives the PSF on a tilted or curved image surface.
 """
 
+import json
 import math
 from dataclasses import replace
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 from scipy.special import j0, j1
 
+import kestrova as ks
+from api.main import app
 from optics import _fastwaves, huygens as H
 from optics import pupil as pp
 from optics import raytrace as rt
@@ -712,3 +716,36 @@ def test_a_pupil_beside_the_image_is_reported():
     m = H.huygens_mtf(to_system(lens), 0)
     assert m["exit_pupil_distance_mm"] == pytest.approx(3, rel=1e-3)
     assert any("exit pupil lies close" in w for w in m["warnings"])
+
+
+# -- API and scripts ---------------------------------------------------------
+
+
+def test_endpoints():
+    client = TestClient(app)
+    system = json.loads(paraboloid(0.02, tilt=0.3).model_dump_json())
+    r = client.post(
+        "/api/analyze/huygens-mtf",
+        json={"system": system, "frequencies_mm": [0, 20], "image_radius_mm": -50},
+    )
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["tangential"][0] == pytest.approx(1) and 0 < out["tangential"][1] < 1
+    assert out["incidence_deg"] == pytest.approx(math.degrees(0.3))
+    assert out["pupil_method"]["largest_difference"] < 0.01 and out["warnings"] == []
+    r = client.post("/api/analyze/huygens-psf", json={"system": system, "image_size": 33})
+    assert r.status_code == 200, r.text
+    assert np.shape(r.json()["psf"]) == (33, 33) and np.max(r.json()["psf"]) == 1
+    # what cannot be calculated is a 400 with the reason
+    wide = json.loads(paraboloid(0.4, defocus=2e-3).model_dump_json())
+    for kind in ("mtf", "psf"):
+        r = client.post(f"/api/analyze/huygens-{kind}", json={"system": wide})
+        assert r.status_code == 400 and TOO_WIDE in r.text
+
+
+def test_scripts():
+    lens = ks.sample("phone-camera-us7535658")
+    m = lens.huygens_mtf(0, [50.0])
+    other = lens.mtf(0, [50.0])
+    assert m["tangential"][0] == pytest.approx(other["tangential"][0], abs=0.02)
+    assert lens.huygens_psf(0, image_size=17)["peak_strehl"] > 0.1

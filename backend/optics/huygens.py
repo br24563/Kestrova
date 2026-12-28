@@ -262,7 +262,7 @@ class Beam:
         self.other_curvature = 0.0
         self._smooth: Any = None  # not looked for yet
 
-    def _pupil(self, x, y) -> tuple:
+    def _pupil(self, x, y) -> tuple[np.ndarray, np.ndarray]:
         """Stop coordinates of points of the unit circle."""
         cx, cy, ax, ay = self._ellipse
         return cx + ax * x, cy + ay * y
@@ -573,7 +573,7 @@ class _Image:
             )
         if chief is None:
             raise ValueError("No rays reach the image for this field")
-        patch = _patch(reference.seq, *chief, radius)
+        patch = _patch(reference.seq, chief[0], chief[1], radius)
         beams = [Beam(tracing, field, wl) for wl in system.wavelengths]
         waves = []
         for beam in beams:
@@ -851,9 +851,7 @@ def huygens_mtf(
         )
         error = max(error, doubt, float(np.abs(value - less).max(initial=0.0)))
         if other is not None:
-            moved, _, _ = _transform(
-                x, y, other, image.centre, f, angle, inner, outer
-            )
+            moved, _, _ = _transform(x, y, other, image.centre, f, angle, inner, outer)
             error = max(error, float(np.abs(value - moved).max(initial=0.0)))
         curves.append(np.minimum(np.abs(value), 1.0))
     if error > _ACCEPTED:
@@ -944,9 +942,7 @@ def huygens_psf(
         raise ValueError("The PSF needs two points or more along an axis")
     image = _Image.of(system, index, image_radius_mm)
     centre = image.centre
-    samples = next(
-        (n for n in _FINE if image.affordable(n * image.finest)), _FINE[-1]
-    )
+    samples = next((n for n in _FINE if image.affordable(n * image.finest)), _FINE[-1])
     x, y, _, outer = image.grid(samples * image.finest)
     half = None if half_width_mm is None else half_width_mm * 1e-3
     far = outer

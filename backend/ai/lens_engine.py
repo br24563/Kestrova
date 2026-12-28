@@ -390,7 +390,9 @@ def _huygens(system, command: HuygensCommand) -> tuple[dict, str, list[str]]:
 
     count = len(resolve_fields(system)[1])
     if command.field is not None and command.field >= count:
-        raise ValueError(f"The lens has {count} fields, so no field {command.field + 1}")
+        raise ValueError(
+            f"The lens has {count} fields, so no field {command.field + 1}"
+        )
     chosen = range(count) if command.field is None else [command.field]
     rows, parts, warnings, last = [], [], [], None
     frequency = command.frequency

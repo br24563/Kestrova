@@ -775,6 +775,13 @@ class TestOtherUses:
         ):
             x, y = (numbers(getattr(one, name)(**options)) for one in (a, b))
             assert_same(x, y, 1e-7, name)
+        # sums whose smallest values, near the MTF's cutoff, hold fewer digits
+        for name in ("huygens_mtf", "huygens_psf"):
+            x, y = (numbers(getattr(one, name)(1)) for one in (a, b))
+            assert len(x) == len(y) > 100
+            for p, q in zip(x, y):
+                same = p == q or p == pytest.approx(q, rel=1e-6, abs=1e-9)
+                assert same, name
         for i, k in enumerate([*rows, len(breaks.surfaces)]):
             x, y = numbers(a.footprint(i)), numbers(b.footprint(k))
             assert_same(x, y, 1e-9, i)
