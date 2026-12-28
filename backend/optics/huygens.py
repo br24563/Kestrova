@@ -525,6 +525,8 @@ class Beam:
     def wavelets(self, patch: ImagePatch, rings: int) -> Optional[Wavelets]:
         """The rays of ``rings`` rings that reach the image, or None."""
         x, y, w = self.nodes(rings)
+        if not len(x):  # no part of the pupil is open
+            return None
         n = self.seq.n_image
         px, py = self._pupil(x, y)
         b = self._trace(px, py, clip=True)

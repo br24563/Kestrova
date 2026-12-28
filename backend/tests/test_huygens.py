@@ -459,6 +459,19 @@ def test_kernel(k, c, monkeypatch):
     np.testing.assert_allclose(got, plain, atol=1e-12 * w.sum())
 
 
+def test_same_in_every_call():
+    """Wherever the arrays happen to lie in memory: with the compiler free to
+    order the sums, the last digits changed from call to call."""
+    P, s, t, w = some_wavelets(700)
+    x = np.linspace(-4e-5, 4e-5, 101)
+    first = _fastwaves.wavelets(P, s, t, w, 10.0, WL, x, x)
+    kept = []
+    for n in range(40):
+        kept.append(np.zeros(1 + 37 * n))  # moves what is allocated next
+        again = _fastwaves.wavelets(P, s, t, w, 10.0, WL, x, x)
+        assert np.array_equal(first, again)
+
+
 def test_same_on_any_number_of_threads():
     if not _fastwaves.AVAILABLE:
         pytest.skip("needs Numba")
@@ -525,8 +538,8 @@ TOO_WIDE = "too wide for a Huygens sum"
 #: Largest difference from the pupil's MTF with its assumptions put into the
 #: Huygens sum: every ray passing (Hopkins), and with rays blocked (FFT of 256
 #: samples across the pupil, whose edge is ragged).
-SAME_ASSUMPTIONS = 3e-3
-SAME_ASSUMPTIONS_BLOCKED = 6e-3
+SAME_ASSUMPTIONS = 1e-3
+SAME_ASSUMPTIONS_BLOCKED = 2e-3
 
 
 def pupil_comparison(lens_id, k) -> dict:

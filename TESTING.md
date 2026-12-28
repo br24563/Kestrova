@@ -260,7 +260,7 @@ in the cross terms. Of the 776 s, 60 % in the estimate: a compensator that
 centres something adds fields.
 
 **Huygens sum** on the axis at three wavelengths, medians of five runs: the MTF
-takes 3.6 s and the PSF 5.7 s (9 s for the MTF on one thread), with 80 MB of
+takes about 4 s and the PSF 7 s (16 s for the MTF on one thread), with 80 MB of
 memory. The MTF from the pupil takes 0.3 s. The most blurred image in the corpus
 that it accepts takes about 30 s. The two outer fields of this lens are too
 blurred for it.

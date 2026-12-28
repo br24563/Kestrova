@@ -440,7 +440,7 @@ At NA 0.93 more points do not help: there its equal strengths are what is wrong.
 
 ### Against Kestrova's own MTF from the pupil
 
-Every field of every lens at its reference wavelength, up to the cutoff. The methods that work from the pupil assume that directions depend linearly on the place in the stop and that equal parts of the stop are equally bright in the image. With these two put into the Huygens sum it gives their MTF (threshold 0.003, or 0.006 against the FFT where rays are blocked), so they are all that makes the two differ.
+Every field of every lens at its reference wavelength, up to the cutoff. The methods that work from the pupil assume that directions depend linearly on the place in the stop and that equal parts of the stop are equally bright in the image. With these two put into the Huygens sum it gives their MTF (threshold 0.001, or 0.002 against the FFT where rays are blocked), so they are all that makes the two differ.
 
 | Lens | Fields compared | Difference of the MTFs | With the same assumptions | Not compared | |
 | --- | --- | --- | --- | --- | --- |

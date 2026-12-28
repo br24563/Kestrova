@@ -18,8 +18,8 @@ calculated at three points of every run of columns and stepped between them by
 complex products. The runs are short enough for what the quadratic leaves out
 to be below 3e-5 turns.
 
-Each row is summed by one thread, over the wavelets in their order, so the
-result is the same bit for bit on any number of threads. Without Numba NumPy
+Each row is summed by one thread, over the wavelets in a fixed order, so the
+result is the same bit for bit in every call and on any number of threads. Without Numba NumPy
 does the same steps, several times slower and equal to round-off.
 """
 
@@ -33,7 +33,8 @@ import numpy as np
 
 from ._fasttrace import _LOCK, AVAILABLE, numba
 
-#: Wavelets taken together: they fit in the processor's first cache.
+#: Wavelets taken together: they fit in the processor's first cache. A multiple
+#: of the kernel's eight partial sums.
 _BLOCK = 512
 
 _CACHE = not getattr(sys, "frozen", False) or (
@@ -90,11 +91,33 @@ def _sum_impl(P, s, t, w, k, length, x, y, c, run, out_r, out_i):
                     sr[j] = grow * math.cos(slope + bend)
                     si[j] = grow * math.sin(slope + bend)
                     qr[j], qi[j] = math.cos(2.0 * bend), math.sin(2.0 * bend)
+                # what is left of the block adds nothing
+                full = count + (-count) % 8
+                for j in range(count, full):
+                    ar[j] = ai[j] = sr[j] = si[j] = qr[j] = qi[j] = 0.0
                 for m in range(first, last):
-                    real = imaginary = 0.0
-                    for j in range(count):
-                        real += ar[j]
-                        imaginary += ai[j]
+                    r0 = r1 = r2 = r3 = r4 = r5 = r6 = r7 = 0.0
+                    i0 = i1 = i2 = i3 = i4 = i5 = i6 = i7 = 0.0
+                    for j in range(0, full, 8):
+                        r0 += ar[j]
+                        r1 += ar[j + 1]
+                        r2 += ar[j + 2]
+                        r3 += ar[j + 3]
+                        r4 += ar[j + 4]
+                        r5 += ar[j + 5]
+                        r6 += ar[j + 6]
+                        r7 += ar[j + 7]
+                        i0 += ai[j]
+                        i1 += ai[j + 1]
+                        i2 += ai[j + 2]
+                        i3 += ai[j + 3]
+                        i4 += ai[j + 4]
+                        i5 += ai[j + 5]
+                        i6 += ai[j + 6]
+                        i7 += ai[j + 7]
+                    real = ((r0 + r1) + (r2 + r3)) + ((r4 + r5) + (r6 + r7))
+                    imaginary = ((i0 + i1) + (i2 + i3)) + ((i4 + i5) + (i6 + i7))
+                    for j in range(full):
                         a = ar[j] * sr[j] - ai[j] * si[j]
                         ai[j] = ar[j] * si[j] + ai[j] * sr[j]
                         ar[j] = a
@@ -108,9 +131,11 @@ def _sum_impl(P, s, t, w, k, length, x, y, c, run, out_r, out_i):
 if AVAILABLE:  # pragma: no branch
     _phase = numba.njit(cache=_CACHE, inline="always")(_phase_impl)
     _sag = numba.njit(cache=_CACHE)(_sag_impl)
-    # fastmath lets the sums over the wavelets of a block use vector
-    # instructions; every row runs the same code on whatever thread
-    _sum = numba.njit(parallel=True, cache=_CACHE, fastmath=True)(_sum_impl)
+    # Not fastmath: with it the compiler chooses the order of the sums, and at
+    # run time by where the arrays lie in memory, so that the last digits
+    # changed from call to call. The eight partial sums are written out instead,
+    # which vector instructions can add as they stand.
+    _sum = numba.njit(parallel=True, cache=_CACHE)(_sum_impl)
 
 
 def _sum_numpy(P, s, t, w, k, length, x, y, c, run) -> np.ndarray:
