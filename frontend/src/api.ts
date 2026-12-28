@@ -856,6 +856,42 @@ export async function analyzeMtfVsField(
   );
 }
 
+/** What every Huygens result says about its accuracy. */
+export interface HuygensQuality {
+  /** Estimate of the largest error (of the MTF, or of the PSF over its peak). */
+  error: number;
+  resolved: boolean;
+  /** In words: what limits the result. */
+  warnings: string[];
+  rays: number;
+  /** Angle of the chief ray to the image surface's normal. */
+  incidence_deg: number;
+}
+
+export interface HuygensMtf
+  extends Omit<MtfCurves, "method" | "resolved">, HuygensQuality {
+  method: "huygens";
+  /** How far the MTF calculated from the pupil lies from this one. */
+  pupil_method: {
+    method: MtfMethod;
+    resolved: boolean;
+    largest_difference: number;
+  } | null;
+}
+
+/** ``imageRadiusMm``: radius of a curved image surface, null for a flat one. */
+export async function analyzeHuygensMtf(
+  system: OpticalSystem,
+  field: number,
+  imageRadiusMm: number | null,
+): Promise<HuygensMtf> {
+  return postJson(
+    "/analyze/huygens-mtf",
+    { system, field, image_radius_mm: imageRadiusMm },
+    "compute the Huygens MTF",
+  );
+}
+
 // ---------------------------------------------------------------------------
 // PSF, encircled energy and field plots
 // ---------------------------------------------------------------------------
@@ -871,8 +907,9 @@ export interface FieldPsf {
   diffraction_limited_encircled: number[];
   radius_80_mm: number | null;
   airy_radius_mm: number;
-  strehl: { wavelength: number; strehl: number }[];
-  energy_total: number;
+  /** Null where the wavelength's chief ray cannot be traced. */
+  strehl: { wavelength: number; strehl: number | null }[];
+  energy_total?: number;
   window_mm?: number;
   /** The PSF is wider than the diffraction calculation's window. */
   exceeds_window?: boolean;
@@ -895,6 +932,23 @@ export async function analyzePsf(
   field: number,
 ): Promise<FieldPsf> {
   return postJson("/analyze/psf", { system, field }, "compute the PSF");
+}
+
+export interface HuygensPsf extends FieldPsf, HuygensQuality {
+  /** Highest value in the view against that of the same rays in step. */
+  peak_strehl: number;
+}
+
+export async function analyzeHuygensPsf(
+  system: OpticalSystem,
+  field: number,
+  imageRadiusMm: number | null,
+): Promise<HuygensPsf> {
+  return postJson(
+    "/analyze/huygens-psf",
+    { system, field, image_radius_mm: imageRadiusMm },
+    "compute the Huygens PSF",
+  );
 }
 
 type Directions<T> = { tangential: T; sagittal: T };

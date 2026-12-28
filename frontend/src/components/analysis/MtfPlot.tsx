@@ -4,25 +4,37 @@
  * frequency, and MTF across the field at chosen frequencies. "Hopkins"
  * integrates the pupil overlap directly; "FFT" autocorrelates the sampled
  * pupil. The two are independent checks. "Automatic" is Hopkins, or the FFT
- * where surfaces block some of the rays.
+ * where surfaces block some of the rays. "Huygens" transforms the PSF that the
+ * rays make on the image surface (the curves of one field only).
  */
 
 import { useState } from "react";
 import type { OpticalSystem, LengthUnit } from "../../types";
 import {
+  analyzeHuygensMtf,
   analyzeMtf,
   analyzeMtfVsField,
   analyzeThroughFocusMtf,
+  type HuygensMtf,
+  type MtfCurves,
   type MtfMethod,
 } from "../../api";
 import { LinePlot, type PlotSeries } from "./LinePlot";
 import { ExportButton } from "../ExportButton";
+import { HuygensNotes, ImageRadiusInput, WHEN_HUYGENS } from "./Huygens";
 import { useAnalysis } from "./useAnalysis";
 
 interface MtfPlotProps {
   system: OpticalSystem;
   displayUnit: LengthUnit;
 }
+
+const METHOD_NAMES = {
+  auto: "Automatic",
+  fft: "FFT",
+  hopkins: "Hopkins",
+  huygens: "Huygens",
+};
 
 const COLORS = ["#2563eb", "#16a34a", "#dc2626", "#9333ea", "#ea580c"];
 
@@ -42,7 +54,10 @@ export function parseFrequencies(text: string): number[] {
 
 export function MtfPlot({ system }: MtfPlotProps) {
   const [field, setField] = useState(0);
-  const [method, setMethod] = useState<MtfMethod>("auto");
+  const [chosen, setChosen] = useState<MtfMethod | "huygens">("auto");
+  const [imageRadius, setImageRadius] = useState<number | null>(null);
+  // through focus and across the field work from the pupil
+  const method: MtfMethod = chosen === "huygens" ? "auto" : chosen;
   const [focusFreq, setFocusFreq] = useState("50");
   const [fieldFreqs, setFieldFreqs] = useState("10, 30, 50");
   const nFields = fieldCount(system);
@@ -50,9 +65,12 @@ export function MtfPlot({ system }: MtfPlotProps) {
   const focusNu = Number(focusFreq) > 0 ? Number(focusFreq) : 50;
   const freqs = parseFrequencies(fieldFreqs);
 
-  const curves = useAnalysis(
-    () => analyzeMtf(system, f, method),
-    [system, f, method],
+  const curves = useAnalysis<MtfCurves | HuygensMtf>(
+    () =>
+      chosen === "huygens"
+        ? analyzeHuygensMtf(system, f, imageRadius)
+        : analyzeMtf(system, f, chosen),
+    [system, f, chosen, imageRadius],
   );
   const focus = useAnalysis(
     () => analyzeThroughFocusMtf(system, focusNu, f, method),
@@ -63,6 +81,7 @@ export function MtfPlot({ system }: MtfPlotProps) {
     [system, method, freqs.join(",")],
   );
 
+  const huygens = curves.data?.method === "huygens" ? curves.data : null;
   const curveSeries: PlotSeries[] = curves.data
     ? [
         {
@@ -156,20 +175,22 @@ export function MtfPlot({ system }: MtfPlotProps) {
         </label>
         <label
           className="flex items-center gap-1 text-gray-600"
-          title="Hopkins: direct integration over the pupil overlap (more precise, but slow where surfaces block rays). FFT: autocorrelation of the sampled pupil. Automatic: Hopkins, or the FFT where surfaces block rays."
+          title={`Hopkins: direct integration over the pupil overlap (more precise, but slow where surfaces block rays). FFT: autocorrelation of the sampled pupil. Automatic: Hopkins, or the FFT where surfaces block rays. ${WHEN_HUYGENS}`}
         >
           Method
           <select
             aria-label="MTF method"
-            value={method}
-            onChange={(e) => setMethod(e.target.value as MtfMethod)}
+            value={chosen}
+            onChange={(e) => setChosen(e.target.value as MtfMethod | "huygens")}
             className="border border-gray-200 rounded px-1 py-0.5"
           >
             <option value="auto">Automatic</option>
             <option value="fft">FFT</option>
             <option value="hopkins">Hopkins</option>
+            <option value="huygens">Huygens</option>
           </select>
         </label>
+        {chosen === "huygens" && <ImageRadiusInput onChange={setImageRadius} />}
       </div>
 
       <section>
@@ -184,8 +205,8 @@ export function MtfPlot({ system }: MtfPlotProps) {
                 data-testid="mtf-method"
               >
                 {" "}
-                ({curves.data.method === "fft" ? "FFT" : "Hopkins"}
-                {curves.data.resolved === false && (
+                ({METHOD_NAMES[curves.data.method]}
+                {!huygens && curves.data.resolved === false && (
                   <span className="text-amber-600">
                     ; the wavefront is too steep for an accurate MTF
                   </span>
@@ -207,6 +228,13 @@ export function MtfPlot({ system }: MtfPlotProps) {
             yLabel="MTF"
             yDomain={[0, 1]}
           />
+        )}
+        {huygens && (
+          <HuygensNotes data={huygens}>
+            {huygens.pupil_method &&
+              ` The ${METHOD_NAMES[huygens.pupil_method.method]} MTF differs by up to ${huygens.pupil_method.largest_difference.toFixed(3)}.`}{" "}
+            Through focus and across the field are calculated from the pupil.
+          </HuygensNotes>
         )}
       </section>
 

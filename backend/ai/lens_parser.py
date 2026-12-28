@@ -184,7 +184,7 @@ class LensCommandParser:
             )
             return [
                 HuygensCommand(
-                    field=int(at.group(1)) if at else None,
+                    field=max(int(at.group(1)) - 1, 0) if at else None,
                     frequency=float(nu.group(1)) if nu else None,
                 )
             ]

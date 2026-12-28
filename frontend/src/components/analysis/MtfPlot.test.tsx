@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+  cleanup,
+  fireEvent,
+} from "@testing-library/react";
 import { MtfPlot, fieldCount, parseFrequencies } from "./MtfPlot";
 import type { OpticalSystem } from "../../types";
 
@@ -41,6 +47,68 @@ describe("MtfPlot helpers", () => {
   it("parses a frequency list", () => {
     expect(parseFrequencies("10, 30 50")).toEqual([10, 30, 50]);
     expect(parseFrequencies("abc, -5, 0, 20")).toEqual([20]);
+  });
+});
+
+describe("MtfPlot by the Huygens sum", () => {
+  it("asks for one field's curves and says how good they are", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const url = String(input);
+        if (!url.includes("huygens"))
+          return new Response("{}", { status: 500 });
+        const body = {
+          field: 0,
+          method: "huygens",
+          resolved: false,
+          error: 0.0123,
+          warnings: ["The MTF is only good to about 0.012"],
+          rays: 5000,
+          incidence_deg: 24.26,
+          frequency_cyc_per_mm: [0, 100],
+          tangential: [1, 0.3],
+          sagittal: [1, 0.35],
+          diffraction_limit: [1, 0.4],
+          cutoff_cyc_per_mm: 250,
+          pupil_method: {
+            method: "fft",
+            resolved: true,
+            largest_difference: 0.0471,
+          },
+        };
+        return { ok: true, status: 200, json: async () => body } as Response;
+      });
+    render(<MtfPlot system={system} displayUnit="mm" />);
+    fireEvent.change(screen.getByLabelText("MTF method"), {
+      target: { value: "huygens" },
+    });
+    await waitFor(() => screen.getByTestId("huygens-notes"));
+    expect(screen.getByTestId("mtf-method").textContent).toContain("Huygens");
+    const notes = screen.getByTestId("huygens-notes").textContent;
+    expect(notes).toContain("only good to about 0.012");
+    expect(notes).toContain("Estimated error 0.01");
+    expect(notes).toContain("24.3°");
+    expect(notes).toContain("FFT MTF differs by up to 0.047");
+    const sent = () =>
+      fetchMock.mock.calls
+        .filter((c) => String(c[0]).endsWith("/analyze/huygens-mtf"))
+        .map((c) => JSON.parse(String(c[1]?.body)).image_radius_mm);
+    expect(sent()).toEqual([null]);
+    // a curved image surface: sent when Enter is pressed, and only a number
+    const radius = screen.getByLabelText("Image surface radius");
+    fireEvent.change(radius, { target: { value: "-45x" } });
+    fireEvent.keyDown(radius, { key: "Enter" });
+    expect(radius.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(radius, { target: { value: "-45" } });
+    fireEvent.keyDown(radius, { key: "Enter" });
+    await waitFor(() => expect(sent()).toEqual([null, -45]));
+    // the other two plots stay with the pupil's method
+    const others = fetchMock.mock.calls.filter(
+      (c) => !String(c[0]).includes("huygens"),
+    );
+    for (const [, init] of others)
+      expect(JSON.parse(String(init?.body)).method).toBe("auto");
   });
 });
 

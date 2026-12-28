@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+  cleanup,
+  fireEvent,
+} from "@testing-library/react";
 import { PsfPlot, psfShade } from "./PsfPlot";
 import { FieldPlotsPanel } from "./FieldPlotsPanel";
 import type { OpticalSystem } from "../../types";
@@ -38,6 +44,48 @@ describe("psfShade", () => {
     expect(psfShade(1e-2, true)).toBe(128); // halfway through 4 decades
     expect(psfShade(1e-5, true)).toBe(0);
     expect(psfShade(-1, false)).toBe(0);
+  });
+});
+
+describe("PsfPlot by the Huygens sum", () => {
+  it("shows its peak, its warnings and a missing Strehl ratio", async () => {
+    const fetchMock = mockFetch({
+      field: 0,
+      method: "huygens",
+      axis_mm: [-0.01, 0, 0.01],
+      psf: [
+        [0, 0.1, 0],
+        [0.1, 1, 0.1],
+        [0, 0.1, 0],
+      ],
+      centroid_mm: [0, 0],
+      radius_mm: [0, 0.01],
+      encircled: [0, 0.9],
+      ensquared: [0, 0.93],
+      diffraction_limited_encircled: [0, 0.9],
+      radius_80_mm: null,
+      airy_radius_mm: 0.0036,
+      strehl: [{ wavelength: 550e-9, strehl: null }],
+      peak_strehl: 0.8764,
+      resolved: true,
+      error: 1e-6,
+      warnings: ["The chief ray cannot be traced"],
+      rays: 4000,
+      incidence_deg: 0,
+    });
+    render(<PsfPlot system={system} displayUnit="mm" />);
+    fireEvent.change(screen.getByLabelText("PSF method"), {
+      target: { value: "huygens" },
+    });
+    await waitFor(() => screen.getByTestId("huygens-notes"));
+    const last = fetchMock.mock.calls[fetchMock.mock.calls.length - 1];
+    expect(String(last[0])).toContain("/analyze/huygens-psf");
+    expect(JSON.parse(String(last[1]?.body)).image_radius_mm).toBeNull();
+    expect(screen.getByTestId("psf-stats").textContent).toContain("0.876");
+    const notes = screen.getByTestId("huygens-notes").textContent;
+    expect(notes).toContain("chief ray cannot be traced");
+    expect(notes).toContain("below 0.0001");
+    expect(notes).not.toContain("°");
   });
 });
 

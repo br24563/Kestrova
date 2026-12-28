@@ -390,7 +390,7 @@ def _huygens(system, command: HuygensCommand) -> tuple[dict, str, list[str]]:
 
     count = len(resolve_fields(system)[1])
     if command.field is not None and command.field >= count:
-        raise ValueError(f"There is no field {command.field}: they are 0 to {count - 1}")
+        raise ValueError(f"The lens has {count} fields, so no field {command.field + 1}")
     chosen = range(count) if command.field is None else [command.field]
     rows, parts, warnings, last = [], [], [], None
     frequency = command.frequency
@@ -403,7 +403,7 @@ def _huygens(system, command: HuygensCommand) -> tuple[dict, str, list[str]]:
             psf = huygens_psf(system, k)
         except ValueError as e:
             last = e
-            warnings.append(f"Field {k}: {e}.")
+            warnings.append(f"Field {k + 1}: {e}.")
             continue
         other = mtf["pupil_method"]
         row = {
@@ -419,12 +419,12 @@ def _huygens(system, command: HuygensCommand) -> tuple[dict, str, list[str]]:
         }
         rows.append(row)
         parts.append(
-            f"field {k}: MTF {row['mtf_tangential']:.3f} tangential and "
+            f"field {k + 1}: MTF {row['mtf_tangential']:.3f} tangential and "
             f"{row['mtf_sagittal']:.3f} sagittal at {frequency:g} cycles/mm, "
             f"peak {row['peak_strehl']:.3f} of a perfect image's"
         )
         notes = dict.fromkeys([*mtf["warnings"], *psf["warnings"]])
-        warnings += [f"Field {k}: {w}." for w in notes]
+        warnings += [f"Field {k + 1}: {w}." for w in notes]
     if not rows and last is not None:
         raise last
     return {"fields": rows}, "Huygens sum, " + "; ".join(parts) + ".", warnings

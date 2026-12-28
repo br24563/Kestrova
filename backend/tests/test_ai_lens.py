@@ -79,7 +79,7 @@ def test_huygens_reports_strehl_and_mtf():
     assert "20 cycles/mm" in out["message"] and "Huygens" in out["message"]
     every = run(lens, C.HuygensCommand())
     assert len(every["result"]["fields"]) > 1
-    with pytest.raises(ValueError, match="no field 9"):
+    with pytest.raises(ValueError, match="no field 10"):
         run(lens, C.HuygensCommand(field=9))
     # far too wide an image: said in words, not an empty answer
     lens.entrance_pupil_diameter = 0.03
@@ -279,7 +279,7 @@ def ctx():
         ("footprints of all fields at the stop", {"action": "footprint", "surface": 2}),
         ("beam footprint at L2 front", {"action": "footprint", "surface": 2}),
         ("footprint on the image", {"action": "footprint", "surface": 6}),
-        ("huygens MTF of field 1 at 50 lp/mm", {"action": "huygens", "field": 1, "frequency": 50.0}),
+        ("huygens MTF of field 1 at 50 lp/mm", {"action": "huygens", "field": 0, "frequency": 50.0}),
         ("show the Huygens PSF", {"action": "huygens"}),
         (
             "Set thickness of surface 2 to 5 mm",
