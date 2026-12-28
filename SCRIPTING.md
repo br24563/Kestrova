@@ -46,6 +46,8 @@ print(lens.efl * 1e3, "mm, F/", lens.f_number)
 | `lens.spot_rms(field)`, `lens.wavefront_rms(field)` | RMS spot radius (m) and RMS wavefront (waves) at a field. With no field: the edge field. |
 | `lens.fields()` | Per field: chief ray, distortion, polychromatic spot, vignetting. |
 | `lens.mtf(field, frequencies)` | Polychromatic diffraction MTF, tangential and sagittal, in cycles/mm. |
+| `lens.huygens_mtf(field, frequencies=None, image_radius_mm=None)` | The MTF from the Huygens sum on the image surface, for tilted or curved image surfaces and fast lenses, with an estimate of its error, warnings, and its difference from `lens.mtf`. |
+| `lens.huygens_psf(field, image_size=65, half_width_mm=None, image_radius_mm=None)` | The PSF from the same sum, with encircled energy and Strehl ratios. |
 | `lens.line_spread(field, points=None, half_width_mm=None)` | Line and edge spread, tangential and sagittal (mm and 1/mm), with the diffraction limit. |
 | `lens.distortion_grid(points=11, reference="paraxial")` | Image of a square grid against the ideal one, with the largest distortion. |
 | `lens.footprint(surface, fields=None, wavelengths=None)` | Where the beams meet a surface (m), and where rays are lost. |

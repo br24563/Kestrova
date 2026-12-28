@@ -115,6 +115,31 @@ largest field of 90 degrees or more), `ftheta_distortion` (object at infinity:
 (y − fθ)/fθ), `lateral_colour_mm` (chief-ray offset of each wavelength from
 the reference, real rays) and `relative_illumination` with `cos4`.
 
+#### POST /api/analyze/huygens-mtf
+
+`{ "system", "field": 0, "frequencies_mm": null, "image_radius_mm": null }` →
+the wavelength-weighted MTF from the Huygens sum on the image surface:
+`frequency_cyc_per_mm` (measured in that surface), `tangential`, `sagittal`,
+`diffraction_limit` and `cutoff_cyc_per_mm` as from `/api/analyze/mtf`.
+`error` estimates the largest error of the curves, and `resolved` is false where
+it is over 0.005. `warnings` says in words what limits the result.
+`pupil_method` is null or `{ "method", "resolved", "largest_difference" }`: how
+far the MTF of `/api/analyze/mtf` lies from this one. `incidence_deg` is the
+chief ray's angle to the image surface's normal, `exit_pupil_distance_mm` null
+for a telecentric lens, `pupil_passed` the share of the pupil whose rays arrive;
+`rays`, `rings`, `grid_points`, `grid_pitch_mm` and `light_beyond_grid` say how
+it was sampled. `image_radius_mm` curves the image surface. An image too wide
+for the sum, an afocal lens or a field without light is a 400 with the reason.
+
+#### POST /api/analyze/huygens-psf
+
+`{ "system", "field": 0, "image_size": 65, "half_width_mm": null,
+"image_radius_mm": null }` → the same keys as `/api/analyze/psf` (but
+`energy_total` and `exceeds_window`) from the Huygens sum, with `peak_strehl`
+(the highest value in the view against that of the same rays in step), `error`
+(as a share of the peak), `resolved`, `warnings` and the sampling as above. A
+`strehl` is null where that wavelength's chief ray cannot be traced.
+
 #### POST /api/analyze/line-spread
 
 `{ "system", "field": 0, "points": null, "half_width_mm": null,

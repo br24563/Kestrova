@@ -62,7 +62,8 @@
 │                mirrors, stops, aspheres, ...)                                  │
 │ raytrace.py    the sequential engine: Sequence, paraxial first order, exact    │
 │                3D tracing with ray aiming, OPD     (_fasttrace.py: Numba kernel)│
-│ analyses       fields, mtf_analysis, image_quality, seidel, merit,             │
+│ analyses       fields, mtf_analysis, huygens (_fastwaves.py: Numba kernel),    │
+│                image_quality, seidel, merit,                                   │
 │                polarization_trace, environment, ghost_trace, beam_lens,        │
 │                imaging, lens_layout                                            │
 │ design         lens_optimize, global_lens, glass_expert, tolerancing           │

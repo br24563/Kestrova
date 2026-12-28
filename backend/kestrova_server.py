@@ -66,11 +66,12 @@ def numba_cache_dir() -> "str | None":
 
 
 def _warm_up() -> None:
-    """Load the compiled ray-trace kernels while the window opens."""
+    """Load the compiled kernels while the window opens."""
     try:
-        from optics import _fasttrace
+        from optics import _fasttrace, _fastwaves
 
         _fasttrace.warm_up()
+        _fastwaves.warm_up()
     except Exception as e:  # never fatal: the first trace compiles instead
         print(f"warm-up skipped: {e}", flush=True)
 

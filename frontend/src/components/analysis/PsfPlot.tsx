@@ -2,12 +2,19 @@
  * Wavelength-weighted diffraction PSF of a field point (image, linear or
  * logarithmic), with encircled and ensquared energy against the
  * diffraction-limited encircled energy, the 80 % energy radius and the
- * Strehl ratio at each wavelength.
+ * Strehl ratio at each wavelength. By FFT from the pupil, or by the Huygens
+ * sum on the image surface itself.
  */
 
 import { useEffect, useRef, useState } from "react";
 import type { OpticalSystem, LengthUnit } from "../../types";
-import { analyzePsf } from "../../api";
+import {
+  analyzeHuygensPsf,
+  analyzePsf,
+  type FieldPsf,
+  type HuygensPsf,
+} from "../../api";
+import { HuygensNotes, ImageRadiusInput, WHEN_HUYGENS } from "./Huygens";
 import { LinePlot } from "./LinePlot";
 import { ExportButton } from "../ExportButton";
 import { useAnalysis } from "./useAnalysis";
@@ -61,12 +68,18 @@ function PsfImage({ psf, log }: { psf: number[][]; log: boolean }) {
 export function PsfPlot({ system }: PsfPlotProps) {
   const [field, setField] = useState(0);
   const [log, setLog] = useState(true);
+  const [method, setMethod] = useState<"fft" | "huygens">("fft");
+  const [imageRadius, setImageRadius] = useState<number | null>(null);
   const nFields = fieldCount(system);
   const f = Math.min(field, nFields - 1);
-  const { data, error, loading } = useAnalysis(
-    () => analyzePsf(system, f),
-    [system, f],
+  const { data, error, loading } = useAnalysis<FieldPsf | HuygensPsf>(
+    () =>
+      method === "huygens"
+        ? analyzeHuygensPsf(system, f, imageRadius)
+        : analyzePsf(system, f),
+    [system, f, method, imageRadius],
   );
+  const huygens = data && "peak_strehl" in data ? data : null;
   const um = (mm: number) => mm * 1e3;
   const half = data ? um(data.axis_mm[data.axis_mm.length - 1]) : 0;
 
@@ -91,6 +104,22 @@ export function PsfPlot({ system }: PsfPlotProps) {
             ))}
           </select>
         </label>
+        <label
+          className="flex items-center gap-1 text-gray-600"
+          title={`FFT: from the wavefront in the pupil. ${WHEN_HUYGENS}`}
+        >
+          Method
+          <select
+            aria-label="PSF method"
+            value={method}
+            onChange={(e) => setMethod(e.target.value as "fft" | "huygens")}
+            className="border border-gray-200 rounded px-1 py-0.5"
+          >
+            <option value="fft">FFT</option>
+            <option value="huygens">Huygens</option>
+          </select>
+        </label>
+        {method === "huygens" && <ImageRadiusInput onChange={setImageRadius} />}
         <label className="flex items-center gap-1 text-gray-600">
           <input
             type="checkbox"
@@ -106,7 +135,10 @@ export function PsfPlot({ system }: PsfPlotProps) {
           {error}
         </p>
       )}
-      {loading && !data && <p className="text-gray-400">Computing...</p>}
+      {loading && (!data || method === "huygens") && (
+        <p className="text-gray-400">Computing...</p>
+      )}
+      {huygens && <HuygensNotes data={huygens} />}
       {data?.exceeds_window && (
         <p className="text-amber-700" data-testid="psf-window-warning">
           This image is aberration-limited: its blur is wider than the
@@ -145,9 +177,19 @@ export function PsfPlot({ system }: PsfPlotProps) {
                   <td className="pr-3 text-gray-600">
                     Strehl at {(s.wavelength * 1e9).toFixed(1)} nm
                   </td>
-                  <td className="font-mono">{s.strehl.toFixed(3)}</td>
+                  <td className="font-mono">{s.strehl?.toFixed(3) ?? "—"}</td>
                 </tr>
               ))}
+              {huygens && (
+                <tr>
+                  <td className="pr-3 text-gray-600">
+                    Peak against a perfect image
+                  </td>
+                  <td className="font-mono">
+                    {huygens.peak_strehl.toFixed(3)}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

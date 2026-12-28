@@ -6,6 +6,22 @@ All notable changes to this project will be documented in this file.
 
 Project files are now **format 3**; 0.7.1 and earlier do not open them.
 
+### Added (Huygens PSF and MTF)
+
+- **Huygens PSF and MTF**: the wavelets of the rays are added up on the image
+  surface itself, tilted or curved as it may be, at any aperture and field and
+  for off-axis exit pupils. In the PSF and MTF tabs choose the method
+  **Huygens**; in scripts `lens.huygens_psf` and `lens.huygens_mtf`; in the API
+  `/api/analyze/huygens-psf` and `/api/analyze/huygens-mtf`; the assistant
+  understands "huygens mtf of field 1 at 50 lp/mm".
+- Sampling is automatic. Every result has an estimate of its error, says in words
+  what limits it, and tells how far the MTF calculated from the pupil is off.
+- Checked against closed forms up to NA 0.98 and against Optiland (VALIDATION.md).
+  [OPTICS.md](OPTICS.md#huygens-psf-and-mtf) defines what is summed and when to
+  prefer it.
+- Limits: the light is scalar; very blurred images are refused; it is not yet a
+  merit target or a tolerance metric. Results of the other methods are unchanged.
+
 ### Changed (speed of tolerancing)
 
 - Tolerancing an MTF takes less time: with 97 tolerances on a 19-surface

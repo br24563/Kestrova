@@ -167,6 +167,13 @@ polychromatic MTF.
 distortion grids and the line spreads of the same lenses with Optiland's
 (`tests/references/plots`).
 
+`test_reference_huygens.py` compares the Huygens PSF and MTF with Optiland's on
+14 cases: slow and fast, on and off the axis, three wavelengths, tilted and
+curved image surfaces and the three-mirror anastigmat
+(`tests/references/huygens`, from `tools/reference_huygens.py`, which runs for
+about half an hour). Where the two programs define the PSF differently a closed
+form says which is right.
+
 `test_reference_tolerances.py` compares the MTF of two lenses, and of a zoom
 lens at three positions with the same errors at each, with manufacturing
 errors one at a time and all at once with the focus free (for the zoom lens
@@ -252,6 +259,12 @@ estimate for 20,000 builds, a fifth in tracing the MTF at every limit, an eighth
 in the cross terms. Of the 776 s, 60 % in the estimate: a compensator that
 centres something adds fields.
 
+**Huygens sum** on the axis at three wavelengths, medians of five runs: the MTF
+takes about 4 s and the PSF 7 s (16 s for the MTF on one thread), with 80 MB of
+memory. The MTF from the pupil takes 0.3 s. The most blurred image in the corpus
+that it accepts takes about 30 s. The two outer fields of this lens are too
+blurred for it.
+
 To time another computer, close other programs, then from `backend/`:
 
 ```bash
@@ -314,6 +327,7 @@ eigenvectors (LAPACK) by which the cross terms are summed up in few wavefronts.
 | Public Python API | The list of public names; no public call takes or returns the component model; the lens-data calls against the lensmaker's equation, the two-lens formulas and the engine's own values; every removed name names its replacement | `test_public_api` |
 | Compiled trace | The Numba kernel, its ray aiming and the merit against the NumPy trace, ray by ray; serial and parallel runs identical, also of whole optimizations, global searches and tolerance runs | `test_fasttrace`, `test_fasttrace_parallel`, `test_serial_parallel`, `test_global_lens` |
 | Image orientation, lateral colour | The PSF's centroid and the OTF's phase against where the rays land, both ways up; the polychromatic MTF of two colours a closed-form distance apart; the MTF against the transform of the PSF; the chief rays' colour offsets against Optiland | `test_image_orientation`, `test_reference_wavefront` |
+| Huygens PSF and MTF | Closed forms: the focus of a paraboloid to NA 0.985 and of an ellipsoid between near points, annular, rectangular and elliptical pupils, defocus, tilted and curved image surfaces, a Fresnel number of 10; the pupil methods' MTF on every field of the corpus once their two approximations are put into the sum; Optiland's rays and summation kernel; the compiled sum against the plain formula and on any number of threads; the error estimate against the error | `test_huygens`, `test_reference_huygens` |
 | Line spread | The Struve-function closed form of a perfect lens; its transform against the MTF, also on real lenses; the PSF summed across the line; two colours a known distance apart; the half circle of a defocused lens for the spread of rays | `test_line_spread`, `test_reference_plots` |
 | Footprint | The circles of a perfect lens by similar triangles, the common area of beam and aperture, a tilted plane, a ball that rays miss or are totally reflected in; every ray accounted for | `test_footprint`, `test_reference_plots` |
 | Distortion grid | None for a perfect lens, and tanθ/θ − 1 against f·θ; a tilted plate's displacements; the distortion curve's values on the grid | `test_distortion_grid`, `test_reference_plots` |

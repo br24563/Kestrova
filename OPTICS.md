@@ -395,6 +395,102 @@ then scans +-4 lambda N'^2 about the highest point, following the peak if it
 lands on an edge. For a corrected lens this reduces to +-4 lambda N'^2
 about the image plane.
 
+### Huygens PSF and MTF
+
+`optics/huygens.py` adds up the wavelets of the traced rays on the image
+surface itself. The PSF and MTF above work from the pupil and make two
+approximations that this one does not: that a ray's direction in the image
+depends linearly on its place in the stop, and that equal parts of the stop
+are equally bright in the image.
+
+**What is summed.** Ray j lands at P, travels along the unit vector s, has the
+optical path L there and starts its wavelet where it leaves the exit pupil, at
+E = P − s/k. At a point r of the image surface
+
+    U(r) = Σ w / (k|r − E|) · exp(2πi [L + n(|r − E| − 1/k)] / λ),
+
+n the index of the image space: the Kirchhoff integral over the exit pupil. For
+a telecentric lens k = 0 and the wavelets are plane waves, exp(2πi [L + n s·(r −
+P)]/λ): the Debye integral. That is also the limit for any lens whose exit
+pupil is far away for its blur, so 1/k rarely matters.
+
+- **Exit pupil.** The chief rays of neighbouring fields run through the centre
+  of the exit pupil, so k is by how much they turn over how far they move on
+  the image, both across the ray. That holds off the axis and for tilted
+  surfaces, where paraxial data do not. Off the axis a lens images its stop at
+  two distances, as it does an object; the sum uses their mean, and the other
+  end enters the error estimate.
+- **Weights.** w = √(dE/dp · dΩ/dp) dp, for the light dE that enters through the
+  part dp of the stop and the solid angle dΩ it fills in the image space, seen
+  from the image. dE is the area of the incoming wave for an object at infinity,
+  and the projected solid angle (cosθ dΩ, a Lambertian object) for a near one.
+  Both derivatives come from neighbouring rays. For a lens that obeys the sine
+  condition w = dp/√cosθ, the aplanatic factor of Richards and Wolf; for a
+  paraboloid the amplitude per solid angle is 2/(1 + cosθ).
+- **No other obliquity factor.** The intensity is |U|², the energy density of
+  the scalar field, not the flux through the surface (which has another cosθ).
+- **Blocked rays** have no wavelet; vignetting factors limit the pupil as
+  elsewhere. Coatings and absorption are not included.
+
+**Sampling the pupil** is Gaussian quadrature: rings at the Gauss-Legendre
+nodes of r², evenly spaced spokes. About 0.65 rings per turn of the phase
+across the pupil, plus 8, are enough for round-off. Where a surface blocks rays, the
+ends of the open part are found by bisection along every spoke and the nodes
+lie between them. The PSF at 33 × 33 points is then calculated with a quarter
+more rings, and the sampling refined until it changes by less than 1e-4.
+
+**The image grid** lies on the image surface, in the plane that touches it
+where the reference wavelength's chief ray lands (the origin), with the image
+surface's own x and y axes. On a tilted image surface these run in the tilted
+plane. For a curved one (the option `image_radius_mm`, positive with its centre
+on the +z side; a lens has a flat image surface) they are turned with the
+surface, and the points lie on the sphere. All distances and frequencies are
+measured in that plane.
+
+**Normalisation.** Each wavelength's PSF is divided by its whole light, which
+the rays give without a grid (Parseval: λ²/n² Σ dE/cosθ, θ to the surface's
+normal), and weighted. All wavelengths share one grid, so lateral colour is in
+it. The Strehl ratio is the intensity at the wavelength's own chief-ray point
+over (Σw)², that of the same rays all in step. `peak_strehl` is the same for the
+highest point of the polychromatic PSF.
+
+**The MTF** is the Fourier transform of the PSF along the tangential and
+sagittal directions of the other methods. The grid has 1.1 (ν_c + ν) points per
+unit length, ν_c the highest frequency the ray directions allow and ν the
+highest one asked for, so what the grid folds back lands beyond ν. It reaches 24
+Airy radii further than any ray and ends in a smooth taper. The light outside it
+is known, because the total is, and is put back as light that falls off as the
+cube of the distance in the directions of the outermost light on the grid. Left
+out, as other programs do, it costs 0.02 of the MTF on 128 points.
+
+**Error estimate.** `error` is the largest change of the curves with more rays,
+with three quarters of the grid, with the light outside sent evenly in every
+direction, and with the exit pupil at its other distance. Over 0.005 (for a PSF,
+of its peak) `resolved` is false and a warning says so. An image too wide for
+the sum, from about fifty periods of its finest detail or a hundred Airy radii,
+is refused with a message, as are afocal lenses and fields without light. If the
+chief ray cannot be traced, positions are from the middle of the light, with a
+warning.
+
+**When to use it.** The pupil methods are exact enough for slow lenses with an
+image surface square to the light. Prefer the Huygens sum
+
+- for a tilted image surface: their scale is off by up to NA·tan(tilt)/2;
+- for a fast lens: with a paraboloid they are off by 0.02 of the MTF at NA 0.5
+  and 0.2 at NA 0.9;
+- off the axis of wide-angle lenses and with strong pupil aberration.
+
+The result includes the largest difference from the pupil's MTF, so nothing has
+to be guessed. Through focus, across the field, in optimization and in
+tolerancing the MTF is still the pupil's.
+
+**Scalar.** Light is treated as one component of the field. A vectorial
+calculation (Richards and Wolf, for a lens that obeys the sine condition) makes
+the spot of unpolarized light wider at half maximum by 1 % at NA 0.3, 3 % at 0.5,
+6 % at 0.7 and 13 % at 0.9; for linearly polarized light, along the
+polarization, by 2, 6, 14 and 32 %. From about NA 0.5 on, treat the last digits
+accordingly.
+
 ### Tolerancing
 
 `optics/tolerancing.py` tolerances a prescription the way Code V's TOR
@@ -1112,6 +1208,12 @@ or more) in parallel, with identical results. The transverse merit aims
 and traces all the fields of a wavelength in one batch. Without Numba, or
 with `OPTICS_NO_NUMBA=1`, everything uses NumPy and gives the same results
 to round-off.
+
+The Huygens sum has a kernel of its own (`optics/_fastwaves.py`). Along a row of
+the image the phase of a wavelet is stepped by complex products, from three
+exact values in every run of points. Each row is summed by one thread, so the
+result does not depend on their number. Rays are traced and wavelets added in
+blocks, which keeps the memory at about a hundred megabytes at most.
 
 Surface slopes are analytic for every type:
 

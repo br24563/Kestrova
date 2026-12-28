@@ -222,8 +222,8 @@ tolerance means the lens fails at that limit; use a smaller one.
 | Ray Fan | Transverse ray errors, tangential and sagittal, per field |
 | OPD | Optical path difference fans |
 | Field Curvature | Tangential and sagittal focus against field |
-| MTF | Polychromatic diffraction MTF (Hopkins or FFT, chosen automatically by default), against frequency, through focus and across the field |
-| PSF | Diffraction PSF and encircled energy |
+| MTF | Polychromatic diffraction MTF (Hopkins or FFT, chosen automatically by default), against frequency, through focus and across the field. Method Huygens: see below |
+| PSF | Diffraction PSF and encircled energy, by FFT or Huygens |
 | Line Spread | Tangential and sagittal line spread against the diffraction limit, with the width at half maximum, and the edge spread |
 | Distortion & Colour | Distortion, F-theta distortion, lateral colour and relative illumination against field, and the distortion grid: the image of a square grid (blue) against the ideal one (grey), to scale or exaggerated |
 | Polarization | Transmittance, diattenuation and retardance over the pupil, and transmittance per wavelength (Fresnel losses and coatings) |
@@ -235,6 +235,15 @@ tolerance means the lens fails at that limit; use a smaller one.
 | Report | The design report (prescription, first order, fields, MTF, line spread, distortion grid, footprints, Seidel, tolerance budget, drawings) as PDF or HTML |
 | Drawings | ISO 10110 drawings of every glass element, with codes you can fill in (surface imperfections, bubbles, ...) |
 | Script | A Python console with the scripting API on the editor's lens (Ctrl+Enter runs; see [SCRIPTING.md](./SCRIPTING.md)) |
+
+**Huygens or not?** The default methods calculate the PSF and MTF from the
+pupil. That is fast, and right for most lenses. Choose **Huygens** in the MTF or
+PSF tab when the image surface is tilted (a coordinate break before the image),
+when it is curved (type its radius in **Image radius**), or when the lens is
+faster than about F/2.5 (NA 0.2). It adds up the light on the image surface
+itself and takes one to some tens of seconds. Below the plot it says how
+accurate it is and how far the other method is off: if that is less than you
+care about, use the faster one. If the image is too blurred for it, it says so.
 
 Analyses that need the lens data (Lens Layout, Footprint, Environment, Report,
 Drawings, Script) ask for a lens when there is none.
@@ -295,8 +304,9 @@ Editor. It:
 - marks variables and optimizes ("vary radius of surface 1", "optimize
   holding focal length 50 mm at f/4");
 - analyses, explains and diagnoses the lens ("analyze", "explain",
-  "what's wrong"), and says how the beams fill a surface ("footprint on
-  surface 2");
+  "what's wrong"), says how the beams fill a surface ("footprint on
+  surface 2") and adds up the light on the image surface ("huygens mtf of
+  field 1 at 50 lp/mm");
 - designs a starting system ("design a 5x imaging system at 532 nm with
   a 10 mm aperture"), which replaces the lens.
 

@@ -126,6 +126,22 @@ class FootprintCommand(BaseModel):
     )
 
 
+class HuygensCommand(BaseModel):
+    """
+    The Huygens PSF and MTF: the rays' wavelets added up on the image surface.
+    For tilted image surfaces and fast lenses, where the methods that work from
+    the pupil are approximate.
+    """
+
+    action: Literal["huygens"] = "huygens"
+    field: Optional[int] = Field(
+        None, ge=0, description="Field number, from 0 (None: every field)"
+    )
+    frequency: Optional[float] = Field(
+        None, gt=0, description="cycles/mm of the MTF (None: half the cutoff)"
+    )
+
+
 class VariableRef(BaseModel):
     surface: int = Field(..., ge=0)
     parameter: str
@@ -200,6 +216,7 @@ LensCommand = Annotated[
         SetSystemCommand,
         AnalyzeCommand,
         FootprintCommand,
+        HuygensCommand,
         OptimizeCommand,
         ExplainCommand,
         DiagnoseCommand,

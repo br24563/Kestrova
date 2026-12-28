@@ -68,9 +68,9 @@ a = Analysis(
         "numba.cuda",
         "scipy.io.matlab.tests",
     ],
-    # the compiled ray trace's kernels are cached on disk keyed on their
-    # source file, so that module ships as source (see optics/_fasttrace.py)
-    module_collection_mode={"optics._fasttrace": "py"},
+    # the compiled kernels are cached on disk keyed on their source files, so
+    # those modules ship as source (see optics/_fasttrace.py)
+    module_collection_mode={"optics._fasttrace": "py", "optics._fastwaves": "py"},
 )
 pyz = PYZ(a.pure)
 exe = EXE(
