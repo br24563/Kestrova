@@ -396,10 +396,12 @@ B4 is a check, made alongside.
   `backend/` ("compiled"), and record it and the CPU in TESTING.md.
   **Open:** tolerancing an MTF is slow, 2 to 13 minutes on that lens and
   laptop, and an MTF target makes an evaluation 20 times as long. Neither is a
-  matter of derivatives (Decision 12). In tolerancing most of the time goes
-  into evaluating the estimate for 20,000 builds, whose tables of phases are
-  much finer than needed for most lenses; in optimization, into tracing the
-  pupil and fitting the wavefront anew at each evaluation.
+  matter of derivatives (Decision 12). In tolerancing a third to 60 % of the
+  time goes into the estimate for 20,000 random builds. It works out each
+  build's wavefront polynomials and from them the phases at up to 9,216 points
+  of the pupil; tabulating the phases that each error adds, once, would leave
+  one smaller product of the two. In optimization nearly half goes into the
+  overlap integral of the MTF and a third into tracing rays (TESTING.md).
 
 _Done when_ each item is validated against the Phase A references or a
 closed form. Phase A plus Phase B is 1.0.

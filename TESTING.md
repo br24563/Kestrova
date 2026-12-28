@@ -202,7 +202,7 @@ with `--targets` its cost with ray, Zernike and MTF targets in the merit.
 
 ## Timings
 
-Measured on 27 December 2026 on a laptop: Core i7-1255U (10 cores, 12
+Measured on 27 and 28 December 2026 on a laptop: Core i7-1255U (10 cores, 12
 threads), Windows 11, balanced power plan, on mains power, Python 3.14, NumPy
 2.5, Numba 0.68. Other programs used 0.3 cores (median; at most 1.2). Such a
 laptop runs up to twice as slow when other programs use two or three cores.
@@ -214,18 +214,21 @@ work of late December:
 
 | | Now | Before |
 |---|---|---|
-| All threads (the default) | 4.4 s | 4.3 s |
-| One thread | 4.0 s | 3.9 s |
-| First run ever, which compiles the trace (about 20 s) | 27 s | 26 s |
-| Without Numba | 285 s | 275 s |
+| All threads (the default) | 4.4 s | 4.4 s |
+| One thread | 3.9 s | 3.9 s |
+| The whole program with nothing compiled yet, which takes about 20 s | 27 s | 26 s |
+| Without Numba (one run) | 285 s | 275 s |
 
-The figures for one thread are of six runs. On this laptop more threads do not
-help this lens: most of the time is spent outside the trace. Both versions take
-the same steps to the same lens, bit for bit.
+On this laptop more threads do not help this lens: most of the time is spent
+outside the trace. Both versions take the same steps to the same lens, bit for
+bit.
 
 With four targets added to the merit, an evaluation takes 14 ms with none, 24 ms
 with ray targets, 22 ms with Zernike terms and 280 ms with MTF targets. An
 optimization as long as the one above then takes about 90 s with MTF targets.
+Of that, 45 % goes into the overlap integral of the pupils, 30 % into tracing
+rays and 20 % into the FFT that replaces the integral where a wavefront is hard
+to fit.
 
 **Tolerancing** with the 97 default tolerances, cross terms, 20,000 estimated
 builds, and up to six processes. "Before" is b972a09, without the change of the
