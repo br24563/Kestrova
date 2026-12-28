@@ -42,13 +42,13 @@ import math
 import sys
 import warnings
 from importlib.metadata import version
+from pathlib import Path
 
 import numpy as np
 
-# run as a script, so tools/ is on the path
-from compact_json import dumps, input_digest
-from reference_wavefront import INPUTS, ROOT, load, set_aiming, trace
-
+# The tests import CASES from here. Run as a script it finds the other tools
+# beside it, which each function imports for itself.
+ROOT = Path(__file__).resolve().parents[1] / "tests" / "references"
 OUT = ROOT / "huygens"
 RAYS = 301
 POINTS = 25
@@ -184,6 +184,7 @@ def surface_of(lens) -> tuple:
 def of_optic(case: dict) -> dict:
     from optiland.geometries import StandardGeometry
     from optiland.psf.huygens_fresnel import ScalarHuygensPSF
+    from reference_wavefront import INPUTS, load, set_aiming, trace
 
     if "paraboloid" in case:
         lens, waves = paraboloid(case["paraboloid"])
@@ -364,6 +365,9 @@ def of_tilts(case: dict) -> dict:
 
 
 def main() -> None:
+    from compact_json import dumps, input_digest
+    from reference_wavefront import INPUTS
+
     warnings.simplefilter("ignore")
     OUT.mkdir(parents=True, exist_ok=True)
     designs = json.loads((INPUTS / "design.json").read_text(encoding="utf-8"))

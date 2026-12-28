@@ -117,12 +117,15 @@ _CHECK_POINTS = 33
 #: Airy radii from the outermost ray to where the grid's taper begins, and
 #: from there to its end.
 _MARGIN = (10.0, 14.0)
+#: Turns of the phase, between the two distances at which a lens images its stop,
+#: from which their effect is worked out.
+_PUPIL_PHASE = 0.01
 #: Blur over the distance of the exit pupil from which there is a warning.
 _IN_PUPIL = 0.1
 
 _TOO_WIDE = (
     "The image is too wide for a Huygens sum: aberrations spread it over "
-    "hundreds of diffraction rings. The spot diagram and the MTF calculated "
+    "a hundred diffraction rings or more. The spot diagram and the MTF calculated "
     "from the pupil describe it"
 )
 
@@ -199,6 +202,7 @@ class Wavelets:
     curvature: float  # k, 1 / the distance of the exit pupil (1/m)
     passed: float  # share of the pupil whose rays arrive
     folded: float  # share whose directions run against the others'
+    rings: int
 
     @property
     def _light_here(self) -> np.ndarray:
@@ -255,6 +259,7 @@ class Beam:
         self._ellipse = pp.vignetted_pupil(field.vignetting)
         self._clear: Optional[bool] = None
         self._curvature: Optional[float] = None
+        self.other_curvature = 0.0
         self._smooth: Any = None  # not looked for yet
 
     def _pupil(self, x, y) -> tuple:
@@ -298,10 +303,12 @@ class Beam:
         pupil, so a ray that lands dP further on has turned by dP times this.
         """
         if self._curvature is None:
-            self._curvature = self._measured_curvature()
+            self._curvature, self.other_curvature = self._measured_curvature()
         return self._curvature
 
-    def _measured_curvature(self) -> float:
+    def _measured_curvature(self) -> tuple:
+        """(the curvature, that of the direction in which it differs most): off
+        the axis a lens images its stop at two distances, as it does an object."""
         system, seq, fo, f = self.system, self.seq, self.fo, self.field
         if not seq.object_height:  # on the axis only: any height will do
             height = 1e-3 * abs(seq.surfaces[0].z - seq.object_z)
@@ -309,26 +316,28 @@ class Beam:
             system = system.model_copy(update={"object": place})
             seq = rt.build_sequence(system, self.wavelength)
             fo = rt.first_order(system, seq=seq)
-        turn = moved = 0.0
-        for dx, dy in ((_STEP, 0.0), (0.0, _STEP)):
-            try:
-                (p1, d1, _), (p0, d0, _) = (
-                    rt.chief_reference(
-                        system, f.hx + side * dx, f.hy + side * dy, seq, fo
-                    )
-                    for side in (1.0, -1.0)
-                )
-            except ValueError:
-                continue
-            along = d1 + d0
-            along /= np.linalg.norm(along)
-            dP, dd = p1 - p0, d1 - d0
-            dP, dd = dP - along * (dP @ along), dd - along * (dd @ along)
-            turn, moved = turn + float(dd @ dP), moved + float(dP @ dP)
-        if moved > 0:
-            return turn / moved
-        away = (self.seq.image_z - self.fo.exit_pupil_z) * self.seq.image_direction
-        return 1.0 / away if math.isfinite(away) and away else 0.0
+        try:
+            pairs = [
+                [
+                    rt.chief_reference(system, f.hx + dx, f.hy + dy, seq, fo)[:2]
+                    for dx, dy in ((side * x, side * y) for side in (1.0, -1.0))
+                ]
+                for x, y in ((_STEP, 0.0), (0.0, _STEP))
+            ]
+        except ValueError:
+            away = (self.seq.image_z - self.fo.exit_pupil_z) * self.seq.image_direction
+            k = 1.0 / away if math.isfinite(away) and away else 0.0
+            return k, k
+        along = np.sum([d for pair in pairs for _, d in pair], axis=0)
+        # two unit vectors across the chief ray
+        across = np.linalg.svd(along[None, :])[2][1:]
+        moved, turned = (
+            np.array([across @ (hi[i] - lo[i]) for hi, lo in pairs]).T for i in (0, 1)
+        )
+        k = float(np.sum(moved * turned) / np.sum(moved**2))
+        each = turned @ np.linalg.inv(moved)
+        ends = np.linalg.eigvalsh(0.5 * (each + each.T))
+        return k, float(max(ends, key=lambda e: abs(e - k)))
 
     # -- the pupil's quadrature ----------------------------------------------
 
@@ -516,6 +525,7 @@ class Beam:
             curvature=self.curvature,
             passed=float(w.sum()),
             folded=float(np.sum(w[solid * turned < 0])),
+            rings=rings,
         )
 
 
@@ -610,6 +620,18 @@ class _Image:
         steps = np.arange(-half, half + 1) / samples
         return self.centre[0] + steps, self.centre[1] + steps, inner, outer
 
+    def affordable(self, samples: float) -> bool:
+        """Whether a grid with ``samples`` points per meter can be calculated."""
+        outer = self.reach + sum(_MARGIN) * self.airy
+        points = 2 * math.ceil(outer * samples) + 1
+        work = 4.0 * self.first_rings(outer) ** 2 * points**2
+        return points <= _MOST_POINTS and work <= _MOST_WORK
+
+    def first_rings(self, far: float) -> int:
+        """Pupil rings to try first for points up to ``far`` from the centre."""
+        turns = self.finest * (far + self.reach)
+        return _RINGS[0] + math.ceil(_RINGS[1] * turns)
+
     def waves(self, far: float, points: int) -> tuple:
         """
         (wavelets by wavelength, rings, largest and mean change of the PSF with
@@ -630,8 +652,7 @@ class _Image:
                 raise ValueError("No rays reach the image for this field")
             return waves, self.psf(waves, x, y)
 
-        turns = self.finest * (far + self.reach)
-        rings = _RINGS[0] + math.ceil(_RINGS[1] * turns)
+        rings = self.first_rings(far)
         if 4.0 * rings**2 * points**2 > _MOST_WORK:
             raise ValueError(_TOO_WIDE)
         waves, before = sample(rings)
@@ -657,6 +678,23 @@ class _Image:
         for w, share in zip(waves, self.shares):
             total += share / w.total * w.intensity(self.patch, x, y)
         return total
+
+    def other_pupil(self, waves: list, x, y) -> Optional[np.ndarray]:
+        """The PSF with the exit pupil at the other distance at which the lens
+        images its stop, or None if that cannot matter."""
+        reach = self.reach + self.airy
+        phase = max(
+            reach**2 * w.n / w.wavelength * abs(b.other_curvature - b.curvature) / 2.0
+            for w, b in zip(waves, self.beams)
+        )
+        if phase < _PUPIL_PHASE:
+            return None
+        moved = []
+        for w, beam in zip(waves, self.beams):
+            other = Beam(beam.system, beam.field, beam.wavelength)
+            other._curvature, other._clear = beam.other_curvature, beam.clear
+            moved.append(other.wavelets(self.patch, w.rings))
+        return self.psf(moved, x, y)
 
     def ideal_peak(self, waves: list) -> float:
         """The PSF where every wavelet arrives in step."""
@@ -782,10 +820,10 @@ def huygens_mtf(
     which works from the pupil, at the same frequencies.
 
     ``error`` is an estimate of the largest error of the curves: how much more
-    rays, a smaller image area and the directions of the light outside it change
-    them. ``resolved`` is false, with a
-    warning, where it is over 0.005. An image too wide to be calculated raises
-    ValueError.
+    rays, a smaller image area, the directions of the light outside it and, where
+    the lens images its stop at two distances, the other one change them.
+    ``resolved`` is false, with a warning, where it is over 0.005. An image too
+    wide to be calculated raises ValueError.
     """
     image = _Image.of(system, index, image_radius_mm)
     field = image.reference.field
@@ -802,6 +840,7 @@ def huygens_mtf(
     waves, rings, _, error = image.waves(outer, len(x))
     psf = image.psf(waves, x, y)
     angles = (field.azimuth, field.azimuth + 0.5 * math.pi)
+    other = image.other_pupil(waves, x, y)
     curves = []
     for angle in angles:
         value, beyond, doubt = _transform(
@@ -811,11 +850,17 @@ def huygens_mtf(
             x, y, psf, image.centre, f, angle, 0.75 * inner, 0.75 * outer
         )
         error = max(error, doubt, float(np.abs(value - less).max(initial=0.0)))
+        if other is not None:
+            moved, _, _ = _transform(
+                x, y, other, image.centre, f, angle, inner, outer
+            )
+            error = max(error, float(np.abs(value - moved).max(initial=0.0)))
         curves.append(np.minimum(np.abs(value), 1.0))
     if error > _ACCEPTED:
         image.warnings.append(
-            f"The MTF is only good to about {error:.2g}: it still changes with "
-            "the number of rays or the size of the image area"
+            f"The MTF is only good to about {error:.2g}: that much it changes with "
+            "the number of rays, the size of the image area or the place taken for "
+            "the exit pupil"
         )
     limit = np.zeros(f.size)
     for beam, share in zip(image.beams, image.shares):
@@ -863,8 +908,9 @@ def _difference(beam: Beam, f, curves) -> Optional[dict]:
 # PSF
 # ---------------------------------------------------------------------------
 
-#: Samples per period of the finest detail where the PSF is interpolated.
-_FINE = 4.4
+#: Samples per period of the finest detail where the PSF is interpolated for the
+#: energies: fewer for wide images, which hold their light in many periods.
+_FINE = (4.4, 3.2, 2.4)
 
 
 def huygens_psf(
@@ -888,7 +934,8 @@ def huygens_psf(
     chief-ray point against that of the same rays all in step (as for the
     other PSF); ``peak_strehl`` the highest value of the polychromatic PSF in
     the view against the same. ``error`` is the largest change of the PSF with
-    more rays, as a share of its peak; over 0.005 ``resolved`` is false and
+    more rays or, where the lens images its stop at two distances, with the other
+    one, as a share of its peak; over 0.005 ``resolved`` is false and
     there is a warning. An image too wide to be calculated raises ValueError.
     """
     if half_width_mm is not None and not half_width_mm > 0:
@@ -897,7 +944,10 @@ def huygens_psf(
         raise ValueError("The PSF needs two points or more along an axis")
     image = _Image.of(system, index, image_radius_mm)
     centre = image.centre
-    x, y, _, outer = image.grid(_FINE * image.finest)
+    samples = next(
+        (n for n in _FINE if image.affordable(n * image.finest)), _FINE[-1]
+    )
+    x, y, _, outer = image.grid(samples * image.finest)
     half = None if half_width_mm is None else half_width_mm * 1e-3
     far = outer
     if half is not None:  # the corners of the view, from the centroid
@@ -914,11 +964,14 @@ def huygens_psf(
     axis = np.linspace(-half, half, int(image_size))
     shown = image.psf(waves, axis, axis)
     peak = float(shown.max())
+    other = image.other_pupil(waves, axis, axis)
+    if other is not None:
+        change = max(change, float(np.abs(shown - other).max()))
     error = change / peak if peak > 0 else 0.0
     if error > _ACCEPTED:
         image.warnings.append(
-            f"The PSF is only good to about {error:.2g} of its peak: it still "
-            "changes with the number of rays"
+            f"The PSF is only good to about {error:.2g} of its peak: that much it "
+            "changes with the number of rays or the place taken for the exit pupil"
         )
     r = np.linspace(0.0, half, int(energy_points))
     encircled = energies.encircled(r)

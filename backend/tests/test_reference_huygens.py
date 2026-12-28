@@ -32,11 +32,14 @@ from tools.reference_inputs import design_lenses
 RESULTS = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in OUT.glob("*.json")}
 DESIGNS = dict(design_lenses())
 
-#: Largest differences allowed, as shares of the PSF's peak: of the PSF with
-#: equal strengths from Optiland's own, and of Kestrova's from the weighted one.
-#: Optiland's square grid of rays has a ragged edge, 301 across.
-EQUAL = 3e-3
-WEIGHTED = 3e-3
+#: Largest differences allowed, as shares of a perfect image's peak. Optiland's
+#: square grid of rays has a ragged edge, 301 across.
+SAME = 4e-4
+#: Kestrova starts every wavelet the same distance before the image, Optiland on
+#: a sphere about the chief ray's point. The two differ where the blur is not
+#: small beside that distance, 0.93 mm for this lens of 1 mm focal length; with
+#: the sphere put into Kestrova's sum 1.4e-4 is left.
+NEAR_PUPIL = {"microscope-edge": 1.2e-3}
 
 
 def lens_system(name):
@@ -61,62 +64,72 @@ def field_of(name, system):
 
 
 def compare(name: str) -> dict:
-    """The largest differences from Optiland's PSFs over the wavelengths, as
-    shares of the peak: "own" and "weighted" as above, and "definition",
-    Optiland's own from Kestrova's; and the largest distance of the chief rays'
-    points (mm)."""
+    """
+    The largest differences from Optiland's PSFs over the grid and the
+    wavelengths, as shares of a perfect image's peak: "weighted" and "own" as
+    above, with the exit pupil at Optiland's distance (its own PSF puts one that
+    lies beyond the image as far before it); "as_is", Optiland's own
+    from what huygens_psf gives; and "pupil", how much of that is the distance of
+    the exit pupil. "peak" is the lowest peak of the wavelengths, "chief_mm" the
+    largest distance between the chief rays' points.
+    """
     case, theirs = CASES[name], RESULTS[name]
     system = lens_system(name)
     tracing, field = field_of(name, system)
     radius = case.get("radius")
     reference = H.Beam(tracing, field, system.analysis_settings.wavelength)
     patch = H._patch(reference.seq, *reference.chief(), radius and radius * 1e-3)
-    half = theirs["half_mm"] * 1e-3
-    axis = np.linspace(-half, half, theirs["points"])
-    out = {"chief_mm": 0.0, "own": None, "definition": None, "weighted": 0.0}
+    axis = np.linspace(-1, 1, theirs["points"]) * theirs["half_mm"] * 1e-3
+    seq = reference.seq
+
+    def values(v):
+        if not radius:
+            return v.intensity(patch, axis, axis) / v.ideal_peak
+        # Optiland's points are even in the surface's own axes, not in the
+        # touching plane: one by one
+        at = np.array(theirs["centre"]) * 1e-3
+        X, Y = np.meshgrid(at[0] + axis, at[1] + axis)
+        c = 1e3 / radius
+        Z = c * (X**2 + Y**2) / (1 + np.sqrt(1 - c * c * (X**2 + Y**2)))
+        world = seq.image_origin + np.stack([X, Y, Z], -1) @ seq.image_rotation.T
+        local = (world - patch.origin) @ patch.axes
+        rows = [[v.intensity(patch, p[:1], p[1:2])[0, 0] for p in row] for row in local]
+        return np.array(rows) / v.ideal_peak
+
+    out: dict = dict.fromkeys(("weighted", "own", "as_is", "pupil", "chief_mm"), 0.0)
+    out["peak"] = 1.0
     for w in theirs["waves"]:
         beam = H.Beam(tracing, field, w["wavelength_um"] * 1e-6)
-        waves = beam.wavelets(patch, 90)
-        assert waves.passed == pytest.approx(1, abs=1e-9)
-        point = (beam.chief()[0] - beam.seq.image_origin) @ beam.seq.image_rotation
-        if not radius:
-            off = np.abs(point[:2] * 1e3 - w["chief"]).max()
-            out["chief_mm"] = max(out["chief_mm"], float(off))
-        equal = np.outer(*np.ones((2, 1)))  # one strength, by share of the stop
-        equal = np.full(waves.weight.size, float(equal[0, 0])) * beam.nodes(90)[2]
-        flat = replace(waves, weight=equal)
+        as_is = beam.wavelets(patch, 90)
+        assert as_is.passed == pytest.approx(1, abs=1e-9)
 
-        def values(v):
-            if not radius:
-                return v.intensity(patch, axis, axis) / v.ideal_peak
-            # Optiland's points are even in the surface's own axes, not in the
-            # touching plane: one by one
-            at = np.array(theirs["centre"]) * 1e-3
-            X, Y = np.meshgrid(at[0] + axis, at[1] + axis)
-            c = 1e3 / radius
-            Z = c * (X**2 + Y**2) / (1 + np.sqrt(1 - c * c * (X**2 + Y**2)))
-            seq = beam.seq
-            world = seq.image_origin + np.stack([X, Y, Z], -1) @ seq.image_rotation.T
-            local = (world - patch.origin) @ patch.axes
-            return np.array(
-                [[v.intensity(patch, p[:1], p[1:2])[0, 0] for p in row] for row in local]
-            ) / v.ideal_peak
+        def with_pupil(distance_mm):
+            other = H.Beam(tracing, field, beam.wavelength)
+            other._curvature = 1e3 / distance_mm
+            return other.wavelets(patch, 90)
 
-        mine = values(waves)
-        peak = mine.max()
-        out["weighted"] = max(
-            out["weighted"], float(np.abs(mine - w["weighted"]).max() / peak)
-        )
-        if w["own"] is None:
-            continue
-        # Optiland's 1 is the axis's perfect peak, at the axis's distance
         R = w["exit_pupil_mm"]
-        height = math.hypot(*w["chief"])
-        own = np.array(w["own"]) * (R * R) / (R * R - height**2)
-        plain = values(flat)
-        for key, a in (("own", plain), ("definition", mine)):
-            worst = float(np.abs(a - own).max() / own.max())
-            out[key] = max(out[key] or 0.0, worst)
+        same = with_pupil(R)
+        if not radius:
+            point = (beam.chief()[0] - seq.image_origin) @ seq.image_rotation
+            off = float(np.abs(point[:2] * 1e3 - w["chief"]).max())
+            out["chief_mm"] = max(out["chief_mm"], off)
+        mine, moved = values(as_is), values(same)
+        pairs = {"weighted": (moved, w["weighted"]), "pupil": (moved, mine)}
+        if w["own"] is not None:
+            # Optiland's 1 is the axis's perfect peak, at the axis's distance
+            height = math.hypot(*w["chief"])
+            axial = math.sqrt(R * R - height**2)
+            if radius:  # the chief ray ends on the curved surface
+                axial -= radius - math.copysign(math.sqrt(radius**2 - height**2), radius)
+            own = np.array(w["own"]) * R * R / axial**2
+            equal = replace(with_pupil(abs(R)), weight=beam.nodes(90)[2])
+            pairs |= {"own": (values(equal), own), "as_is": (mine, own)}
+        for key, (a, b) in pairs.items():
+            out[key] = max(out[key], float(np.abs(np.subtract(a, b)).max()))
+        out["peak"] = min(out["peak"], float(mine.max()))
+    if theirs["waves"][0]["own"] is None:
+        out["own"] = out["as_is"] = None
     return out
 
 
@@ -135,11 +148,13 @@ def test_every_case_has_results():
 def test_psf(name):
     r = compare(name)
     assert r["chief_mm"] < 1e-9
-    assert r["weighted"] < WEIGHTED
+    allowed = NEAR_PUPIL.get(name, SAME)
+    assert r["weighted"] < allowed
     if name == "anastigmat":  # Optiland's class cannot be used on it
         assert r["own"] is None
+        assert r["pupil"] < 1e-6  # both measure the distance from chief rays
     else:
-        assert r["own"] < EQUAL
+        assert r["own"] < allowed
 
 
 @pytest.mark.parametrize("name", ["paraboloid-slow", "paraboloid-fast"])
@@ -191,7 +206,6 @@ def test_mtf(name):
     """Optiland leaves out the light beyond its image area, so its MTF is too
     high; the error falls as the area grows and is not reported."""
     rows = mtf_comparison(name)
-    print(rows)
     assert [r["image_size"] for r in rows] == [128, 256, 512]
     differences = [r["difference"] for r in rows]
     if name != "paraboloid-fast":  # there the strengths differ as well

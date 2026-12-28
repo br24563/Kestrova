@@ -52,7 +52,7 @@ As of version 0.7.1 (December 2026). Details and citations are in the research r
 | Global search   | Sobol multi-start                                                                                                                                                            | Dedicated global searches                                                                              | Large  |
 | Tolerancing     | Wavefront-differential method, 15 types, RMS wavefront, MTF or any merit target, yield, all zoom positions together, cross terms                                                      | More tolerance types                                                                                   | Large  |
 | Image analysis  | FFT and Hopkins MTF, PSF, line spread, encircled energy, through-focus, field plots, distortion grid, footprint, Seidel                                                                                        | Full-field maps, fifth order                                  | Medium |
-| Physical optics | Polarization trace, coatings, paraxial Gaussian beam, scalar PSF                                                                                                             | Huygens and vector PSF, beam propagation, fiber coupling                                               | Large  |
+| Physical optics | Polarization trace, coatings, paraxial Gaussian beam, scalar PSF, Huygens PSF and MTF                                                                                                             | Vector PSF, beam propagation, fiber coupling                                               | Large  |
 | Manufacturing   | ISO 10110 drawings, STEP/IGES, report                                                                                                                                        | Test-plate fitting, cost, weight, cam curves, interferogram data                                       | Medium |
 | Interchange     | `.seq` reads and writes about 35 commands and the zoom table at full precision, private (PRV) glasses included; `.zmx` read first-class, written for configuration 1 only | Wider `.seq` and `.zmx` coverage                                                                       | Medium |
 | Project files   | Versioned JSON with a written schema and automatic upgrades (PROJECT_FORMAT.md)                                                                                              | Versioned, documented formats                                                                          | None   |
@@ -420,8 +420,11 @@ by what they ask for in GitHub Discussions (Decision 19).
   or saddle-point search; an advisor for where to place aspheres.
   Benchmark against published problems such as the monochromatic
   quartet.
-- **Physical optics.** Huygens PSF (including tilted image surfaces),
-  then vector PSF with apodization from coatings and polarization,
+- **Physical optics.** Huygens PSF and MTF, on tilted and curved image
+  surfaces too: **done** (December 2026), checked against closed forms and
+  Optiland (VALIDATION.md). Left: either as a merit target or a tolerance
+  metric, and images over about a hundred Airy radii wide.
+  Then vector PSF with apodization from coatings and polarization,
   diffraction beam propagation through the real lens, and fiber coupling
   from the traced wavefront.
 - **Tolerancing breadth.** Wedge, conic and asphere terms,

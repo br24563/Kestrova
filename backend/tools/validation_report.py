@@ -342,6 +342,163 @@ def plots_section() -> list[str]:
     return lines
 
 
+#: What each case of tools/reference_huygens.py is, for the table.
+HUYGENS_CASES = {
+    "paraboloid-slow": "paraboloid, NA 0.05",
+    "paraboloid-fast": "paraboloid, NA 0.93",
+    "refractor-axis": "US 4,190,324, axis",
+    "refractor-edge": "US 4,190,324, edge",
+    "projection-edge": "US 6,212,016 1b, edge",
+    "projection-tilted": "US 6,212,016 1b, axis, image tilted by 35 degrees",
+    "projection-curved": "US 6,212,016 1b, edge, image radius -45 mm",
+    "zoom-middle-edge": "US 8,154,801, middle zoom, edge",
+    "microscope-edge": "US 4,213,674, edge",
+    "fast-axis": "US 10,330,892, axis (19 surfaces, aspheres)",
+    "fast-tilted": "US 10,330,892, axis, image tilted by 40 degrees",
+    "fisheye-axis": "US 7,046,458, axis",
+    "phone-axis": "US 7,280,289, axis (aspheres)",
+    "anastigmat": "US 4,265,510, a corner (three tilted mirrors)",
+}
+
+
+def huygens_section() -> list[str]:
+    from tests.test_huygens import (
+        LENSES,
+        SAME_ASSUMPTIONS,
+        SAME_ASSUMPTIONS_BLOCKED,
+        pupil_comparison,
+    )
+    from tests.test_reference_huygens import (
+        CASES,
+        NEAR_PUPIL,
+        RESULTS,
+        SAME,
+        compare,
+        mtf_comparison,
+    )
+    from optics.fields import resolve_fields
+    from optics.lens_data import to_system
+
+    first = next(iter(RESULTS.values()))
+    lines = [
+        "## Huygens PSF and MTF against Optiland",
+        "",
+        f"The Huygens PSF of Optiland {first['version']} on {first['points']} x "
+        f"{first['points']} image points, from {first['rays']} x {first['rays']} rays, "
+        "at every wavelength of the design. All numbers are the largest difference "
+        "over the grid as a share of a perfect image's peak, whose own height the "
+        "column Peak gives (the lowest of the wavelengths). ray-optics has no Huygens "
+        "calculation.",
+        "",
+        "- **Same strengths:** Kestrova's sum against Optiland's summation kernel "
+        "over Optiland's own rays, with each ray as strong as OPTICS.md says, "
+        "measured on Optiland's rays.",
+        "- **Equal strengths:** Kestrova's sum with every ray equally strong, which is "
+        "Optiland's definition, against its Huygens PSF.",
+        "- **As they are:** what the two programs give a user.",
+        "",
+        f"The first two are the same calculation twice (threshold {SAME:g}); what is "
+        "left is the ragged edge of Optiland's square grid of rays. In US 4,213,674, "
+        "whose exit pupil is 0.93 mm from the image, it is also that Optiland starts "
+        "the wavelets on a sphere about the image point and Kestrova at one distance "
+        f"along the rays (threshold {NEAR_PUPIL['microscope-edge']:g}; 1.4e-4 with "
+        "that sphere in Kestrova's sum).",
+        "",
+        "| Case | Peak | Same strengths | Equal strengths | As they are | |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for name in CASES:
+        c = compare(name)
+        allowed = NEAR_PUPIL.get(name, SAME)
+        ok = max(c["weighted"], c["own"] or 0.0) < allowed and c["chief_mm"] < 1e-9
+        own, as_is = (
+            "no value" if c[k] is None else f"{c[k]:.1e}" for k in ("own", "as_is")
+        )
+        lines.append(
+            f"| {HUYGENS_CASES[name]} | {c['peak']:.2g} | {c['weighted']:.1e} | "
+            f"{own} | {as_is} | {'pass' if ok else 'FAIL'} |"
+        )
+    lines += [
+        "",
+        "Why the programs differ as they are:",
+        "",
+        "- Optiland gives every ray the same strength whatever the cone it stands for. "
+        "At the focus of a paraboloid of NA 0.93, a closed form, its PSF is 0.021 of "
+        "the peak off and Kestrova's less than 1e-6 "
+        "(test_who_is_right_at_a_large_aperture).",
+        "- It takes the wavelets from the side the light comes from even where the "
+        "exit pupil lies beyond the image (US 8,154,801), and its pupil is the paraxial "
+        "one; Kestrova measures the distance from the field's own chief rays.",
+        "- It has no Huygens PSF for the anastigmat: tilted curved surfaces have no "
+        "paraxial data there, which its reference sphere needs. Its rays and its "
+        "summation kernel, with the exit pupil measured from its own chief rays, give "
+        "the value compared.",
+        "",
+        "Its Huygens MTF is the transform of the PSF on N x N points, 128 unless asked "
+        "otherwise. The light outside them is missing from it, which it does not report: "
+        "",
+        "| Case | N | Difference | Optiland from the exact MTF | Kestrova from it | "
+        "Kestrova's own estimate |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for name, case in CASES.items():
+        for m in mtf_comparison(name) if case.get("mtf") else ():
+            exact = [
+                f"{m[k]:.1e}" if k in m else "not known" for k in ("optiland", "kestrova")
+            ]
+            lines.append(
+                f"| {HUYGENS_CASES[name]} | {m['image_size']} | {m['difference']:.1e} | "
+                f"{exact[0]} | {exact[1]} | {m['error']:.1e} |"
+            )
+    lines += [
+        "",
+        "At NA 0.93 more points do not help: there its equal strengths are what is "
+        "wrong.",
+        "",
+        "### Against Kestrova's own MTF from the pupil",
+        "",
+        "Every field of every lens at its reference wavelength, up to the cutoff. The "
+        "methods that work from the pupil assume that directions depend linearly on "
+        "the place in the stop and that equal parts of the stop are equally bright in "
+        "the image. With these two put into the Huygens sum it gives their MTF "
+        f"(threshold {SAME_ASSUMPTIONS:g}, or {SAME_ASSUMPTIONS_BLOCKED:g} against the "
+        "FFT where rays are blocked), so they are all that makes the two differ.",
+        "",
+        "| Lens | Fields compared | Difference of the MTFs | With the same "
+        "assumptions | Not compared | |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for lens_id, lens in LENSES.items():
+        count = len(resolve_fields(to_system(lens))[1])
+        rows = [pupil_comparison(lens_id, k) for k in range(count)]
+        found = [x for x in rows if "left_out" not in x]
+        left = [
+            f"field {k}: {x['left_out']}" for k, x in enumerate(rows) if "left_out" in x
+        ]
+        ok = all(
+            x["assumed"]
+            < (SAME_ASSUMPTIONS_BLOCKED if x["blocked"] else SAME_ASSUMPTIONS)
+            for x in found
+        )
+        worst = [
+            f"{max(x[key] for x in found):.1e}" if found else "-"
+            for key in ("difference", "assumed")
+        ]
+        lines.append(
+            f"| {lens_id} | {len(found)} of {count} | {worst[0]} | {worst[1]} | "
+            f"{'; '.join(left) or '-'} | {'pass' if ok else 'FAIL'} |"
+        )
+    return [
+        *lines,
+        "",
+        "Fields are numbered from 0, the axis. Too wide: the image covers some fifty "
+        "periods of its finest detail or more, too many for a Huygens sum, which says "
+        "so. No light: no ray of the field reaches the image. Unresolved: the wavefront "
+        "is too steep for the method that works from the pupil, by its own account.",
+        "",
+    ]
+
+
 def targets_section() -> list[str]:
     from tests.test_reference_targets import (
         MTF_ABS,
@@ -608,6 +765,13 @@ CLOSED_FORMS = [
     "beam footprints of a perfect lens by similar triangles and the common area of two "
     "circles (tests/test_footprint.py); a perfect lens's undistorted grid, and "
     "tan(theta)/theta - 1 against f-theta (tests/test_distortion_grid.py).",
+    "- Huygens PSF and MTF (tests/test_huygens.py): the Airy pattern, its energy and "
+    "MTF; the focus of a paraboloid up to NA 0.985 by direct integration of the scalar "
+    "field, and its MTF to NA 0.84 by the overlap of its spectrum; an ellipsoid between "
+    "two near points, NA 0.55; annular, rectangular and elliptical pupils; defocus, "
+    "slow (sinc^2, and exp(-(2 pi sigma)^2) while small) and at NA 0.84; the same "
+    "field cut by a tilted plane and by a sphere, with its MTF on the plane; a perfect "
+    "wave at a Fresnel number of 10, where the distance of the exit pupil matters.",
     "- Tilted and decentered surfaces (tests/test_tilted_surfaces.py): the place and "
     "direction of the image behind a 45 degree fold mirror; a mirror that deflects by "
     "twice its tilt; a decentered ideal lens; a sphere tilted about its center; the "
@@ -667,18 +831,18 @@ NOT_YET = [
     "",
     "- The glass catalog's dispersion against another program: both are given "
     "Kestrova's indices.",
-    "- The two-dimensional PSF on real designs (its line spread is compared above), "
-    "the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and "
+    "- The two-dimensional FFT PSF on real designs (its line spread and the Huygens "
+    "PSF are compared above), the MTF of a pupil that clear apertures cut, line spreads calculated from rays, and "
     "the statistics and yield of tolerancing are checked against closed forms and "
     "Kestrova's own consistency checks (TESTING.md), not yet against another program.",
-    "- The wavefront, MTF and tolerancing of tilted and decentered systems against "
-    "another program: Optiland has no paraxial data for tilted powered surfaces, which "
+    "- The wavefront, tolerancing and, but for the Huygens PSF above, the diffraction "
+    "analyses of tilted and decentered systems against another program: Optiland has no paraxial data for tilted powered surfaces, which "
     "its pupils and reference spheres need. Their rays and optical paths are compared "
     "above, and every analysis with the same system written with coordinate breaks. "
     "ray-optics' `.seq` reader fails on every file with a mirror; it is given these "
     "systems by its Python API.",
     "- The wavefront, MTF and spots of a field of 90 degrees or more against another "
-    "program: neither takes such a field. Its rays and optical paths, which they are "
+    "program, the Huygens PSF and MTF included: neither takes such a field. Its rays and optical paths, which they are "
     "computed from, are compared above.",
     "",
 ]
@@ -884,6 +1048,7 @@ def main() -> None:
     lines += targets_section() + python_targets_section()
     lines += tolerances_section()
     lines += plots_section()
+    lines += huygens_section()
     lines += CLOSED_FORMS + BY_HAND + NOT_YET
     OUT.write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote {OUT}")
