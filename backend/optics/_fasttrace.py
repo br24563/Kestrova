@@ -961,7 +961,9 @@ _LOCK = threading.Lock()
 if AVAILABLE:  # pragma: no branch
     # error_model "numpy": a division by zero gives inf or nan, as in the
     # NumPy trace, where the kernel does not guard it
-    _shape_sag_grad = numba.njit(cache=_CACHE, error_model="numpy")(
+    # inline: as a call within _sag_grad it made the trace of aspheres a third
+    # slower in the parallel kernels and half as fast in the serial ones
+    _shape_sag_grad = numba.njit(cache=_CACHE, error_model="numpy", inline="always")(
         _shape_sag_grad_impl
     )
     _sag_grad = numba.njit(cache=_CACHE, error_model="numpy")(_sag_grad_impl)

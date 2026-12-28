@@ -87,7 +87,8 @@ lens (16 radii, focal length held) in 43 s with the compiled trace,
 against 7.6 hours with the NumPy trace (Windows desktop, December 2026).
 After the start-plane fix and with compiled aiming and a parallel trace
 that uses every core, it takes 4.3 s on a laptop (Core i7-1255U, December
-2026); the desktop has not been timed again.
+2026; TESTING.md has the timings and their conditions). The desktop has not
+been timed again.
 
 ## Phase A: trust
 
@@ -386,12 +387,21 @@ B4 is a check, made alongside.
 - **B4. Speed: now a check.** The 19-surface aspheric lens was to optimize
   in 10 s or less (from 43 s) on the reference machine (an 8-core desktop,
   its CPU recorded in TESTING.md), with parallel results identical to
-  serial ones bit for bit. It takes 4.3 s on a laptop (Core i7-1255U).
-  Time the desktop, confirm that serial and parallel results are identical,
-  and close this item unless MTF targets or tolerancing prove slow. Then:
-  profile first, and move to analytic or automatic derivatives only if
-  derivatives dominate (Decision 12). CI checks only that the results are
-  identical, since its runners' timings vary.
+  serial ones bit for bit.
+  Serial and parallel results are identical: **done** (December 2026), for
+  optimization, global search and tolerancing (TESTING.md). CI checks it, and
+  no timings, since its runners' vary.
+  The lens takes 4.4 s on a laptop (Core i7-1255U). **Open:** time the desktop,
+  with nothing else running, by `python -m tools.benchmark_optimize` from
+  `backend/` ("compiled"), and record it and the CPU in TESTING.md.
+  **Open:** tolerancing an MTF is slow, 2 to 13 minutes on that lens and
+  laptop, and an MTF target makes an evaluation 20 times as long. Neither is a
+  matter of derivatives (Decision 12). In tolerancing a third to 60 % of the
+  time goes into the estimate for 20,000 random builds. It works out each
+  build's wavefront polynomials and from them the phases at up to 9,216 points
+  of the pupil; tabulating the phases that each error adds, once, would leave
+  one smaller product of the two. In optimization nearly half goes into the
+  overlap integral of the MTF and a third into tracing rays (TESTING.md).
 
 _Done when_ each item is validated against the Phase A references or a
 closed form. Phase A plus Phase B is 1.0.

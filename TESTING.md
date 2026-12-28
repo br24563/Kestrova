@@ -200,6 +200,87 @@ and for each release.
 corpus's long aspheric lens with the compiled and the NumPy traces, and
 with `--targets` its cost with ray, Zernike and MTF targets in the merit.
 
+## Timings
+
+Measured on 27 and 28 December 2026 on a laptop: Core i7-1255U (10 cores, 12
+threads), Windows 11, balanced power plan, on mains power, Python 3.14, NumPy
+2.5, Numba 0.68. Other programs used 0.3 cores (median; at most 1.2). Such a
+laptop runs up to twice as slow when other programs use two or three cores.
+The lens is the 19-surface aspheric one (us10330892-ex1).
+
+**Optimization**, 16 radii, 317 evaluations of the merit, medians of 12 runs in
+three processes, "before" being 2566ab4, the last commit before the B2 and B3
+work of late December:
+
+| | Now | Before |
+|---|---|---|
+| All threads (the default) | 4.4 s | 4.4 s |
+| One thread | 3.9 s | 3.9 s |
+| The whole program with nothing compiled yet, which takes about 20 s | 27 s | 26 s |
+| Without Numba (one run) | 285 s | 275 s |
+
+On this laptop more threads do not help this lens: most of the time is spent
+outside the trace. Both versions take the same steps to the same lens, bit for
+bit.
+
+With four targets added to the merit, an evaluation takes 14 ms with none, 24 ms
+with ray targets, 22 ms with Zernike terms and 280 ms with MTF targets. An
+optimization as long as the one above then takes about 90 s with MTF targets.
+Of that, 45 % goes into the overlap integral of the pupils, 30 % into tracing
+rays and 20 % into the FFT that replaces the integral where a wavefront is hard
+to fit.
+
+**Tolerancing** with the 97 default tolerances, cross terms, 20,000 estimated
+builds, and up to six processes. "Before" is b972a09, without the change of the
+matrix products described below. Means of two runs:
+
+| | Now | Before |
+|---|---|---|
+| RMS wavefront | 39 s | 39 s |
+| RMS wavefront, irregularity on every surface (133 tolerances) | 56 s | 65 s (one run) |
+| RMS wavefront, an element decentered as a compensator | 98 s | 116 s (one run) |
+| MTF at one field | 115 s | 153 s |
+| MTF at one field, the same compensator | 195 s | 253 s |
+| MTF at the worst of three fields | 213 s | 361 s |
+| MTF at the worst field, the same compensator | 776 s | 1065 s (one run) |
+| 100 traced builds, RMS wavefront | 18 s | 20 s (one run) |
+| 100 traced builds, MTF at one field | 65 s | 72 s (one run) |
+
+The rows marked "one run" were timed hours apart, and only the MTF ones among
+them can have changed. Where the time goes, of the 213 s: half in evaluating the
+estimate for 20,000 builds, a fifth in tracing the MTF at every limit, an eighth
+in the cross terms. Of the 776 s, 60 % in the estimate: a compensator that
+centres something adds fields.
+
+To time another computer, close other programs, then from `backend/`:
+
+```bash
+python -m tools.benchmark_optimize            # "compiled" is the figure to compare
+python -m tools.benchmark_optimize --targets
+```
+
+The first also times the NumPy trace, which takes about five minutes.
+
+## The same results however the work is shared out
+
+Serial and parallel runs give the same results bit for bit: Numba's threads
+against its serial kernels, and any number of processes in tolerancing and
+global search. `test_serial_parallel` checks it for five kinds of lens, and the
+tolerancing files for each metric, cross terms, zoom positions, irregularity and
+compensators. None of them sets `OPENBLAS_NUM_THREADS`: worker processes do
+linear algebra on one thread, the main one on many, and the setting would hide
+a difference between the two.
+
+The number of threads the linear algebra library itself uses, which depends on
+the computer, can change last digits. OpenBLAS rounds a matrix product
+otherwise when it shares it among threads. What worker processes compute was
+compared for 1, 2, 4 and 12 threads (850 comparisons on six lenses) and never
+differs. The estimate for an MTF, which only the main process works out, did by
+about 1e-8; its products are now done in blocks that OpenBLAS does not share.
+Without cross terms a run is then the same on any number of threads. With them
+about 2e-9 of an MTF and 1e-16 waves of an RMS wavefront remain, from the
+eigenvectors (LAPACK) by which the cross terms are summed up in few wavefronts.
+
 ## What is validated, and against what
 
 | Area | Reference | Tests |
@@ -231,7 +312,7 @@ with `--targets` its cost with ray, Zernike and MTF targets in the merit.
 | Drawings and reports | Edge thickness from the sphere sag, ISO 10110 CX/CC sense, tolerance codes | `test_scripting_reports` |
 | Script console | Isolation, time limit, and refusal of non-loopback clients, Host headers and Origins | `test_scripting_reports` |
 | Public Python API | The list of public names; no public call takes or returns the component model; the lens-data calls against the lensmaker's equation, the two-lens formulas and the engine's own values; every removed name names its replacement | `test_public_api` |
-| Compiled trace | The Numba kernel, its ray aiming and the merit against the NumPy trace, ray by ray; serial and parallel runs identical | `test_fasttrace`, `test_fasttrace_parallel` |
+| Compiled trace | The Numba kernel, its ray aiming and the merit against the NumPy trace, ray by ray; serial and parallel runs identical, also of whole optimizations, global searches and tolerance runs | `test_fasttrace`, `test_fasttrace_parallel`, `test_serial_parallel`, `test_global_lens` |
 | Image orientation, lateral colour | The PSF's centroid and the OTF's phase against where the rays land, both ways up; the polychromatic MTF of two colours a closed-form distance apart; the MTF against the transform of the PSF; the chief rays' colour offsets against Optiland | `test_image_orientation`, `test_reference_wavefront` |
 | Line spread | The Struve-function closed form of a perfect lens; its transform against the MTF, also on real lenses; the PSF summed across the line; two colours a known distance apart; the half circle of a defocused lens for the spread of rays | `test_line_spread`, `test_reference_plots` |
 | Footprint | The circles of a perfect lens by similar triangles, the common area of beam and aperture, a tilted plane, a ball that rays miss or are totally reflected in; every ray accounted for | `test_footprint`, `test_reference_plots` |
