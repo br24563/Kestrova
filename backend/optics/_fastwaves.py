@@ -16,7 +16,7 @@ plane z = 0 at the origin.
 Along a row the phase is almost a quadratic of the column number. It is
 calculated at three points of every run of columns and stepped between them by
 complex products. The runs are short enough for what the quadratic leaves out
-to be below 1e-5 turns.
+to be below 3e-5 turns.
 
 Each row is summed by one thread, over the wavelets in their order, so the
 result is the same bit for bit on any number of threads. Without Numba NumPy
@@ -152,11 +152,11 @@ def _sum_numpy(P, s, t, w, k, length, x, y, c, run) -> np.ndarray:
 
 def _run_length(k: float, length: float, pitch: float) -> int:
     """Columns stepped from one set of phases: the cubic term they leave out,
-    0.03 (half the run)^3 k^2 for a slant of 30 degrees, stays below 1e-5
+    0.03 (half the run)^3 k^2 for a slant of 30 degrees, stays below 3e-5
     ``length``."""
     if k == 0 or pitch == 0:
         return 256
-    half = (1e-5 * length / (0.03 * k * k)) ** (1.0 / 3.0)
+    half = (3e-5 * length / (0.03 * k * k)) ** (1.0 / 3.0)
     return int(min(max(2.0 * half / pitch, 16.0), 256.0))
 
 

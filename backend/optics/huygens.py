@@ -52,7 +52,8 @@ surface). Every distance and frequency is measured in that plane.
 every frequency the light can hold, which the ray directions give exactly. The
 total light is known from the rays (Parseval), so what falls outside the grid is
 known too. It is put back as light that falls off as the cube of the distance,
-as behind any sharp-edged pupil.
+as behind any sharp-edged pupil, in the directions of the outermost light on the
+grid.
 
 Lengths are in meters, frequencies in cycles per meter, except where the names
 say otherwise.
@@ -62,11 +63,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 from scipy.interpolate import CubicSpline, RectBivariateSpline
-from scipy.special import j0
 
 from . import pupil as pp
 from . import raytrace as rt
@@ -74,11 +74,24 @@ from ._fastwaves import wavelets as sum_wavelets
 from .diffraction import AIRY_RADIUS
 from .fields import ResolvedField, gaussian_pupil, resolve_fields, wavelength_weights
 from .models import Object, OpticalSystem
-from .mtf_analysis import Values, _product, diffraction_limited_mtf, polychromatic_otf
+from .mtf_analysis import (
+    Values,
+    _basis,
+    _check_points,
+    _fit_coefficients,
+    _fit_design,
+    _product,
+    diffraction_limited_mtf,
+    polychromatic_otf,
+)
 
 #: Step in the pupil (stop radii) over which the weights' derivatives are taken,
 #: and in the field (fractions of the largest) for the exit pupil's distance.
 _STEP = 1e-3
+#: Orders of the polynomials fitted to them, and the largest misfit allowed, as
+#: a share of the largest value.
+_WEIGHT_ORDERS = (12, 20, 30)
+_WEIGHT_MISFIT = 1e-5
 #: Rays around the pupil's edge that tell whether a surface blocks any;
 #: steps along a spoke in which its open stretches are looked for; halvings
 #: to find their ends.
@@ -87,7 +100,7 @@ _SCAN = 48
 _BISECTIONS = 30
 #: Most rays times image points of one wavelength, and most image points along
 #: an axis: a few seconds, and some tens of megabytes.
-_MOST_WORK = 2.5e10
+_MOST_WORK = 1.5e10
 _MOST_POINTS = 1025
 #: Error of the sum over the rays below which no more are tried, and the total
 #: estimated error up to which a result counts as resolved: shares of the peak
@@ -95,6 +108,8 @@ _MOST_POINTS = 1025
 _CONVERGED = 1e-4
 _ACCEPTED = 5e-3
 #: Times the pupil sampling is refined, by _FINER, before it is given up.
+#: Rings of the first try: a few and so many per turn of the phase.
+_RINGS = (8, 0.65)
 _REFINEMENTS = 5
 _FINER = 1.25
 #: Points along each axis at which the sampling is checked.
@@ -240,6 +255,7 @@ class Beam:
         self._ellipse = pp.vignetted_pupil(field.vignetting)
         self._clear: Optional[bool] = None
         self._curvature: Optional[float] = None
+        self._smooth: Any = None  # not looked for yet
 
     def _pupil(self, x, y) -> tuple:
         """Stop coordinates of points of the unit circle."""
@@ -376,31 +392,92 @@ class Beam:
         d = points[:, 1] - points[:, 0]
         return d / np.linalg.norm(d, axis=1, keepdims=True)
 
-    def _derivatives(self, px, py, points, direction, image) -> tuple:
-        """(dE/dp, dO/dp signed along the ray) of rays that pass."""
-        centre = (self._start(points), image * self.curvature - direction)
+    def _derivatives(self, px, py) -> Optional[tuple]:
+        """(dE/dp, dO/dp signed along the ray) at points of the stop, whatever
+        the clear apertures block; None if a ray cannot be traced there."""
         found = []
         for dx, dy in ((_STEP, 0.0), (0.0, _STEP)):
-            ends, spans = [], np.zeros(len(px))
+            ends = []
             for side in (1.0, -1.0):
-                # through closed apertures, as only the ray's own light counts
                 b = self._trace(px + side * dx, py + side * dy, clip=False)
-                beside = (
-                    self._start(b.points),
-                    b.image * self.curvature - b.directions,
-                )
-                here = b.valid[:, None]
-                ends.append([np.where(here, v, c) for v, c in zip(beside, centre)])
-                spans += b.valid
-            scale = np.maximum(spans, 1.0)[:, None] * _STEP
-            found.append([(hi - lo) / scale for hi, lo in zip(*ends)])
-        (start_x, seen_x), (start_y, seen_y) = found
+                if not b.valid.all():
+                    return None
+                seen = b.image * self.curvature - b.directions
+                ends.append((self._start(b.points), seen, b.directions))
+            found.append([(hi - lo) / (2.0 * _STEP) for hi, lo in zip(*ends)])
+            along = ends[0][2] + ends[1][2]
+        (start_x, seen_x, _), (start_y, seen_y, _) = found
         area = np.cross(start_x, start_y)
         if self.seq.object_infinite:
             light = np.linalg.norm(area, axis=1)
         else:  # projected on the object plane
             light = np.abs(area[:, 2])
-        return light, np.sum(np.cross(seen_x, seen_y) * direction, axis=1)
+        solid = np.sum(np.cross(seen_x, seen_y) * along, axis=1)
+        return light, solid / np.linalg.norm(along, axis=1)
+
+    def _smooth_weights(self) -> Optional[tuple]:
+        """(order, coefficients) of polynomials over the unit circle for the two
+        derivatives, which are smooth and small in number next to the rays; None
+        where they do not fit or a ray of the whole pupil fails."""
+        x, y = _check_points()
+        truth = self._derivatives(*self._pupil(x, y))
+        if truth is None:
+            return None
+        for order in _WEIGHT_ORDERS:
+            u, v, _, _ = _fit_design(order)
+            values = self._derivatives(*self._pupil(u, v))
+            if values is None:
+                return None
+            fits = [_fit_coefficients(order, value) for value in values]
+            misfit = max(
+                float(np.abs(_basis(x, y, order) @ c - t).max() / np.abs(t).max())
+                for c, t in zip(fits, truth)
+            )
+            if misfit < _WEIGHT_MISFIT:
+                return order, fits
+        return None
+
+    def _weights(self, x, y) -> tuple:
+        """The derivatives at points of the unit circle, 0 where unknown."""
+        if self._smooth is None:
+            self._smooth = self._smooth_weights() or False
+        if self._smooth:
+            order, fits = self._smooth
+            out = np.empty((2, len(x)))
+            for k in range(0, len(x), 8192):
+                part = slice(k, k + 8192)
+                terms = _basis(x[part], y[part], order)
+                out[:, part] = [np.einsum("ij,j->i", terms, c) for c in fits]
+            return out[0], out[1]
+        whole = self._derivatives(*self._pupil(x, y))
+        if whole is not None:
+            return whole
+        return self._one_sided(x, y)
+
+    def _one_sided(self, x, y) -> tuple:
+        """The same next to rays that fail: from the neighbours there are."""
+        px, py = self._pupil(x, y)
+        here = self._trace(px, py, clip=False)
+        k = self.curvature
+        centre = (self._start(here.points), here.image * k - here.directions)
+        found, known = [], here.valid.copy()
+        for dx, dy in ((_STEP, 0.0), (0.0, _STEP)):
+            ends, spans = [], np.zeros(len(px))
+            for side in (1.0, -1.0):
+                b = self._trace(px + side * dx, py + side * dy, clip=False)
+                beside = (self._start(b.points), b.image * k - b.directions)
+                ok = b.valid[:, None]
+                ends.append([np.where(ok, v, c) for v, c in zip(beside, centre)])
+                spans += b.valid
+            known &= spans > 0
+            scale = np.maximum(spans, 1.0)[:, None] * _STEP
+            found.append([(hi - lo) / scale for hi, lo in zip(*ends)])
+        (start_x, seen_x), (start_y, seen_y) = found
+        area = np.cross(start_x, start_y)
+        infinite = self.seq.object_infinite
+        light = np.linalg.norm(area, axis=1) if infinite else np.abs(area[:, 2])
+        solid = np.sum(np.cross(seen_x, seen_y) * here.directions, axis=1)
+        return np.where(known, light, 0.0), np.where(known, solid, 0.0)
 
     def wavelets(self, patch: ImagePatch, rings: int) -> Optional[Wavelets]:
         """The rays of ``rings`` rings that reach the image, or None."""
@@ -416,10 +493,8 @@ class Beam:
         ok = b.valid & (s[:, 2] * way > 1e-6)
         if not ok.any():
             return None
-        px, py, w, s = px[ok], py[ok], w[ok], s[ok]
-        light, solid = self._derivatives(
-            px, py, b.points[ok, :2], b.directions[ok], b.image[ok]
-        )
+        x, y, w, s = x[ok], y[ok], w[ok], s[ok]
+        light, solid = self._weights(x, y)
         P = (b.image[ok] - patch.origin) @ patch.axes
         on = -P[:, 2] / s[:, 2]  # to the touching plane
         path = b.opl[ok] + b.n_image * on
@@ -532,10 +607,11 @@ class _Image:
         steps = np.arange(-half, half + 1) / samples
         return self.centre[0] + steps, self.centre[1] + steps, inner, outer
 
-    def waves(self, far: float) -> tuple:
+    def waves(self, far: float, points: int) -> tuple:
         """
         (wavelets by wavelength, rings, largest and mean change of the PSF with
-        more of them): enough rays for the points up to ``far`` from the centre.
+        more of them): enough rays for the points up to ``far`` from the centre,
+        ``points`` along an axis.
 
         Gaussian quadrature follows a phase that turns ``turns`` times across
         the pupil from about 0.6 rings per turn on, and then converges
@@ -552,8 +628,8 @@ class _Image:
             return waves, self.psf(waves, x, y)
 
         turns = self.finest * (far + self.reach)
-        rings = 8 + math.ceil(0.65 * turns)
-        if 4.0 * rings**2 * _CHECK_POINTS**2 > _MOST_WORK:
+        rings = _RINGS[0] + math.ceil(_RINGS[1] * turns)
+        if 4.0 * rings**2 * points**2 > _MOST_WORK:
             raise ValueError(_TOO_WIDE)
         waves, before = sample(rings)
         size = math.pi * far * far
@@ -564,7 +640,8 @@ class _Image:
             largest, mean = float(change.max()), float(change.mean()) * size
             # for the peak: that of light spread as evenly as over the check
             good = largest * _airy_area(self) < _CONVERGED and mean < _CONVERGED
-            if good or attempt == _REFINEMENTS:
+            costly = 4.0 * finer**2 * points**2 > _MOST_WORK
+            if good or costly or attempt == _REFINEMENTS:
                 break
             waves, before, rings = more, after, finer
         return waves, rings, largest, mean
@@ -618,15 +695,16 @@ def _taper(x, inner: float) -> np.ndarray:
 
 def _beyond_taper(q, inner: float) -> np.ndarray:
     """
-    Transform of light that falls off as r^-3 beyond a taper (radius 1, flat
-    up to ``inner``) at the radian frequencies q, 1 at q = 0:
+    Transform along a line of light that falls off as x^-2 (r^-3 in the plane,
+    seen in one direction) beyond a taper (half-width 1, flat up to ``inner``)
+    at the radian frequencies q, 1 at q = 0:
 
-        integral of (1 - taper) J0(q x) / x^2 dx over the same without J0.
+        integral of (1 - taper) cos(q x) / x^2 dx over the same without cos.
 
-    The integral of (1 - J0(q x)) / x^2 over all x is q, which leaves only the
-    inside of the taper to integrate.
+    The integral of (1 - cos(q x)) / x^2 over all x > 0 is pi q / 2, which leaves
+    only the inside of the taper to integrate.
     """
-    q = np.atleast_1d(np.asarray(q, dtype=float))
+    q = np.asarray(q, dtype=float)
     node, weight = np.polynomial.legendre.leggauss(
         32 + math.ceil(0.6 * float(q.max(initial=0.0)))
     )
@@ -635,30 +713,52 @@ def _beyond_taper(q, inner: float) -> np.ndarray:
         return 0.5 * (a + b) + 0.5 * (b - a) * node, 0.5 * (b - a) * weight
 
     x, w = over(inner, 1.0)
-    whole = 1.0 + float(w @ ((1.0 - _taper(x, inner)) / x**2))
+    whole = 1.0 + float(np.sum(w * (1.0 - _taper(x, inner)) / x**2))
     within = np.zeros(q.size)
     for x, w in (over(0.0, inner), over(inner, 1.0)):
         ring = w * _taper(x, inner) / x**2
-        within += ring @ (1.0 - j0(np.outer(x, q)))
-    return (whole - q + within) / whole
+        within += np.einsum("i,ij->j", ring, 1.0 - np.cos(np.outer(x, q)))
+    return (whole - 0.5 * math.pi * q + within) / whole
 
 
 def _transform(x, y, psf, centre, f, angle: float, inner: float, outer: float):
     """
     (OTF at the frequencies f along the direction ``angle`` from +y toward +x,
-    share of the light beyond the taper from ``inner`` to ``outer``) of a PSF on
-    a grid: the integral of PSF(r) exp(+2 pi i nu . r).
+    share of the light beyond the taper from ``inner`` to ``outer``, how much
+    its directions matter to the OTF) of a PSF on a grid: the integral of
+    PSF(r) exp(+2 pi i nu . r).
+
+    The light beyond is given the directions of what lies between ``inner`` and
+    ``outer``: a straight edge of the pupil sends it off in one line. Had it
+    gone evenly in every direction the OTF would differ by up to the last value
+    returned, which bounds what is not known about it.
     """
     e = np.array([math.sin(angle), math.cos(angle)])
     u, v = x - centre[0], y - centre[1]
-    held = psf * _taper(np.hypot(u, v[:, None]) / outer, inner / outer)
-    held = held * (x[1] - x[0]) * (y[1] - y[0])
+    r = np.hypot(u, v[:, None])
+    cell = (x[1] - x[0]) * (y[1] - y[0])
+    held = psf * _taper(r / outer, inner / outer) * cell
     along = np.exp(2j * math.pi * np.outer(u, f * e[0]))
     up = np.exp(2j * math.pi * np.outer(v, f * e[1]))
     beyond = 1.0 - float(held.sum())
     value = np.sum(up * _product(held, along), axis=0)
-    value = value + beyond * _beyond_taper(2.0 * math.pi * f * outer, inner / outer)
-    return value * np.exp(2j * math.pi * f * float(centre @ e)), beyond
+
+    ring = (r > inner) & (r < outer)
+    light = psf[ring]
+    towards = np.abs((u * e[0] + v[:, None] * e[1])[ring] / r[ring])
+    q = 2.0 * math.pi * outer * f
+    # the share of the light by direction, in bins, is enough
+    share, edges = np.histogram(towards, 200, (0.0, 1.0), weights=light)
+    middle = 0.5 * (edges[1:] + edges[:-1])
+    even = np.diff(np.arcsin(edges)) * 2.0 / math.pi
+    share = share / share.sum() if share.sum() > 0 else even
+    table = np.linspace(0.0, max(float(q.max(initial=0.0)), 1e-9), 2001)
+    fall = CubicSpline(table, _beyond_taper(table, inner / outer))
+    lines = fall(np.outer(middle, q))
+    value = value + beyond * np.einsum("i,ij->j", share, lines)
+    doubt = np.abs(beyond * np.einsum("i,ij->j", share - even, lines))
+    value = value * np.exp(2j * math.pi * f * float(centre @ e))
+    return value, beyond, float(doubt.max(initial=0.0))
 
 
 def huygens_mtf(
@@ -679,7 +779,8 @@ def huygens_mtf(
     which works from the pupil, at the same frequencies.
 
     ``error`` is an estimate of the largest error of the curves: how much more
-    rays and a smaller image area change them. ``resolved`` is false, with a
+    rays, a smaller image area and the directions of the light outside it change
+    them. ``resolved`` is false, with a
     warning, where it is over 0.005. An image too wide to be calculated raises
     ValueError.
     """
@@ -695,16 +796,18 @@ def huygens_mtf(
     # so fine that what the grid folds back lands beyond the last frequency
     samples = 1.1 * (image.finest + float(f.max(initial=0.0)))
     x, y, inner, outer = image.grid(samples)
-    waves, rings, _, error = image.waves(outer)
+    waves, rings, _, error = image.waves(outer, len(x))
     psf = image.psf(waves, x, y)
     angles = (field.azimuth, field.azimuth + 0.5 * math.pi)
     curves = []
     for angle in angles:
-        value, beyond = _transform(x, y, psf, image.centre, f, angle, inner, outer)
-        less, _ = _transform(
+        value, beyond, doubt = _transform(
+            x, y, psf, image.centre, f, angle, inner, outer
+        )
+        less, _, _ = _transform(
             x, y, psf, image.centre, f, angle, 0.75 * inner, 0.75 * outer
         )
-        error = max(error, float(np.abs(value - less).max(initial=0.0)))
+        error = max(error, doubt, float(np.abs(value - less).max(initial=0.0)))
         curves.append(np.minimum(np.abs(value), 1.0))
     if error > _ACCEPTED:
         image.warnings.append(
@@ -758,7 +861,7 @@ def _difference(beam: Beam, f, curves) -> Optional[dict]:
 # ---------------------------------------------------------------------------
 
 #: Samples per period of the finest detail where the PSF is interpolated.
-_FINE = 3.2
+_FINE = 4.4
 
 
 def huygens_psf(
@@ -796,7 +899,7 @@ def huygens_psf(
     far = outer
     if half is not None:  # the corners of the view, from the centroid
         far = max(far, math.sqrt(2.0) * half + float(np.hypot(*centre)))
-    waves, rings, change, _ = image.waves(far)
+    waves, rings, change, _ = image.waves(far, len(x))
     psf = image.psf(waves, x, y)
     energies = _Energies(x, y, psf, centre)
     airy = AIRY_RADIUS * image.reference.wavelength / image.reference.na
