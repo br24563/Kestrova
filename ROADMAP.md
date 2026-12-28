@@ -87,7 +87,8 @@ lens (16 radii, focal length held) in 43 s with the compiled trace,
 against 7.6 hours with the NumPy trace (Windows desktop, December 2026).
 After the start-plane fix and with compiled aiming and a parallel trace
 that uses every core, it takes 4.3 s on a laptop (Core i7-1255U, December
-2026); the desktop has not been timed again.
+2026; TESTING.md has the timings and their conditions). The desktop has not
+been timed again.
 
 ## Phase A: trust
 
