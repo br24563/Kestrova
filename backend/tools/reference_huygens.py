@@ -50,9 +50,9 @@ from compact_json import dumps, input_digest
 from reference_wavefront import INPUTS, ROOT, load, set_aiming, trace
 
 OUT = ROOT / "huygens"
-RAYS = 201
+RAYS = 301
 POINTS = 25
-MTF_RAYS = 128
+MTF_RAYS = 192
 #: Image points along an axis: its default and more.
 MTF_SIZES = (128, 256, 512)
 
@@ -68,7 +68,7 @@ CASES: dict[str, dict] = {
         "lens": "us6212016-ex1b", "field": 1.0, "half": 12.0, "mtf": True,
     },
     "projection-tilted": {
-        "lens": "us6212016-ex1b", "field": 0.7, "half": 12.0, "tilt": 35.0,
+        "lens": "us6212016-ex1b", "field": 0.0, "half": 12.0, "tilt": 35.0,
     },
     "projection-curved": {
         "lens": "us6212016-ex1b", "field": 1.0, "half": 12.0, "radius": -45.0,
@@ -81,7 +81,7 @@ CASES: dict[str, dict] = {
     },
     "fisheye-axis": {"lens": "us7046458-ex1", "field": 0.0, "half": 8.0},
     "phone-axis": {"lens": "us7280289-ex1", "field": 0.0, "half": 8.0},
-    "anastigmat": {"tilts": "us4265510-sys10", "field": (0, 0), "half": 14.0},
+    "anastigmat": {"tilts": "us4265510-sys10", "field": 1, "half": 14.0},
 }  # fmt: skip
 
 
@@ -130,14 +130,23 @@ def weighted_sum(rays_at, surface, half_mm, wavelength, radius, extra=None) -> d
         E, path = to_sphere(r["P"], r["D"], r["path"], centre, radius)
         return E, path, r["start"]
 
-    E, path, _ = crossing(px, py)
-    h = 1e-3
-    sides = [
-        [(a - b) / (2 * h) for a, b in zip(crossing(px + dx, py + dy), crossing(px - dx, py - dy))]
-        for dx, dy in ((h, 0), (0, h))
-    ]  # fmt: skip
+    E, path, start = crossing(px, py)
+    # its aimer takes no point beyond +-1, so the derivatives look inward
+    h, sides = 1e-3, []
+    for axis in (0, 1):
+        step = h * np.where((px, py)[axis] >= 0, 1.0, -1.0)
+        moved = [
+            crossing(px - k * step * (axis == 0), py - k * step * (axis == 1))
+            for k in (1, 2)
+        ]
+        sides.append(
+            [
+                (3 * here - 4 * moved[0][i] + moved[1][i]) / (2 * step)
+                for i, here in ((0, E), (2, start))
+            ]
+        )
     area = np.linalg.norm(np.cross(sides[0][0].T, sides[1][0].T), axis=1)
-    light = np.cross(sides[0][2].T, sides[1][2].T)
+    light = np.cross(sides[0][1].T, sides[1][1].T)
     light = np.abs(light[:, 2]) if chief["near"] else np.linalg.norm(light, axis=1)
     strength = np.sqrt(area * light)
     # its kernel turns the phase by -k path
@@ -293,6 +302,11 @@ def of_tilts(case: dict) -> dict:
         if hasattr(s.geometry, "tol"):
             s.geometry.tol = 1e-14
     wavelength = D_LINE_NM * 1e-6
+    entry = json.loads(
+        (ROOT.parent / "corpus" / "lenses" / f"{case['tilts']}.json").read_text("utf-8")
+    )
+    # the stop, which every field's beam fills, is that far before the mirrors
+    before = entry["surfaces"][0]["t"] * entry["unit_mm"]
 
     def rays_of(fx, fy):
         d = np.array([math.tan(math.radians(fx)), math.tan(math.radians(fy)), 1.0])
@@ -301,7 +315,7 @@ def of_tilts(case: dict) -> dict:
             unit = d / np.linalg.norm(d)
             p = np.stack([px, py * system.get("squash", 1.0), 0 * px]) * system["semi"]
             p[1] += system.get("centre", 0.0)
-            p = p - START * d[:, None]
+            p[2] -= before
             # back to the wave through the axis
             p = p - unit[:, None] * (unit @ p)
             p = p - 2 * START * unit[:, None]
@@ -318,7 +332,7 @@ def of_tilts(case: dict) -> dict:
 
         return at
 
-    fx, fy = case["field"]
+    fx, fy = entry["fields_deg"][case["field"]]
     zero = np.zeros(1)
     # the exit pupil: neighbouring chief rays turn by 1 / its distance
     turn = moved = 0.0

@@ -30,6 +30,7 @@ from .lens_commands import (
     DiagnoseCommand,
     ExplainCommand,
     FootprintCommand,
+    HuygensCommand,
     InsertSurfaceCommand,
     LensCommand,
     OptimizeCommand,
@@ -102,7 +103,7 @@ EXAMPLES = (
     "set thickness of surface 2 to 5 mm; set the glass of surface 1 to N-SF5; "
     "vary radius of surface 1; optimize holding EFL 50 mm; set object at "
     "infinity; set entrance pupil diameter to 10 mm; analyze; footprint on "
-    "surface 2"
+    "surface 2; huygens mtf of field 1 at 50 lp/mm"
 )
 
 
@@ -176,6 +177,17 @@ class LensCommandParser:
                     raise ValueError("How many surfaces the lens has is not known")
                 return [FootprintCommand(surface=int(ctx["num_surfaces"]))]
             return [FootprintCommand(surface=surface(m))]
+        if re.search(r"\bhuygens\b", low):
+            at = re.search(r"\bfield\s*#?\s*(\d+)", low)
+            nu = re.search(
+                r"([\d.]+)\s*(?:lp|line pairs?|cycles?|cy|c)\s*(?:/|per)\s*mm\b", low
+            )
+            return [
+                HuygensCommand(
+                    field=int(at.group(1)) if at else None,
+                    frequency=float(nu.group(1)) if nu else None,
+                )
+            ]
         if re.search(r"\banaly[sz]", low):
             return [AnalyzeCommand()]
 
@@ -465,6 +477,8 @@ SCHEMA_PROMPT = (
     "object_at_infinity, object_height, field_angle, wavelengths, and one "
     "aperture: entrance_pupil_diameter, image_f_number (focal length / pupil), "
     "working_f_number, image_na or object_na}; analyze; footprint {surface}; "
+    "huygens {field, frequency (cycles/mm)} (the PSF and MTF added up on the "
+    "image surface: tilted image surfaces, fast lenses; field null = all); "
     "optimize {variables: [{surface, parameter}], "
     "constraints: [{kind, and target or minimum and/or maximum}], targets: "
     "[{kind, target, weight}]}; explain; diagnose; design "

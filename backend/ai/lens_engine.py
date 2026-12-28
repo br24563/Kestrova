@@ -36,6 +36,7 @@ from .lens_commands import (
     EDITING_ACTIONS,
     ExplainCommand,
     FootprintCommand,
+    HuygensCommand,
     InsertSurfaceCommand,
     LensCommand,
     OptimizeCommand,
@@ -382,6 +383,53 @@ def _footprint(lens: LensData, surface: int) -> tuple[dict, str, list[str]]:
     return result, text + ".", warnings
 
 
+def _huygens(system, command: HuygensCommand) -> tuple[dict, str, list[str]]:
+    """Strehl ratio and MTF of the fields by the Huygens sum."""
+    from optics.fields import resolve_fields
+    from optics.huygens import huygens_mtf, huygens_psf
+
+    count = len(resolve_fields(system)[1])
+    if command.field is not None and command.field >= count:
+        raise ValueError(f"There is no field {command.field}: they are 0 to {count - 1}")
+    chosen = range(count) if command.field is None else [command.field]
+    rows, parts, warnings, last = [], [], [], None
+    frequency = command.frequency
+    for k in chosen:
+        try:
+            if frequency is None:
+                cutoff = huygens_mtf(system, k, [0.0], compare=False)
+                frequency = float(f"{cutoff['cutoff_cyc_per_mm'] / 2:.2g}")
+            mtf = huygens_mtf(system, k, [frequency])
+            psf = huygens_psf(system, k)
+        except ValueError as e:
+            last = e
+            warnings.append(f"Field {k}: {e}.")
+            continue
+        other = mtf["pupil_method"]
+        row = {
+            "field": k,
+            "frequency_cyc_per_mm": frequency,
+            "mtf_tangential": mtf["tangential"][0],
+            "mtf_sagittal": mtf["sagittal"][0],
+            "mtf_error": mtf["error"],
+            "difference_from_pupil_method": other and other["largest_difference"],
+            "strehl": psf["strehl"],
+            "peak_strehl": psf["peak_strehl"],
+            "radius_80_mm": psf["radius_80_mm"],
+        }
+        rows.append(row)
+        parts.append(
+            f"field {k}: MTF {row['mtf_tangential']:.3f} tangential and "
+            f"{row['mtf_sagittal']:.3f} sagittal at {frequency:g} cycles/mm, "
+            f"peak {row['peak_strehl']:.3f} of a perfect image's"
+        )
+        notes = dict.fromkeys([*mtf["warnings"], *psf["warnings"]])
+        warnings += [f"Field {k}: {w}." for w in notes]
+    if not rows and last is not None:
+        raise last
+    return {"fields": rows}, "Huygens sum, " + "; ".join(parts) + ".", warnings
+
+
 def execute_lens_command(lens: LensData, command: LensCommand) -> dict:
     """
     Execute a command on a lens.
@@ -404,6 +452,11 @@ def execute_lens_command(lens: LensData, command: LensCommand) -> dict:
     if isinstance(command, FootprintCommand):
         resolved, system = _resolved(lens)
         result, text, warnings = _footprint(lens, command.surface)
+        return _out(lens, resolved, system, False, result, text, warnings)
+
+    if isinstance(command, HuygensCommand):
+        resolved, system = _resolved(lens)
+        result, text, warnings = _huygens(system, command)
         return _out(lens, resolved, system, False, result, text, warnings)
 
     if isinstance(command, (ExplainCommand, DiagnoseCommand)):

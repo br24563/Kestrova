@@ -270,6 +270,23 @@ class Lens:
 
         return field_mtf(self._component_model(), field, frequencies)
 
+    def huygens_mtf(
+        self, field: int = 0, frequencies: Optional[list[float]] = None, **options: Any
+    ) -> dict:
+        """Huygens MTF of a field (frequencies in cycles/mm in the image
+        surface; image_radius_mm, compare), for tilted or curved image surfaces
+        and fast lenses."""
+        from optics.huygens import huygens_mtf
+
+        return huygens_mtf(self._component_model(), field, frequencies, **options)
+
+    def huygens_psf(self, field: int = 0, **options: Any) -> dict:
+        """Huygens PSF of a field with its encircled energy (image_size,
+        half_width_mm, image_radius_mm)."""
+        from optics.huygens import huygens_psf
+
+        return huygens_psf(self._component_model(), field, **options)
+
     def line_spread(self, field: int = 0, **options: Any) -> dict:
         """Line and edge spread of a field (points, half_width_mm)."""
         from optics.line_spread import line_spread

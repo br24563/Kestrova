@@ -382,6 +382,12 @@ class Beam:
         light = 0.5 * np.outer(weight, x1 - x0) / arms
         return (radius * c[arm]).ravel(), (radius * s[arm]).ravel(), light.ravel()
 
+    def nodes(self, rings: int) -> tuple:
+        """Quadrature nodes (x, y) in the unit circle and their shares of it."""
+        if self.clear:
+            return gaussian_pupil(rings)
+        return self._open_nodes(rings, 4 * rings)
+
     # -- the wavelets --------------------------------------------------------
 
     def _start(self, points) -> np.ndarray:
@@ -481,10 +487,7 @@ class Beam:
 
     def wavelets(self, patch: ImagePatch, rings: int) -> Optional[Wavelets]:
         """The rays of ``rings`` rings that reach the image, or None."""
-        if self.clear:
-            x, y, w = gaussian_pupil(rings)
-        else:
-            x, y, w = self._open_nodes(rings, 4 * rings)
+        x, y, w = self.nodes(rings)
         px, py = self._pupil(x, y)
         b = self._trace(px, py, clip=True)
         s = b.directions @ patch.axes

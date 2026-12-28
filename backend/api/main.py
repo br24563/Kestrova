@@ -1238,6 +1238,63 @@ def analyze_psf(request: FieldPsfRequest):
     )
 
 
+class HuygensMtfRequest(BaseModel):
+    system: OpticalSystem
+    field: int = Field(0, ge=0, description="Field-table entry")
+    frequencies_mm: Optional[list[float]] = Field(
+        None,
+        max_length=1001,
+        description="cycles/mm in the image surface (default: 41 up to the cutoff)",
+    )
+    image_radius_mm: Optional[float] = Field(
+        None, description="Radius of a curved image surface (default: flat)"
+    )
+
+
+class HuygensPsfRequest(BaseModel):
+    system: OpticalSystem
+    field: int = Field(0, ge=0)
+    image_size: int = Field(65, ge=17, le=257)
+    half_width_mm: Optional[float] = Field(
+        None, gt=0, description="View to each side of the chief ray (default: fits)"
+    )
+    image_radius_mm: Optional[float] = Field(
+        None, description="Radius of a curved image surface (default: flat)"
+    )
+
+
+@app.post("/api/analyze/huygens-mtf")
+def analyze_huygens_mtf(request: HuygensMtfRequest):
+    """
+    Wavelength-weighted Huygens MTF of one field-table entry: the transform of
+    the PSF that the rays' wavelets make on the image surface itself, tilted or
+    curved as it may be, at any aperture. ``error`` estimates its largest error,
+    ``warnings`` says in words what limits it, and ``pupil_method`` how far the
+    MTF of ``/api/analyze/mtf`` lies from it.
+    """
+    from optics.huygens import huygens_mtf
+
+    return huygens_mtf(
+        request.system, request.field, request.frequencies_mm, request.image_radius_mm
+    )
+
+
+@app.post("/api/analyze/huygens-psf")
+def analyze_huygens_psf(request: HuygensPsfRequest):
+    """Wavelength-weighted Huygens PSF of one field-table entry on the image
+    surface, with encircled and ensquared energy, Strehl ratios, an estimate
+    of its error and warnings."""
+    from optics.huygens import huygens_psf
+
+    return huygens_psf(
+        request.system,
+        request.field,
+        request.image_size,
+        request.half_width_mm,
+        request.image_radius_mm,
+    )
+
+
 class LineSpreadRequest(BaseModel):
     system: OpticalSystem
     field: int = Field(0, ge=0)

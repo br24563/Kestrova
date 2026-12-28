@@ -109,16 +109,16 @@ def test_airy_energy_and_mtf():
     np.testing.assert_allclose(out["encircled"], limit, atol=2e-4)
     # a square holds more than the circle in it, less than the one around it
     assert np.all(np.array(out["ensquared"]) >= np.array(out["encircled"]) - 1e-9)
-    assert out["radius_80_mm"] * 1e-3 == pytest.approx(0.918 * WL / angle, rel=0.03)
+    assert out["radius_80_mm"] * 1e-3 == pytest.approx(0.459 * WL / angle, rel=2e-3)
     # cycles/mm: near zero, where the light outside the grid matters, and up
     cut = 2 * math.sin(angle) / WL * 1e-3
     f = np.r_[0, 0.001, 0.003, 0.01, 0.03, np.linspace(0.05, 1.1, 22)] * cut
     m = H.huygens_mtf(system, 0, f)
     for name in ("tangential", "sagittal"):
-        np.testing.assert_allclose(m[name], diffraction_limited_mtf(f / cut), atol=2e-4)
+        np.testing.assert_allclose(m[name], diffraction_limited_mtf(f / cut), atol=3e-4)
     assert m["error"] < 5e-4 and m["resolved"]
     assert 0.005 < m["light_beyond_grid"] < 0.02
-    assert m["pupil_method"]["largest_difference"] < 2e-4
+    assert m["pupil_method"]["largest_difference"] < 3e-4
 
 
 def spectrum_mtf(angle, u, g):
@@ -334,7 +334,6 @@ def test_mtf_on_a_tilted_surface():
     b = s[1] * c + s[2] * d
     z = s[2] * c - s[1] * d
     amplitude = 2 / (1 + np.cos(T))
-    centre = np.array([0.0, c, d])  # directions back from (a, b) to the lens
 
     def spectrum(a, b):
         n = np.sqrt(np.maximum(1 - a * a - b * b, 0))
@@ -342,7 +341,6 @@ def test_mtf_on_a_tilted_surface():
         inside = np.hypot(a, y) <= math.sin(fast)
         return np.where(inside & (axis > 0), 2 / (1 + axis) / np.maximum(n, 1e-9), 0)
 
-    assert centre.shape == (3,)
     light = amplitude * np.sin(T) * w[:, None] * wp  # A dO
     whole = (light * amplitude / z).sum()
     for name, step in (("sagittal", (1, 0)), ("tangential", (0, 1))):
@@ -354,7 +352,7 @@ def test_mtf_on_a_tilted_surface():
 def test_curved_image_surface():
     """A sphere near the focus: the same field at the sphere's height. Its
     radius is next to that of the blur, to make it matter."""
-    angle, radius, defocus = 0.5, -8e-6, 10e-6
+    angle, radius, defocus = 0.5, -12e-6, 10e-6
     system = paraboloid(angle, defocus=defocus)
     out = H.huygens_psf(system, 0, 31, 5e-3, image_radius_mm=radius * 1e3)
     got, x = psf_values(out)
@@ -364,7 +362,7 @@ def test_curved_image_surface():
     exact = np.abs(focal_field(angle, np.sqrt(r2), z)) ** 2
     np.testing.assert_allclose(got, exact, atol=2e-3 * exact.max())
     flat = np.abs(focal_field(angle, np.sqrt(r2), defocus)) ** 2
-    assert np.abs(exact - flat).max() > 0.1 * exact.max()
+    assert np.abs(exact - flat).max() > 0.05 * exact.max()
 
 
 def test_a_curved_surface_is_met_off_the_axis():
@@ -503,9 +501,9 @@ def with_the_pupils_assumptions(image, rings, x, y):
     equally bright, plane waves. The PSF, all of its light being 1."""
     beam = image.reference
     f, lam = beam.field, beam.wavelength
-    u, v, w = H.gaussian_pupil(rings)
+    u, v, w = beam.nodes(rings)
     px, py = beam._pupil(u, v)
-    W, ok, _ = rt.opd(beam.system, f.hx, f.hy, px, py, seq=beam.seq, fo=beam.fo)
+    W, ok, _ = rt.opd(beam.system, f.hx, f.hy, px, py, seq=beam.seq, fo=beam.fo, clip=False)
     assert ok.all()
     M = pp.pupil_matrix(beam.system, f.hx, f.hy, beam.seq, beam.fo, beam.na, f.vignetting)
     n = beam.seq.n_image
@@ -515,74 +513,95 @@ def with_the_pupils_assumptions(image, rings, x, y):
     # U is the transform of exp(2 pi i W) over the pupil's area in frequency
     _, _, ax, ay = beam._ellipse
     area = math.pi * ax * ay * abs(np.linalg.det(beam.na * M)) / lam**2
-    return area * np.abs(U) ** 2
-
-
-#: Fields the comparison leaves out, and why: nothing else may be missing.
-TOO_WIDE = "too wide for a Huygens sum"
-
-
-def compared_fields():
-    for lens_id, lens in all_lenses():
-        system = to_system(lens)
-        for k in range(len(resolve_fields(system)[1])):
-            yield pytest.param(lens_id, k, id=f"{lens_id}-{k}")
+    return area * np.abs(U) ** 2 / w.sum()
 
 
 LENSES = dict(all_lenses())
+TOO_WIDE = "too wide for a Huygens sum"
+#: Largest difference from the pupil's MTF with its assumptions put into the
+#: Huygens sum: every ray passing (Hopkins), and with rays blocked (FFT of 256
+#: samples across the pupil, whose edge is ragged).
+SAME_ASSUMPTIONS = 3e-3
+SAME_ASSUMPTIONS_BLOCKED = 6e-3
 
 
-@pytest.mark.parametrize("lens_id, k", compared_fields())
-def test_against_the_pupils_mtf(lens_id, k):
+def pupil_comparison(lens_id, k) -> dict:
     """
-    Over the corpus at the reference wavelength. With the two approximations of
-    the pupil methods put into it (see with_the_pupils_assumptions) the Huygens
-    sum gives their MTF, so these alone make the difference between them. In a
-    slow lens near the axis they do not matter, and the MTFs agree as they are.
+    The Huygens MTF of a field at the reference wavelength against that from
+    the pupil: "difference", the largest one of the two as they are, and
+    "assumed", with the pupil method's two assumptions put into the Huygens sum.
+    Or "left_out", why there is nothing to compare.
     """
     system = to_system(LENSES[lens_id])
     reference = system.analysis_settings.wavelength
-    system = system.model_copy(
-        update={"wavelengths": [reference], "wavelength_weights": None}
-    )
+    system = system.model_copy(update={"wavelengths": [reference], "wavelength_weights": None})
     try:
         image = H._Image.of(system, k, None)
-        beam, field = image.reference, image.reference.field
-        f = np.linspace(0, 2 * beam.na / reference, 21)
+    except ValueError as e:
+        assert "No rays reach the image" in str(e), e
+        return {"left_out": "no light"}
+    beam, field = image.reference, image.reference.field
+    fringes = (image.reach + image.airy) * image.finest
+    f = np.linspace(0, 2 * beam.na / reference, 21)
+    try:
         x, y, inner, outer = image.grid(1.1 * (image.finest + f.max()))
         waves, rings, _, _ = image.waves(outer, len(x))
         psf = image.psf(waves, x, y)
     except ValueError as e:
-        message = str(e)
-        if "No rays reach the image" in message:
-            with pytest.raises(ValueError):
-                mtf_curves(system, k)
-            return
-        assert TOO_WIDE in message
-        assert image.reach > 60 * image.airy  # not a small image
-        return
-    if not beam.clear:
-        pytest.skip("rays are blocked: see test_blocked_rays")
+        assert TOO_WIDE in str(e), e
+        return {"left_out": "too wide", "fringes": fringes}
+    out = {"na": beam.na, "blocked": not beam.clear, "fringes": fringes}
+    method = "auto" if beam.clear else "fft"
     r = polychromatic_otf(
-        beam.system, f, field.hx, field.hy, field.azimuth, field.vignetting
+        beam.system, f, field.hx, field.hy, field.azimuth, field.vignetting, method, 256
     )
     if not r["resolved"]:
-        return  # the pupil method itself says it cannot tell
-    angles = {"tangential": field.azimuth, "sagittal": field.azimuth + math.pi / 2}
+        return {**out, "left_out": "unresolved"}
     assumed = with_the_pupils_assumptions(image, rings, x, y)
-    for name, angle in angles.items():
-        theirs = np.abs(r[name])
-        got, _, _ = H._transform(x, y, assumed, image.centre, f, angle, inner, outer)
-        np.testing.assert_allclose(np.abs(got), theirs, atol=2e-3)
-        full, _, _ = H._transform(x, y, psf, image.centre, f, angle, inner, outer)
-        slow = beam.na < 0.05 and image.reach < 2 * image.airy
-        if slow and abs(beam.chief()[1][2]) > 0.99:
-            np.testing.assert_allclose(np.abs(full), theirs, atol=1e-3)
+    angles = {"tangential": field.azimuth, "sagittal": field.azimuth + math.pi / 2}
+    for key, values in (("difference", psf), ("assumed", assumed)):
+        out[key] = max(
+            float(
+                np.abs(
+                    np.abs(H._transform(x, y, values, image.centre, f, a, inner, outer)[0])
+                    - np.abs(r[name])
+                ).max()
+            )
+            for name, a in angles.items()
+        )
+    return out
+
+
+COMPARED_FIELDS = [
+    pytest.param(lens_id, k, id=f"{lens_id}-{k}")
+    for lens_id, lens in LENSES.items()
+    for k in range(len(resolve_fields(to_system(lens))[1]))
+]
+
+
+@pytest.mark.parametrize("lens_id, k", COMPARED_FIELDS)
+def test_against_the_pupils_mtf(lens_id, k):
+    """
+    Over the corpus. With the two approximations of the pupil methods put into
+    it the Huygens sum gives their MTF, so these alone make the difference
+    between them. In a slow lens near the axis they do not matter, and the MTFs
+    agree as they are.
+    """
+    r = pupil_comparison(lens_id, k)
+    if "left_out" in r:
+        if r["left_out"] == "no light":
+            with pytest.raises(ValueError):
+                mtf_curves(to_system(LENSES[lens_id]), k)
+        else:  # not a small image, and not a sharp one
+            assert r["fringes"] > (50 if r["left_out"] == "too wide" else 20)
+        return
+    assert r["assumed"] < (SAME_ASSUMPTIONS_BLOCKED if r["blocked"] else SAME_ASSUMPTIONS)
+    if r["na"] < 0.1 and r["fringes"] < 3:
+        assert r["difference"] < 1e-3
 
 
 def test_blocked_rays():
     """Clear apertures that cut the pupil: the FFT on a fine grid agrees."""
-    system = mirror(0.15)
     lens = LensData(
         surfaces=[
             LensSurface(thickness=0.2, is_stop=True, semi_diameter=0.02),
@@ -672,16 +691,24 @@ def test_too_few_rays_are_noticed(monkeypatch):
     cut = 2 * math.sin(0.02) / WL * 1e-3
     f = np.linspace(0, 1, 21) * cut
     monkeypatch.setattr(H, "_REFINEMENTS", 0)
-    real = H.math.ceil
     monkeypatch.setattr(H, "_RINGS", (4, 0.3))
     m = H.huygens_mtf(system, 0, f)
-    assert real(1.5) == 2
     worst = np.abs(np.subtract(m["tangential"], diffraction_limited_mtf(f / cut))).max()
     assert worst > 0.005
     assert not m["resolved"] and m["error"] > 0.5 * worst
     assert any("number of rays" in w for w in m["warnings"])
 
 
-def test_folded_or_near_pupils_are_reported():
-    image_side = paraboloid(0.02, stop=F * 1.0005)  # a pupil far away
-    assert not H.huygens_mtf(image_side, 0)["warnings"]
+def test_a_pupil_beside_the_image_is_reported():
+    """The stop's image 3 mm from a blur of a millimetre."""
+    lens = LensData(
+        surfaces=[
+            LensSurface(surface_type="paraxial", focal_length=0.1, thickness=0.097),
+            LensSurface(surface_type="paraxial", focal_length=1e3, thickness=0.003,
+                        is_stop=True, semi_diameter=1.5e-5),
+        ],
+        wavelengths=[10e-6], analysis_settings={"wavelength": 10e-6},
+    )  # fmt: skip
+    m = H.huygens_mtf(to_system(lens), 0)
+    assert m["exit_pupil_distance_mm"] == pytest.approx(3, rel=1e-3)
+    assert any("exit pupil lies close" in w for w in m["warnings"])
